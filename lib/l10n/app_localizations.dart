@@ -62,6 +62,10 @@ class AppLocalizations {
   String get switchToDarkMode => _t('切换到深色模式', 'Switch to dark mode');
   String openLinkFailed(String uri) =>
       _t('无法打开链接：$uri', 'Unable to open link: $uri');
+  String get qqLoginUnavailable => _t(
+    '未安装手机 QQ，或系统无法打开 QQ 登录链接。',
+    'Mobile QQ is not installed or the system could not open the QQ login link.',
+  );
 
   // About dialog.
   String get aboutTitle => _t('关于 OlivOS Companion', 'About OlivOS Companion');

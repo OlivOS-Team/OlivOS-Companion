@@ -84,6 +84,17 @@ const _webUiFpsBridge = r'''
 })();
 ''';
 
+/// QQ schemes used by the OlivOS WebUI mobile QQ binding flow.
+const _qqExternalSchemes = <String>{
+  'mqqapi',
+  'mqq',
+  'mqqwpa',
+  'wtloginmqq',
+  'wtloginmqq2',
+  'mqqopensdkapiv2',
+  'mqqopensdkapiv3',
+};
+
 class InstanceWebViewPage extends ConsumerStatefulWidget {
   const InstanceWebViewPage({super.key, required this.profile});
 
@@ -241,6 +252,44 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  bool _isTrustedOrigin(WebUri? url) =>
+      url != null && url.origin == widget.profile.origin;
+
+  Future<void> _openQqScheme(Uri uri) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).qqLoginUnavailable),
+        ),
+      );
+    }
+  }
+
+  Future<LaunchingExternalUriSchemeResponse?> _handleExternalUriScheme(
+    InAppWebViewController controller,
+    LaunchingExternalUriSchemeRequest request,
+  ) async {
+    final scheme = request.uri.scheme.toLowerCase();
+    if (!_qqExternalSchemes.contains(scheme)) return null;
+
+    final initiatingOrigin = request.initiatingOrigin;
+    final trusted = initiatingOrigin != null
+        ? initiatingOrigin.origin == widget.profile.origin
+        : _isTrustedOrigin(await controller.getUrl());
+    if (!trusted) {
+      return LaunchingExternalUriSchemeResponse(cancel: true);
+    }
+
+    await _openQqScheme(Uri.parse(request.uri.toString()));
+    return LaunchingExternalUriSchemeResponse(cancel: true);
+  }
+
   Future<NavigationActionPolicy?> _handleNavigation(
     InAppWebViewController controller,
     NavigationAction action,
@@ -249,8 +298,16 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
     if (url == null) return NavigationActionPolicy.ALLOW;
 
     final uri = Uri.parse(url.toString());
-    if (uri.scheme != 'http' && uri.scheme != 'https') {
-      return NavigationActionPolicy.ALLOW;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') {
+      if (!_qqExternalSchemes.contains(scheme)) {
+        return NavigationActionPolicy.CANCEL;
+      }
+      if (!_isTrustedOrigin(await controller.getUrl())) {
+        return NavigationActionPolicy.CANCEL;
+      }
+      await _openQqScheme(uri);
+      return NavigationActionPolicy.CANCEL;
     }
     if (uri.origin != widget.profile.origin) {
       await _openExternal(uri);
@@ -265,7 +322,15 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
   ) async {
     final url = action.request.url;
     if (url != null) {
-      await _openExternal(Uri.parse(url.toString()));
+      final uri = Uri.parse(url.toString());
+      final scheme = uri.scheme.toLowerCase();
+      if (_qqExternalSchemes.contains(scheme)) {
+        if (_isTrustedOrigin(await controller.getUrl())) {
+          await _openQqScheme(uri);
+        }
+      } else if (scheme == 'http' || scheme == 'https') {
+        await _openExternal(uri);
+      }
     }
     return false;
   }
@@ -422,6 +487,8 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
                                   }
                                 },
                                 shouldOverrideUrlLoading: _handleNavigation,
+                                onLaunchingExternalUriScheme:
+                                    _handleExternalUriScheme,
                                 onCreateWindow: _handleCreateWindow,
                               ),
                               Positioned(
