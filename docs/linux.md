@@ -40,7 +40,7 @@ PACKAGE_VERSION=0.2.5 ./tools/package_linux.sh
 
 脚本输出到 `dist/`。`.deb` 安装到 `/opt/olivos-companion`，并提供 `/usr/bin/olivos-companion`、桌面文件和图标；AppImage 包含 Flutter bundle、WPE WebKit 辅助进程及相关运行库。
 
-CI 中由主 `.github/workflows/build.yml` 的 `build-linux` 任务在 Debian 13 容器内构建；Release 阶段生成 `olivos-companion-<version>-linux-x64.tar.gz`，并附带 `linux-packages` 中的 `.deb` 和 AppImage。
+CI 中由主 `.github/workflows/build.yml` 的 `build-linux` 任务在 Debian 13 容器内构建；Release 阶段生成 `olivos-companion-<version>-linux-x64.tar.gz`，并附带 `linux-deb` 和 `linux-appimage` 中的 `.deb` 与 AppImage。
 
 ## 当前能力
 

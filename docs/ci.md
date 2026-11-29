@@ -36,7 +36,8 @@ Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。arti
 - `macos`：`olivos-companion-macos.zip`
 - `ios`：`olivos-companion-ios.zip`（未签名）
 - `linux-bundle`：未压缩的 Linux bundle 目录；Release 阶段才生成 tar.gz
-- `linux-packages`：Linux `.deb` 和 AppImage
+- `linux-deb`：Linux `.deb`
+- `linux-appimage`：Linux AppImage
 - `coverage`：`coverage/lcov.info`、JSON、Markdown 和 HTML 报告；仅用于 Actions，不进入 Release
 
 ## Release assets

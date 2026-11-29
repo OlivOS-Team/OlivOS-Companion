@@ -350,10 +350,14 @@ jobs:
           retention-days: 14
       - uses: actions/upload-artifact@v6
         with:
-          name: linux-packages
-          path: |
-            dist/*.deb
-            dist/*.AppImage
+          name: linux-deb
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux-appimage
+          path: dist/*.AppImage
           if-no-files-found: error
           retention-days: 14
 
@@ -412,10 +416,10 @@ jobs:
           tar -C release-artifacts/linux-bundle -czf \
             "release-assets/olivos-companion-${version}-linux-x64.tar.gz" .
 
-          test -f release-artifacts/linux-packages/*.deb
-          test -f release-artifacts/linux-packages/*.AppImage
-          cp release-artifacts/linux-packages/*.deb release-assets/
-          cp release-artifacts/linux-packages/*.AppImage release-assets/
+          test -f release-artifacts/linux-deb/*.deb
+          test -f release-artifacts/linux-appimage/*.AppImage
+          cp release-artifacts/linux-deb/*.deb release-assets/
+          cp release-artifacts/linux-appimage/*.AppImage release-assets/
 
           # One checksum file per release asset; never bundle coverage reports here.
           (
