@@ -53,4 +53,4 @@ CI 中提供了手动触发的 `.github/workflows/linux.yml`，在 Debian 13 容
 
 ## 验证状态
 
-代码和 CI 已接入，但尚未完成 Linux 真机验收。验收前请按上面的环境要求、能力列表和已知限制逐项验证。
+CI 构建已通过：Debian 13（trixie）、WPE WebKit 2.48、WPEBackend-FDO，产出 `olivos-companion-linux-x64.tar.gz`。尚未完成 Linux 真机 WebUI 验收；验收前请按上面的环境要求、能力列表和已知限制逐项验证。
