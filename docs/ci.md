@@ -36,6 +36,7 @@ Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。arti
 - `macos`：`olivos-companion-macos.zip`
 - `ios`：`olivos-companion-ios.zip`（未签名）
 - `linux-bundle`：未压缩的 Linux bundle 目录；Release 阶段才生成 tar.gz
+- `linux-packages`：Linux `.deb` 和 AppImage
 - `coverage`：`coverage/lcov.info`、JSON、Markdown 和 HTML 报告；仅用于 Actions，不进入 Release
 
 ## Release assets
@@ -49,6 +50,8 @@ Release asset 文件名包含版本号（tag 去掉 `v` 前缀），Actions arti
 - `olivos-companion-<version>-macos.zip`
 - `olivos-companion-<version>-ios.zip`
 - `olivos-companion-<version>-linux-x64.tar.gz`（在 Release 阶段由 bundle 生成）
+- `olivos-companion_<version>_amd64.deb`
+- `olivos-companion-<version>-x86_64.AppImage`
 - 每个文件对应的独立 `*.sha256` 校验文件，不再生成合并的 `SHA256SUMS`
 
 工作流创建的是 draft release，确认产物后再在 GitHub Release 页面手动点击 Publish release。

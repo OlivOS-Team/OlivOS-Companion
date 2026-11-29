@@ -266,12 +266,29 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
+      - name: Resolve Linux package version
+        id: linux_version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(sed -n 's/^version:[[:space:]]*\([^+]*\).*/\1/p' pubspec.yaml | head -n 1)"
+          fi
+          if [[ -z "$version" ]]; then
+            echo "::error::Could not resolve Linux package version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Build release bundle in Debian 13
         env:
           FLUTTER_VERSION: ${{ env.FLUTTER_VERSION }}
+          PACKAGE_VERSION: ${{ steps.linux_version.outputs.version }}
         run: |
           docker run --rm \
             -e FLUTTER_VERSION \
+            -e PACKAGE_VERSION \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
             debian:trixie \
@@ -291,6 +308,9 @@ jobs:
                 ca-certificates \
                 xz-utils \
                 unzip \
+                dpkg-dev \
+                file \
+                patchelf \
                 libgtk-3-dev \
                 liblzma-dev \
                 libglib2.0-dev \
@@ -319,11 +339,21 @@ jobs:
                 cat /tmp/ldd.txt
                 exit 1
               fi
+
+              bash tools/package_linux.sh
             '
       - uses: actions/upload-artifact@v6
         with:
           name: linux-bundle
           path: build/linux/x64/release/bundle/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux-packages
+          path: |
+            dist/*.deb
+            dist/*.AppImage
           if-no-files-found: error
           retention-days: 14
 
@@ -382,6 +412,11 @@ jobs:
           tar -C release-artifacts/linux-bundle -czf \
             "release-assets/olivos-companion-${version}-linux-x64.tar.gz" .
 
+          test -f release-artifacts/linux-packages/*.deb
+          test -f release-artifacts/linux-packages/*.AppImage
+          cp release-artifacts/linux-packages/*.deb release-assets/
+          cp release-artifacts/linux-packages/*.AppImage release-assets/
+
           # One checksum file per release asset; never bundle coverage reports here.
           (
             cd release-assets
@@ -428,10 +463,12 @@ jobs:
 
             ## Linux（开发预览）
 
-            - `olivos-companion-${{ steps.release_version.outputs.version }}-linux-x64.tar.gz`
+            - `.deb`：`olivos-companion_<version>_amd64.deb`
+            - AppImage：`olivos-companion-<version>-x86_64.AppImage`
+            - 通用 bundle：`olivos-companion-<version>-linux-x64.tar.gz`
 
-            解压后运行 `olivos_companion`。当前产物依赖 Debian 13 的 WPE WebKit 2.48
-            与 GTK 运行库，尚未提供自包含安装包；真机验证完成前请按开发预览使用。
+            `.deb` 面向 Debian 13；AppImage 已包含 WPE WebKit 与 GTK 运行库。
+            真机验证完成前请按开发预览使用。
 
             ## 校验
 
