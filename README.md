@@ -60,6 +60,8 @@ OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端，用桌面或移�
 | macOS | `olivos-companion-<version>-macos.zip` | 解压后运行 `.app`。 |
 | iOS | `olivos-companion-<version>-ios.zip` | 未签名构建，需要自行签名安装。 |
 
+Linux 目前为开发预览，尚未提供发布产物；构建依赖和已知限制见 [Linux 开发预览](docs/linux.md)。
+
 - `<version>` 为 Release tag 去掉 `v` 前缀后的版本号，例如 `v0.2.0` 对应 `0.2.0`。
 
 - Windows 安装器支持简体中文和 English，并显示对应语言的 AGPLv3 文本。

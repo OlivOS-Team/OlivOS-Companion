@@ -9,6 +9,7 @@
 ## 构建与发布
 
 - [CI 与构建](ci.md)：GitHub Actions 工作流、平台产物、覆盖率、Windows 安装包、Android 签名与 Release 草稿流程。
+- [Linux 开发预览](linux.md)：WPE WebKit 依赖、构建命令、当前能力和已知限制。
 - [Visual Studio 调试](visual-studio.md)：Windows runner / 原生插件的 C++ 调试方式。
 
 ## 数据

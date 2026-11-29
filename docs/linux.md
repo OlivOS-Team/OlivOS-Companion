@@ -1,0 +1,56 @@
+# Linux 开发预览
+
+Linux 目前是**开发预览**，尚未进入正式发布矩阵。目标是先在 Ubuntu 22.04 x86_64 上打通 WebUI；AppImage、Flatpak、deb 等可分发包尚未实现。
+
+## 环境要求
+
+- Flutter 3.50.1
+- Ubuntu 22.04 x86_64（推荐验证环境）
+- GTK 3、WPE WebKit 1.x、WPEBackend-FDO
+
+Ubuntu 24.04 已移除 WPE 相关包，需要从源码构建 WPE WebKit，或使用 Debian / Ubuntu 22.04 环境。
+
+安装构建依赖：
+
+```bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  build-essential clang cmake ninja-build pkg-config \
+  libgtk-3-dev liblzma-dev libglib2.0-dev \
+  libsecret-1-dev libwayland-dev libepoxy-dev \
+  libwpe-1.0-dev libwpewebkit-1.0-dev \
+  libwpebackend-fdo-1.0-dev libsoup2.4-dev
+```
+
+`flutter_inappwebview_linux` 的 CMake 还会在构建时下载 `nlohmann/json`，首次构建需要网络。
+
+## 构建与运行
+
+```bash
+flutter pub get
+flutter build linux --release
+./build/linux/x64/release/bundle/olivos_companion
+```
+
+CI 中提供了手动触发的 `.github/workflows/linux.yml`，产出 `olivos-companion-linux-x64.tar.gz` 和对应的 `.sha256`。验证稳定后再并入正式发布流程。
+
+## 当前能力
+
+- 实例列表、添加/编辑/删除、配置导入导出
+- 打开 WebUI、自动登录、Cookie/localStorage 持久化
+- 主题同步、退出登录桥接
+- 二维码导出与图片导入（桌面保存对话框）
+- 彩蛋诊断中的 `HZ`：通过 `GdkMonitor` 读取窗口所在显示器刷新率
+- 安全存储：依赖 libsecret 和系统 Secret Service（GNOME Keyring / KWallet）
+
+## 已知限制
+
+- WPE WebView 仍为 beta；DMA-BUF 纹理路径需要在目标显卡和 Wayland/X11 环境实测。
+- 未实现 Linux 原生标题栏着色；开屏动画期间标题栏不会跟随品牌蓝。
+- 相机扫码在 Linux 不显示（`mobile_scanner` 无 Linux 实现）；二维码图片导入可用。
+- 没有安装包或桌面文件，当前只提供构建目录和 tar.gz。
+- Ubuntu 24.04 默认没有 WPE 包，不能直接按上述命令构建。
+
+## 验证状态
+
+代码和 CI 已接入，但尚未完成 Linux 真机验收。验收前请按上面的环境要求、能力列表和已知限制逐项验证。

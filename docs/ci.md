@@ -200,6 +200,7 @@ properties 当作转义字符。
 - Windows：未签名的便携 zip 和安装包；后续接代码签名。
 - macOS：ad-hoc 或未签名 zip。
 - iOS：`--no-codesign`，只出未签名包。
+- Linux：开发预览，手动触发 `linux.yml`，依赖 WPE WebKit；见 [Linux 开发预览](linux.md)。
 - Apple 证书、描述文件、Team ID 后续接入。
 
 ## 本地复现（仅排查 CI 问题时）
