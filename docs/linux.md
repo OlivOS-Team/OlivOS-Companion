@@ -1,25 +1,25 @@
 # Linux 开发预览
 
-Linux 目前是**开发预览**，尚未进入正式发布矩阵。目标是先在 Ubuntu 22.04 x86_64 上打通 WebUI；AppImage、Flatpak、deb 等可分发包尚未实现。
+Linux 目前是**开发预览**，尚未进入正式发布矩阵。当前目标是先在 Debian 13 x86_64 上打通 WebUI；AppImage、Flatpak、deb 等可分发包尚未实现。
 
 ## 环境要求
 
 - Flutter 3.50.1
-- Ubuntu 22.04 x86_64（推荐验证环境）
-- GTK 3、WPE WebKit 1.x、WPEBackend-FDO
+- Debian 13（trixie）x86_64
+- GTK 3、WPE WebKit 2.x、WPEBackend-FDO
 
-Ubuntu 24.04 已移除 WPE 相关包，需要从源码构建 WPE WebKit，或使用 Debian / Ubuntu 22.04 环境。
+Ubuntu 22.04 自带的 WPE WebKit 2.36 缺少插件使用的 `WebKitNetworkSession` 等 API，无法构建；Ubuntu 24.04 已移除 WPE 包。CI 使用 `debian:trixie` 容器完成构建。
 
 安装构建依赖：
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  build-essential clang cmake ninja-build pkg-config \
+  build-essential clang cmake ninja-build pkg-config git \
   libgtk-3-dev liblzma-dev libglib2.0-dev \
   libsecret-1-dev libwayland-dev libepoxy-dev \
-  libwpe-1.0-dev libwpewebkit-1.0-dev \
-  libwpebackend-fdo-1.0-dev libsoup2.4-dev
+  libwpe-1.0-dev libwpewebkit-2.0-dev \
+  libwpebackend-fdo-1.0-dev libsoup-3.0-dev
 ```
 
 `flutter_inappwebview_linux` 的 CMake 还会在构建时下载 `nlohmann/json`，首次构建需要网络。
@@ -32,7 +32,7 @@ flutter build linux --release
 ./build/linux/x64/release/bundle/olivos_companion
 ```
 
-CI 中提供了手动触发的 `.github/workflows/linux.yml`，产出 `olivos-companion-linux-x64.tar.gz` 和对应的 `.sha256`。验证稳定后再并入正式发布流程。
+CI 中提供了手动触发的 `.github/workflows/linux.yml`，在 Debian 13 容器内构建并产出 `olivos-companion-linux-x64.tar.gz` 和对应的 `.sha256`。验证稳定后再并入正式发布流程。
 
 ## 当前能力
 
@@ -49,7 +49,7 @@ CI 中提供了手动触发的 `.github/workflows/linux.yml`，产出 `olivos-co
 - 未实现 Linux 原生标题栏着色；开屏动画期间标题栏不会跟随品牌蓝。
 - 相机扫码在 Linux 不显示（`mobile_scanner` 无 Linux 实现）；二维码图片导入可用。
 - 没有安装包或桌面文件，当前只提供构建目录和 tar.gz。
-- Ubuntu 24.04 默认没有 WPE 包，不能直接按上述命令构建。
+- 产物依赖构建机上的 WPE WebKit / GTK 运行库；跨发行版分发前需要补齐依赖或做自包含打包。
 
 ## 验证状态
 

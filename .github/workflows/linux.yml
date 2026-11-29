@@ -19,48 +19,65 @@ env:
 jobs:
   build-linux:
     name: Build Linux x64
-    runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
 
-      - name: Install Linux build dependencies
+      - name: Build release bundle in Debian 13
+        env:
+          FLUTTER_VERSION: ${{ env.FLUTTER_VERSION }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            clang \
-            cmake \
-            ninja-build \
-            pkg-config \
-            libgtk-3-dev \
-            liblzma-dev \
-            libglib2.0-dev \
-            libsecret-1-dev \
-            libwayland-dev \
-            libepoxy-dev \
-            libwpe-1.0-dev \
-            libwpewebkit-1.0-dev \
-            libwpebackend-fdo-1.0-dev \
-            libsoup2.4-dev
+          docker run --rm \
+            -e FLUTTER_VERSION \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            debian:trixie \
+            bash -lc '
+              set -euo pipefail
+              export DEBIAN_FRONTEND=noninteractive
 
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                build-essential \
+                clang \
+                cmake \
+                ninja-build \
+                pkg-config \
+                git \
+                curl \
+                ca-certificates \
+                xz-utils \
+                unzip \
+                libgtk-3-dev \
+                liblzma-dev \
+                libglib2.0-dev \
+                libsecret-1-dev \
+                libwayland-dev \
+                libepoxy-dev \
+                libwpe-1.0-dev \
+                libwpewebkit-2.0-dev \
+                libwpebackend-fdo-1.0-dev \
+                libsoup-3.0-dev
 
-      - run: flutter pub get
+              curl -fsSL \
+                "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" \
+                -o /tmp/flutter.tar.xz
+              tar -xJf /tmp/flutter.tar.xz -C /opt
+              git config --global --add safe.directory /opt/flutter
+              export PATH="/opt/flutter/bin:$PATH"
 
-      - name: Build release bundle
-        run: flutter build linux --release
+              flutter --version
+              flutter pub get
+              flutter build linux --release
 
-      - name: Check runtime libraries
-        run: |
-          if ldd build/linux/x64/release/bundle/olivos_companion | tee /tmp/ldd.txt | grep -q "not found"; then
-            cat /tmp/ldd.txt
-            exit 1
-          fi
+              if ldd build/linux/x64/release/bundle/olivos_companion \
+                  | tee /tmp/ldd.txt \
+                  | grep -q "not found"; then
+                cat /tmp/ldd.txt
+                exit 1
+              fi
+            '
 
       - name: Package bundle
         run: |
