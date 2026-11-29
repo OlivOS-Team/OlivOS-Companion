@@ -1,6 +1,6 @@
 # Linux 开发预览
 
-Linux 目前是**开发预览**，尚未进入正式发布矩阵。当前目标是先在 Debian 13 x86_64 上打通 WebUI；AppImage、Flatpak、deb 等可分发包尚未实现。
+Linux 目前是**开发预览**，已进入主构建和 Release 流程，但尚未完成真机验收。AppImage、Flatpak、deb 等自包含安装包尚未实现。
 
 ## 环境要求
 
@@ -32,7 +32,7 @@ flutter build linux --release
 ./build/linux/x64/release/bundle/olivos_companion
 ```
 
-CI 中提供了手动触发的 `.github/workflows/linux.yml`，在 Debian 13 容器内构建并产出 `olivos-companion-linux-x64.tar.gz` 和对应的 `.sha256`。验证稳定后再并入正式发布流程。
+CI 中由主 `.github/workflows/build.yml` 的 `build-linux` 任务在 Debian 13 容器内构建；Release 阶段从 bundle 目录生成 `olivos-companion-<version>-linux-x64.tar.gz`，不会在压缩包内再嵌套压缩包。
 
 ## 当前能力
 
@@ -48,8 +48,7 @@ CI 中提供了手动触发的 `.github/workflows/linux.yml`，在 Debian 13 容
 - WPE WebView 仍为 beta；DMA-BUF 纹理路径需要在目标显卡和 Wayland/X11 环境实测。
 - 未实现 Linux 原生标题栏着色；开屏动画期间标题栏不会跟随品牌蓝。
 - 相机扫码在 Linux 不显示（`mobile_scanner` 无 Linux 实现）；二维码图片导入可用。
-- 没有安装包或桌面文件，当前只提供构建目录和 tar.gz。
-- 产物依赖构建机上的 WPE WebKit / GTK 运行库；跨发行版分发前需要补齐依赖或做自包含打包。
+- 只提供 tar.gz 和可执行 bundle，没有安装器/桌面文件；产物依赖构建机上的 WPE WebKit / GTK 运行库。
 
 ## 验证状态
 

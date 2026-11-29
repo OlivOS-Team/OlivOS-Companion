@@ -65,7 +65,8 @@ jobs:
           retention-days: 14
 
   # Platform builds start only after validation succeeds, but are independent of
-  # each other and run in parallel. All four must succeed before the tag release.
+  # each other and run in parallel. All of them must succeed before the tag
+  # release.
   build-android:
     name: Build Android
     needs: validate
@@ -258,10 +259,78 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  build-linux:
+    name: Build Linux
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build release bundle in Debian 13
+        env:
+          FLUTTER_VERSION: ${{ env.FLUTTER_VERSION }}
+        run: |
+          docker run --rm \
+            -e FLUTTER_VERSION \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            debian:trixie \
+            bash -lc '
+              set -euo pipefail
+              export DEBIAN_FRONTEND=noninteractive
+
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                build-essential \
+                clang \
+                cmake \
+                ninja-build \
+                pkg-config \
+                git \
+                curl \
+                ca-certificates \
+                xz-utils \
+                unzip \
+                libgtk-3-dev \
+                liblzma-dev \
+                libglib2.0-dev \
+                libsecret-1-dev \
+                libwayland-dev \
+                libepoxy-dev \
+                libwpe-1.0-dev \
+                libwpewebkit-2.0-dev \
+                libwpebackend-fdo-1.0-dev \
+                libsoup-3.0-dev
+
+              curl -fsSL \
+                "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" \
+                -o /tmp/flutter.tar.xz
+              tar -xJf /tmp/flutter.tar.xz -C /opt
+              git config --global --add safe.directory /opt/flutter
+              export PATH="/opt/flutter/bin:$PATH"
+
+              flutter --version
+              flutter pub get
+              flutter build linux --release
+
+              if ldd build/linux/x64/release/bundle/olivos_companion \
+                  | tee /tmp/ldd.txt \
+                  | grep -q "not found"; then
+                cat /tmp/ldd.txt
+                exit 1
+              fi
+            '
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux-bundle
+          path: build/linux/x64/release/bundle/
+          if-no-files-found: error
+          retention-days: 14
+
   release-draft:
     name: Release draft
     if: github.ref_type == 'tag'
-    needs: [validate, build-android, build-windows, build-macos, build-ios]
+    needs: [validate, build-android, build-windows, build-linux, build-macos, build-ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -306,6 +375,13 @@ jobs:
             zip -q -r "$GITHUB_WORKSPACE/release-assets/olivos-companion-${version}-windows-portable-x64.zip" .
           )
 
+          # Linux bundle stays a directory in Actions; create the final tar.gz
+          # only here so the downloaded workflow artifact is not an archive
+          # inside an archive.
+          test -f release-artifacts/linux-bundle/olivos_companion
+          tar -C release-artifacts/linux-bundle -czf \
+            "release-assets/olivos-companion-${version}-linux-x64.tar.gz" .
+
           # One checksum file per release asset; never bundle coverage reports here.
           (
             cd release-assets
@@ -349,6 +425,13 @@ jobs:
             ## iOS
 
             - `olivos-companion-${{ steps.release_version.outputs.version }}-ios.zip`
+
+            ## Linux（开发预览）
+
+            - `olivos-companion-${{ steps.release_version.outputs.version }}-linux-x64.tar.gz`
+
+            解压后运行 `olivos_companion`。当前产物依赖 Debian 13 的 WPE WebKit 2.48
+            与 GTK 运行库，尚未提供自包含安装包；真机验证完成前请按开发预览使用。
 
             ## 校验
 

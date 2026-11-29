@@ -59,8 +59,9 @@ OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端，用桌面或移�
 | Android | `olivos-companion-<version>-android-release.apk` | 支持覆盖升级；签名说明见开发文档。 |
 | macOS | `olivos-companion-<version>-macos.zip` | 解压后运行 `.app`。 |
 | iOS | `olivos-companion-<version>-ios.zip` | 未签名构建，需要自行签名安装。 |
+| Linux（开发预览） | `olivos-companion-<version>-linux-x64.tar.gz` | 解压后运行；依赖 Debian 13 的 WPE WebKit 2.48 与 GTK 运行库，尚未完成真机验收。 |
 
-Linux 目前为开发预览，尚未提供发布产物；构建依赖和已知限制见 [Linux 开发预览](docs/linux.md)。
+Linux 目前为开发预览，产物依赖系统 WPE WebKit，尚未完成真机 WebUI 验收；构建细节见 [Linux 开发预览](docs/linux.md)。
 
 - `<version>` 为 Release tag 去掉 `v` 前缀后的版本号，例如 `v0.2.0` 对应 `0.2.0`。
 

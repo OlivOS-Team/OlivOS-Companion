@@ -35,9 +35,10 @@ Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。arti
 - `windows-installer`：`olivos-companion-windows-setup-x64.exe`
 - `macos`：`olivos-companion-macos.zip`
 - `ios`：`olivos-companion-ios.zip`（未签名）
+- `linux-bundle`：未压缩的 Linux bundle 目录；Release 阶段才生成 tar.gz
 - `coverage`：`coverage/lcov.info`、JSON、Markdown 和 HTML 报告；仅用于 Actions，不进入 Release
 
-GitHub Actions 下载 artifact 时仍会由平台统一包一层 zip；便携版本身不再预压缩，因此不会出现“zip 套 zip”。
+GitHub Actions 下载 artifact 时仍会由平台统一包一层 zip；Windows 便携版和 Linux bundle 本身不再预压缩，因此 Release 资产不会出现“压缩包套压缩包”。
 
 ## Release assets
 
@@ -49,6 +50,7 @@ Release asset 文件名包含版本号（tag 去掉 `v` 前缀），Actions arti
 - `olivos-companion-<version>-windows-setup-x64.exe`
 - `olivos-companion-<version>-macos.zip`
 - `olivos-companion-<version>-ios.zip`
+- `olivos-companion-<version>-linux-x64.tar.gz`（在 Release 阶段由 bundle 生成）
 - 每个文件对应的独立 `*.sha256` 校验文件，不再生成合并的 `SHA256SUMS`
 
 工作流创建的是 draft release，确认产物后再在 GitHub Release 页面手动点击 Publish release。
@@ -200,7 +202,7 @@ properties 当作转义字符。
 - Windows：未签名的便携 zip 和安装包；后续接代码签名。
 - macOS：ad-hoc 或未签名 zip。
 - iOS：`--no-codesign`，只出未签名包。
-- Linux：开发预览，手动触发 `linux.yml`，依赖 WPE WebKit；见 [Linux 开发预览](linux.md)。
+- Linux：随主 Build 工作流构建，Release 阶段从 bundle 生成 tar.gz；见 [Linux 开发预览](linux.md)。
 - Apple 证书、描述文件、Team ID 后续接入。
 
 ## 本地复现（仅排查 CI 问题时）
