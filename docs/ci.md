@@ -38,8 +38,6 @@ Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。arti
 - `linux-bundle`：未压缩的 Linux bundle 目录；Release 阶段才生成 tar.gz
 - `coverage`：`coverage/lcov.info`、JSON、Markdown 和 HTML 报告；仅用于 Actions，不进入 Release
 
-GitHub Actions 下载 artifact 时仍会由平台统一包一层 zip；Windows 便携版和 Linux bundle 本身不再预压缩，因此 Release 资产不会出现“压缩包套压缩包”。
-
 ## Release assets
 
 tag 触发时，`release-draft` 只暂存以下发布文件，覆盖率报告不会作为 Release asset 上传。
@@ -81,7 +79,7 @@ python3 tools/coverage/coverage_summary.py coverage/lcov.info \
 - 由 Inno Setup 6 生成；CI 会自动安装 Inno Setup，并下载 Microsoft Visual C++
   2015-2022 x64 运行库到 `windows/installer/redist/`（该目录不入库）。
 - 便携目录和安装包分别作为 `windows-portable`、`windows-installer` artifact 上传；
-  便携 zip 只在 Release 阶段生成，避免嵌套压缩包。
+  便携 zip 只在 Release 阶段生成。
 - 每个发布产物生成同名的独立 `.sha256` 校验文件，不再生成合并的 `SHA256SUMS`。
 - 启动时提供简体中文 / English 语言选择；中文界面显示 AGPLv3 中英双语参考译文，
   英文界面显示项目根目录的英文 `LICENSE`。

@@ -32,7 +32,7 @@ flutter build linux --release
 ./build/linux/x64/release/bundle/olivos_companion
 ```
 
-CI 中由主 `.github/workflows/build.yml` 的 `build-linux` 任务在 Debian 13 容器内构建；Release 阶段从 bundle 目录生成 `olivos-companion-<version>-linux-x64.tar.gz`，不会在压缩包内再嵌套压缩包。
+CI 中由主 `.github/workflows/build.yml` 的 `build-linux` 任务在 Debian 13 容器内构建；Release 阶段从 bundle 目录生成 `olivos-companion-<version>-linux-x64.tar.gz`。
 
 ## 当前能力
 
