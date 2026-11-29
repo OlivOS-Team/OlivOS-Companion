@@ -467,9 +467,9 @@ jobs:
 
             ## Linux（开发预览）
 
-            - `.deb`：`olivos-companion_<version>_amd64.deb`
-            - AppImage：`olivos-companion-<version>-x86_64.AppImage`
-            - 通用 bundle：`olivos-companion-<version>-linux-x64.tar.gz`
+            - `.deb`：`olivos-companion_${{ steps.release_version.outputs.version }}_amd64.deb`
+            - AppImage：`olivos-companion-${{ steps.release_version.outputs.version }}-x86_64.AppImage`
+            - 通用 bundle：`olivos-companion-${{ steps.release_version.outputs.version }}-linux-x64.tar.gz`
 
             `.deb` 面向 Debian 13；AppImage 已包含 WPE WebKit 与 GTK 运行库。
             真机验证完成前请按开发预览使用。
