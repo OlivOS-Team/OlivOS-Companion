@@ -311,6 +311,7 @@ jobs:
                 dpkg-dev \
                 file \
                 patchelf \
+                python3 \
                 libgtk-3-dev \
                 liblzma-dev \
                 libglib2.0-dev \

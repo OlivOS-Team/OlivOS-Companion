@@ -38,7 +38,7 @@ flutter build linux --release
 PACKAGE_VERSION=0.2.5 ./tools/package_linux.sh
 ```
 
-脚本输出到 `dist/`。`.deb` 安装到 `/opt/olivos-companion`，并提供 `/usr/bin/olivos-companion`、桌面文件和图标；AppImage 包含 Flutter bundle、WPE WebKit 辅助进程及相关运行库。
+脚本输出到 `dist/`。`.deb` 安装到 `/opt/olivos-companion`，并提供 `/usr/bin/olivos-companion`、桌面文件和图标，使用系统 WPE WebKit；AppImage 打包 Debian 13 的 WPE WebKit 2.48、辅助进程和 injected bundle，并在启动时把辅助进程路径映射到 bundle 内。
 
 CI 中由主 `.github/workflows/build.yml` 的 `build-linux` 任务在 Debian 13 容器内构建；Release 阶段生成 `olivos-companion-<version>-linux-x64.tar.gz`，并附带 `linux-deb` 和 `linux-appimage` 中的 `.deb` 与 AppImage。
 
@@ -56,7 +56,7 @@ CI 中由主 `.github/workflows/build.yml` 的 `build-linux` 任务在 Debian 13
 - WPE WebView 仍为 beta；DMA-BUF 纹理路径需要在目标显卡和 Wayland/X11 环境实测。
 - 未实现 Linux 原生标题栏着色；开屏动画期间标题栏不会跟随品牌蓝。
 - 相机扫码在 Linux 不显示（`mobile_scanner` 无 Linux 实现）；二维码图片导入可用。
-- `.deb` 依赖 Debian 13 的 WPE WebKit 2.48 / GTK 运行库；AppImage 已打包 WPE WebKit、辅助进程和主要共享库，但未包含 Flatpak/Snap 运行时。
+- `.deb` 依赖 Debian 13 的 WPE WebKit 2.48 / GTK 运行库；AppImage 自带 WPE WebKit 2.48 和主要共享库，通过启动脚本适配非 Debian 的目录布局。
 - 只提供 `.deb`、AppImage 和可执行 bundle，没有自动更新或软件源集成。
 
 ## 验证状态

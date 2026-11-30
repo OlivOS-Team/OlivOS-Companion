@@ -7,6 +7,16 @@ OUT_DIR="${OUT_DIR:-$ROOT/dist}"
 APP_ID="com.olivosteam.olivos_companion"
 APP_NAME="olivos-companion"
 
+# Debian's libWPEWebKit looks for helper processes under a fixed multiarch
+# path. The AppImage rewrites that path to a /tmp symlink created by AppRun so
+# the same library can run on distributions without /usr/lib/x86_64-linux-gnu.
+WPE_ORIGINAL_DIR="/usr/lib/x86_64-linux-gnu/wpe-webkit-2.0"
+WPE_RELOCATED_DIR="/tmp/olivos-wpe-webkit-2.0-4f3a2c1b9d0e4"
+if [[ ${#WPE_ORIGINAL_DIR} -ne ${#WPE_RELOCATED_DIR} ]]; then
+  echo "WPE relocation paths must have equal length" >&2
+  exit 1
+fi
+
 if [[ -z "${PACKAGE_VERSION:-}" ]]; then
   PACKAGE_VERSION="$(sed -n 's/^version:[[:space:]]*\([^+]*\).*/\1/p' "$ROOT/pubspec.yaml" | head -n 1)"
 fi
@@ -115,10 +125,37 @@ copy_library_dependencies() {
   done < <(ldd "$elf" 2>/dev/null | awk '/=> \// {print $3}')
 }
 
+patch_wpe_library() {
+  local library
+  library="$(find "$APPDIR/usr/lib/x86_64-linux-gnu" -maxdepth 1 \
+    -type f -name 'libWPEWebKit-2.0.so.*' | head -n 1)"
+  if [[ -z "$library" ]]; then
+    echo "libWPEWebKit-2.0.so was not bundled" >&2
+    exit 1
+  fi
+
+  python3 - "$library" "$WPE_ORIGINAL_DIR" "$WPE_RELOCATED_DIR" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+old = sys.argv[2].encode()
+new = sys.argv[3].encode()
+if len(old) != len(new):
+    raise SystemExit("relocation paths must have equal length")
+data = path.read_bytes()
+count = data.count(old)
+if count == 0:
+    raise SystemExit(f"WPE helper path not found in {path}")
+path.write_bytes(data.replace(old, new))
+print(f"patched {count} WPE helper path occurrence(s) in {path}")
+PY
+}
+
 package_appimage() {
   APPDIR="$WORK/AppDir"
   local appdir_app="$APPDIR/usr/lib/olivos-companion"
-  local wpe_dir="/usr/lib/x86_64-linux-gnu/wpe-webkit-2.0"
+  local wpe_dir="$WPE_ORIGINAL_DIR"
 
   mkdir -p "$appdir_app" \
     "$APPDIR/usr/bin" \
@@ -148,9 +185,21 @@ package_appimage() {
   cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
+WPE_DIR="/tmp/olivos-wpe-webkit-2.0-4f3a2c1b9d0e4"
+EXPECTED="$HERE/usr/lib/x86_64-linux-gnu/wpe-webkit-2.0"
+if [ -L "$WPE_DIR" ] && [ "$(readlink "$WPE_DIR")" != "$EXPECTED" ]; then
+  echo "Refusing to replace unexpected WPE path: $WPE_DIR" >&2
+  exit 1
+fi
+if [ -e "$WPE_DIR" ] && [ ! -L "$WPE_DIR" ]; then
+  echo "WPE path is not a symlink: $WPE_DIR" >&2
+  exit 1
+fi
+rm -f "$WPE_DIR" 2>/dev/null || true
+ln -s "$EXPECTED" "$WPE_DIR" || exit 1
 export LD_LIBRARY_PATH="$HERE/usr/lib/olivos-companion/lib:$HERE/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export WEBKIT_EXEC_PATH="$HERE/usr/lib/x86_64-linux-gnu/wpe-webkit-2.0"
-export WEBKIT_INJECTED_BUNDLE_PATH="$HERE/usr/lib/x86_64-linux-gnu/wpe-webkit-2.0/injected-bundle"
+export WEBKIT_EXEC_PATH="$WPE_DIR"
+export WEBKIT_INJECTED_BUNDLE_PATH="$WPE_DIR/injected-bundle"
 export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 exec "$HERE/usr/lib/olivos-companion/olivos_companion" "$@"
 EOF
@@ -158,8 +207,9 @@ EOF
 
   while IFS= read -r -d '' elf; do
     copy_library_dependencies "$elf"
-  done < <(find "$appdir_app" "$APPDIR/usr/lib/x86_64-linux-gnu/wpe-webkit-2.0" \
-    -type f -print0)
+  done < <(find "$APPDIR/usr/lib" -type f -print0)
+
+  patch_wpe_library
 
   local tool="$WORK/appimagetool"
   curl -fL --retry 3 --retry-delay 2 \
