@@ -30,7 +30,8 @@ Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。arti
 
 ## Actions artifacts
 
-- `android`：`olivos-companion-android-release.apk`（配置签名后，包括所有 tag 构建）或 `olivos-companion-android-debug.apk`（未配置签名的非 tag 构建）
+- `android-universal`：`olivos-companion-android-universal.apk`（配置签名后，包括所有 tag 构建）或 `olivos-companion-android-universal-debug.apk`（未配置签名的非 tag 构建）
+- `android-arm64-v8a` / `android-armeabi-v7a` / `android-x86_64`：按 ABI 拆分的 release APK；未配置签名的非 tag 构建不生成
 - `windows-portable`：未压缩的便携目录，包含 `portable.flag`；Release 阶段才压缩成 zip
 - `windows-installer`：`olivos-companion-windows-setup-x64.exe`
 - `macos`：`olivos-companion-macos.zip`
@@ -45,7 +46,10 @@ Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。arti
 tag 触发时，`release-draft` 只暂存以下发布文件，覆盖率报告不会作为 Release asset 上传。
 Release asset 文件名包含版本号（tag 去掉 `v` 前缀），Actions artifact 仍保持固定文件名：
 
-- `olivos-companion-<version>-android-release.apk`
+- `olivos-companion-<version>-android-universal.apk`
+- `olivos-companion-<version>-android-arm64-v8a.apk`
+- `olivos-companion-<version>-android-armeabi-v7a.apk`
+- `olivos-companion-<version>-android-x86_64.apk`
 - `olivos-companion-<version>-windows-portable-x64.zip`（在 Release 阶段由便携目录生成）
 - `olivos-companion-<version>-windows-setup-x64.exe`
 - `olivos-companion-<version>-macos.zip`
@@ -181,7 +185,7 @@ base64 -w0 android/app/olivos-release.jks > android-keystore.b64
 ### 3. CI 行为
 
 - 四项 Secrets 齐全时，CI 解码 keystore 并生成 `android/key.properties`，构建
-  `olivos-companion-android-release.apk`；非 tag 构建和 tag 构建都使用同一签名。
+  `universal` 和按 ABI 拆分的 release APK；非 tag 构建和 tag 构建都使用同一签名。
 - tag 构建缺少签名 Secrets 会直接失败，避免发布无法升级的 APK。
 - 未配置签名的非 tag 构建（例如 PR）回退到 debug 签名并给出 warning，仅用于测试。
 

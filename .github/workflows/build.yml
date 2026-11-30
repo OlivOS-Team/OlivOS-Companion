@@ -116,21 +116,52 @@ jobs:
             "${ANDROID_KEY_ALIAS}" \
             "${GITHUB_WORKSPACE}/android/app/olivos-release.jks" > android/key.properties
           chmod 600 android/app/olivos-release.jks android/key.properties
-      - name: Build APK
+      - name: Build APKs
         shell: bash
         run: |
           set -euo pipefail
           if [[ -f android/key.properties ]]; then
             flutter build apk --release
-            cp build/app/outputs/flutter-apk/app-release.apk olivos-companion-android-release.apk
+            cp build/app/outputs/flutter-apk/app-release.apk \
+              olivos-companion-android-universal.apk
+
+            flutter build apk --release --split-per-abi
+            cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+              olivos-companion-android-arm64-v8a.apk
+            cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
+              olivos-companion-android-armeabi-v7a.apk
+            cp build/app/outputs/flutter-apk/app-x86_64-release.apk \
+              olivos-companion-android-x86_64.apk
           else
             flutter build apk --debug
-            cp build/app/outputs/flutter-apk/app-debug.apk olivos-companion-android-debug.apk
+            cp build/app/outputs/flutter-apk/app-debug.apk \
+              olivos-companion-android-universal-debug.apk
           fi
       - uses: actions/upload-artifact@v6
         with:
-          name: android
-          path: olivos-companion-android-*.apk
+          name: android-universal
+          path: olivos-companion-android-universal*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v6
+        if: hashFiles('olivos-companion-android-arm64-v8a.apk') != ''
+        with:
+          name: android-arm64-v8a
+          path: olivos-companion-android-arm64-v8a.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v6
+        if: hashFiles('olivos-companion-android-armeabi-v7a.apk') != ''
+        with:
+          name: android-armeabi-v7a
+          path: olivos-companion-android-armeabi-v7a.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v6
+        if: hashFiles('olivos-companion-android-x86_64.apk') != ''
+        with:
+          name: android-x86_64
+          path: olivos-companion-android-x86_64.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -394,8 +425,14 @@ jobs:
           # Coverage is an Actions-only artifact; never let it reach the release.
           rm -rf release-artifacts/coverage
           test -f release-artifacts/windows-portable/portable.flag
-          cp release-artifacts/android/olivos-companion-android-release.apk \
-            "release-assets/olivos-companion-${version}-android-release.apk"
+          cp release-artifacts/android-universal/olivos-companion-android-universal.apk \
+            "release-assets/olivos-companion-${version}-android-universal.apk"
+          cp release-artifacts/android-arm64-v8a/olivos-companion-android-arm64-v8a.apk \
+            "release-assets/olivos-companion-${version}-android-arm64-v8a.apk"
+          cp release-artifacts/android-armeabi-v7a/olivos-companion-android-armeabi-v7a.apk \
+            "release-assets/olivos-companion-${version}-android-armeabi-v7a.apk"
+          cp release-artifacts/android-x86_64/olivos-companion-android-x86_64.apk \
+            "release-assets/olivos-companion-${version}-android-x86_64.apk"
           cp release-artifacts/macos/olivos-companion-macos.zip \
             "release-assets/olivos-companion-${version}-macos.zip"
           cp release-artifacts/ios/olivos-companion-ios.zip \
@@ -456,7 +493,12 @@ jobs:
 
             ## Android
 
-            - `olivos-companion-${{ steps.release_version.outputs.version }}-android-release.apk`
+            - `olivos-companion-${{ steps.release_version.outputs.version }}-android-universal.apk`
+            - `olivos-companion-${{ steps.release_version.outputs.version }}-android-arm64-v8a.apk`
+            - `olivos-companion-${{ steps.release_version.outputs.version }}-android-armeabi-v7a.apk`
+            - `olivos-companion-${{ steps.release_version.outputs.version }}-android-x86_64.apk`
+
+            `universal` 兼容多架构、体积较大；按 ABI 拆分的 APK 体积更小，安装时选择与设备架构匹配的版本。
 
             ## macOS
 

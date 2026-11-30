@@ -56,7 +56,7 @@ OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端，用桌面或移�
 | --- | --- | --- |
 | Windows（推荐） | `olivos-companion-<version>-windows-setup-x64.exe` | 安装版，安装到 `Program Files`，创建开始菜单快捷方式，并检测/安装 VC++ 运行库。 |
 | Windows | `olivos-companion-<version>-windows-portable-x64.zip` | 便携版，解压即用；目标机器仍需 VC++ 2015-2022 x64 和 WebView2 Runtime。 |
-| Android | `olivos-companion-<version>-android-release.apk` | 支持覆盖升级；签名说明见开发文档。 |
+| Android | `olivos-companion-<version>-android-universal.apk`、`...-android-arm64-v8a.apk`、`...-android-armeabi-v7a.apk`、`...-android-x86_64.apk` | `universal` 兼容多架构；按 ABI 拆分的 APK 体积更小。支持覆盖升级；签名说明见开发文档。 |
 | macOS | `olivos-companion-<version>-macos.zip` | 解压后运行 `.app`。 |
 | iOS | `olivos-companion-<version>-ios.zip` | 未签名构建，需要自行签名安装。 |
 | Linux（开发预览） | `olivos-companion_<version>_amd64.deb`、`olivos-companion-<version>-x86_64.AppImage`、`olivos-companion-<version>-linux-x64.tar.gz` | `.deb` 面向 Debian 13；AppImage 已包含 WPE WebKit/GTK 运行库；尚未完成真机验收。 |
