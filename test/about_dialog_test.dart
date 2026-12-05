@@ -4,23 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:olivos_companion/app/theme.dart';
 import 'package:olivos_companion/features/about/about_dialog.dart';
 import 'package:olivos_companion/l10n/app_localizations.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 
 import 'support/app_version.dart';
-import 'support/test_fixtures.dart';
 
 void main() {
   final appVersion = AppVersionFixture.load();
-
-  setUp(() {
-    PackageInfo.setMockInitialValues(
-      appName: testAppName,
-      packageName: testPackageName,
-      version: appVersion.version,
-      buildNumber: appVersion.buildNumber,
-      buildSignature: '',
-    );
-  });
 
   testWidgets('关于对话框展示版本、归属和许可证', (tester) async {
     await tester.pumpWidget(_buildTestApp());

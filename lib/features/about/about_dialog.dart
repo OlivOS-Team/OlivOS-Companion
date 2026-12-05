@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../startup/launch_gate.dart';
+import 'app_version.dart';
 import 'component_licenses_page.dart';
 import 'easter_egg_mode.dart';
 
@@ -346,22 +346,21 @@ class _VersionText extends StatefulWidget {
 }
 
 class _VersionTextState extends State<_VersionText> {
-  late final Future<PackageInfo> _packageInfo = PackageInfo.fromPlatform();
+  late final Future<AppVersion> _appVersion = loadAppVersion();
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final style = Theme.of(context).textTheme.bodySmall;
-    return FutureBuilder<PackageInfo>(
-      future: _packageInfo,
+    return FutureBuilder<AppVersion>(
+      future: _appVersion,
       builder: (context, snapshot) {
         if (snapshot.hasError) return const SizedBox.shrink();
-        final info = snapshot.data;
-        if (info == null) return Text(l10n.aboutVersionLoading, style: style);
-        final buildNumber = info.buildNumber.trim();
-        final version = buildNumber.isEmpty
-            ? info.version
-            : '${info.version}+$buildNumber';
+        final versionInfo = snapshot.data;
+        if (versionInfo == null) {
+          return Text(l10n.aboutVersionLoading, style: style);
+        }
+        final version = versionInfo.fullVersion;
         final theme = Theme.of(context);
         final linkStyle = style?.copyWith(
           color: theme.colorScheme.primary,
