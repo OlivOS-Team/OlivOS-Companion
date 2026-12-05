@@ -322,6 +322,7 @@ class AppLocalizations {
       _t('页面加载失败：$detail', 'Failed to load page: $detail');
   String get back => _t('返回', 'Back');
   String get refresh => _t('刷新', 'Refresh');
+  String get showWebViewControls => _t('展开操作按钮', 'Show controls');
 
   // Startup.
   String get startupAnimationLabel =>

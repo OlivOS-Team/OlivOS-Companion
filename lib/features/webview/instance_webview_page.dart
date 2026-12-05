@@ -516,8 +516,8 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
                       ],
                     ),
                     Positioned(
-                      right: 12,
-                      bottom: MediaQuery.paddingOf(context).bottom + 12,
+                      top: 8,
+                      right: 0,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.center,
@@ -586,45 +586,130 @@ class _WebViewDiagnostics extends StatelessWidget {
   }
 }
 
-class _OverlayControls extends StatelessWidget {
+class _OverlayControls extends StatefulWidget {
   const _OverlayControls({required this.onBack, required this.onRefresh});
 
   final VoidCallback onBack;
   final VoidCallback onRefresh;
 
   @override
+  State<_OverlayControls> createState() => _OverlayControlsState();
+}
+
+class _OverlayControlsState extends State<_OverlayControls> {
+  static const _collapseDelay = Duration(seconds: 5);
+  static const _expandedGap = 8.0;
+
+  bool _expanded = false;
+  Timer? _collapseTimer;
+
+  @override
+  void dispose() {
+    _collapseTimer?.cancel();
+    super.dispose();
+  }
+
+  void _expand() {
+    _collapseTimer?.cancel();
+    if (!_expanded) {
+      setState(() => _expanded = true);
+    }
+    _collapseTimer = Timer(_collapseDelay, () {
+      if (mounted) {
+        setState(() => _expanded = false);
+      }
+    });
+  }
+
+  void _run(VoidCallback action) {
+    _collapseTimer?.cancel();
+    action();
+    if (mounted) {
+      setState(() => _expanded = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Material(
-      color: scheme.surface.withValues(alpha: 0.94),
-      elevation: 1,
-      shadowColor: theme.shadowColor,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: scheme.outlineVariant),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            tooltip: l10n.back,
-            onPressed: onBack,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-            icon: const Icon(Icons.arrow_back, size: 20),
-          ),
-          Container(width: 1, height: 18, color: scheme.outlineVariant),
-          IconButton(
-            tooltip: l10n.refresh,
-            onPressed: onRefresh,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-            icon: const Icon(Icons.refresh, size: 20),
-          ),
-        ],
+    return AnimatedPadding(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      padding: EdgeInsets.only(right: _expanded ? _expandedGap : 0),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.centerRight,
+        child: _expanded
+            ? Material(
+                color: scheme.surface.withValues(alpha: 0.94),
+                elevation: 1,
+                shadowColor: theme.shadowColor,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  side: BorderSide(color: scheme.outlineVariant),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: l10n.back,
+                      onPressed: () => _run(widget.onBack),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 36,
+                        height: 36,
+                      ),
+                      icon: const Icon(Icons.arrow_back, size: 20),
+                    ),
+                    Container(
+                      width: 1,
+                      height: 18,
+                      color: scheme.outlineVariant,
+                    ),
+                    IconButton(
+                      tooltip: l10n.refresh,
+                      onPressed: () => _run(widget.onRefresh),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 36,
+                        height: 36,
+                      ),
+                      icon: const Icon(Icons.refresh, size: 20),
+                    ),
+                  ],
+                ),
+              )
+            : Tooltip(
+                message: l10n.showWebViewControls,
+                child: Material(
+                  color: scheme.surface.withValues(alpha: 0.88),
+                  elevation: 1,
+                  shadowColor: theme.shadowColor,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: const BorderRadius.horizontal(
+                      left: Radius.circular(8),
+                    ),
+                    side: BorderSide(color: scheme.outlineVariant),
+                  ),
+                  child: InkWell(
+                    onTap: _expand,
+                    child: SizedBox(
+                      width: 24,
+                      height: 44,
+                      child: Icon(
+                        Icons.chevron_left,
+                        size: 18,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
       ),
     );
   }
