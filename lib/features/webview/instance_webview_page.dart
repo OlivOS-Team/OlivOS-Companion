@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../data/auth_service.dart';
 import '../../data/instance_store.dart';
 import '../../data/web_view_environment.dart';
+import '../../core/title_bar_palette.dart';
 import '../../core/window_theme_service.dart';
 import '../../l10n/app_error_localizations.dart';
 import '../../l10n/app_localizations.dart';
@@ -35,26 +36,84 @@ const _webUiLogoutBridge = r'''
 })();
 ''';
 
-/// WebUI 的主题切换按钮会修改 html[data-theme]，观察它并同步回应用。
+/// 观察 WebUI 的明暗和主题，并把顶部 header 的背景色同步给原生标题栏。
 const _webUiThemeBridge = r'''
 (function () {
   if (window.__olivosThemeBound) return;
   window.__olivosThemeBound = true;
+  var lastPayload = '';
+
+  function parseColor(value) {
+    if (!value) return null;
+    var text = String(value).trim();
+    var hex = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.exec(text);
+    if (hex) {
+      var digits = hex[1];
+      if (digits.length === 3) {
+        digits = digits.split('').map(function (digit) {
+          return digit + digit;
+        }).join('');
+      }
+      if (digits.length === 8) {
+        if (parseInt(digits.slice(6), 16) !== 255) return null;
+        digits = digits.slice(0, 6);
+      }
+      return parseInt(digits, 16);
+    }
+    var rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/.exec(text);
+    if (!rgb) return null;
+    var alpha = rgb[4] == null ? 1 : parseFloat(rgb[4]);
+    if (alpha < 1) return null;
+    var red = parseInt(rgb[1], 10);
+    var green = parseInt(rgb[2], 10);
+    var blue = parseInt(rgb[3], 10);
+    if (red > 255 || green > 255 || blue > 255) return null;
+    return (red << 16) | (green << 8) | blue;
+  }
+
+  function headerColor() {
+    var selectors = ['#shell > main > header', 'body'];
+    for (var i = 0; i < selectors.length; i++) {
+      var node = document.querySelector(selectors[i]);
+      if (!node) continue;
+      var color = parseColor(getComputedStyle(node).backgroundColor);
+      if (color != null) return color;
+    }
+    return parseColor(
+      getComputedStyle(document.documentElement).getPropertyValue('--bg')
+    );
+  }
 
   function reportTheme() {
-    var theme = document.documentElement.dataset.theme;
+    var root = document.documentElement;
+    var theme = root.dataset.theme;
     if (theme !== 'light' && theme !== 'dark') return;
+    var payload = {
+      theme: theme,
+      themeId: root.dataset.themeId || '',
+    };
+    var color = headerColor();
+    if (color != null) payload.headerColor = color;
+    var encoded = JSON.stringify(payload);
+    if (encoded === lastPayload) return;
+    lastPayload = encoded;
     try {
       if (window.flutter_inappwebview) {
-        window.flutter_inappwebview.callHandler('olivosThemeChanged', theme);
+        window.flutter_inappwebview.callHandler('olivosThemeChanged', payload);
       }
     } catch (_) {}
   }
 
   new MutationObserver(reportTheme).observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ['data-theme'],
+    attributeFilter: ['data-theme', 'data-theme-id'],
   });
+  window.addEventListener('olivos:theme-applied', reportTheme);
+  window.addEventListener('load', reportTheme);
+  document.addEventListener('DOMContentLoaded', reportTheme);
+  reportTheme();
+  requestAnimationFrame(reportTheme);
+  setTimeout(reportTheme, 0);
 })();
 ''';
 
@@ -119,6 +178,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
   String? _loadError;
   bool _preparing = true;
   final ValueNotifier<double> _progress = ValueNotifier<double>(0);
+  final Object _titleBarOwner = Object();
   bool _logoutHandled = false;
   bool _diagnosticsEnabled = false;
   double? _webFps;
@@ -147,6 +207,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
 
   @override
   void dispose() {
+    unawaited(WindowThemeService.clearTitleBarAccent(owner: _titleBarOwner));
     if (_diagnosticsEnabled) {
       SchedulerBinding.instance.removeTimingsCallback(_onFrameTimings);
       WidgetsBinding.instance.removeObserver(this);
@@ -340,14 +401,36 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
       await _controller!.goBack();
       return;
     }
+    await WindowThemeService.clearTitleBarAccent(owner: _titleBarOwner);
     if (mounted) Navigator.of(context).pop();
   }
 
-  Future<void> _syncThemeFromWebUi(String theme) async {
+  Future<void> _syncThemeFromWebUi(Map<dynamic, dynamic> payload) async {
     if (!mounted) return;
-    await ref
-        .read(themeModeProvider.notifier)
-        .setThemeMode(theme == 'dark' ? ThemeMode.dark : ThemeMode.light);
+    final theme = payload['theme'];
+    if (theme == 'dark' || theme == 'light') {
+      await ref
+          .read(themeModeProvider.notifier)
+          .setThemeMode(theme == 'dark' ? ThemeMode.dark : ThemeMode.light);
+      if (!mounted) return;
+    }
+
+    final rawColor = payload['headerColor'];
+    final palette = rawColor is int
+        ? TitleBarPalette.fromRgb(rawColor)
+        : rawColor is num
+        ? TitleBarPalette.fromRgb(rawColor.toInt())
+        : TitleBarPalette.parseCss(rawColor?.toString());
+    if (palette == null) {
+      await WindowThemeService.clearTitleBarAccent(owner: _titleBarOwner);
+      return;
+    }
+    await WindowThemeService.setTitleBarAccent(
+      owner: _titleBarOwner,
+      color: palette.backgroundValue,
+      textColor: palette.foregroundValue,
+      dark: palette.dark,
+    );
   }
 
   Future<void> _handleWebUiLogout() async {
@@ -355,6 +438,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
     _logoutHandled = true;
     // 给 WebUI 的 /api/logout 一点时间完成，然后回到实例列表。
     await Future<void>.delayed(const Duration(milliseconds: 500));
+    await WindowThemeService.clearTitleBarAccent(owner: _titleBarOwner);
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -433,11 +517,13 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
                                   controller.addJavaScriptHandler(
                                     handlerName: 'olivosThemeChanged',
                                     callback: (args) {
-                                      final theme = args.isNotEmpty
+                                      final payload = args.isNotEmpty
                                           ? args.first
                                           : null;
-                                      if (theme == 'dark' || theme == 'light') {
-                                        _syncThemeFromWebUi(theme as String);
+                                      if (payload is Map) {
+                                        _syncThemeFromWebUi(payload);
+                                      } else if (payload is String) {
+                                        _syncThemeFromWebUi({'theme': payload});
                                       }
                                       return null;
                                     },

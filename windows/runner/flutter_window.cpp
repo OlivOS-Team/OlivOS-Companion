@@ -2,7 +2,9 @@
 
 #include <flutter/standard_method_codec.h>
 
+#include <cstdint>
 #include <optional>
+#include <string>
 #include <variant>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -10,6 +12,27 @@
 namespace {
 
 constexpr int kFullscreenHotkeyId = 1;
+
+COLORREF ColorRefFromRgbValue(int64_t value) {
+  return RGB(static_cast<BYTE>((value >> 16) & 0xFF),
+             static_cast<BYTE>((value >> 8) & 0xFF),
+             static_cast<BYTE>(value & 0xFF));
+}
+
+std::optional<int64_t> EncodableInt(const flutter::EncodableMap& map,
+                                    const char* key) {
+  auto entry = map.find(flutter::EncodableValue(std::string(key)));
+  if (entry == map.end()) {
+    return std::nullopt;
+  }
+  if (const auto* value = std::get_if<int32_t>(&entry->second)) {
+    return *value;
+  }
+  if (const auto* value = std::get_if<int64_t>(&entry->second)) {
+    return *value;
+  }
+  return std::nullopt;
+}
 
 }  // namespace
 
@@ -52,6 +75,37 @@ bool FlutterWindow::OnCreate() {
             return;
           }
           SetThemeOverride(*dark_mode);
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "setTitleBarAccent") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (args == nullptr) {
+            result->Error("invalid_arguments", "Expected an argument map");
+            return;
+          }
+          const std::optional<int64_t> color = EncodableInt(*args, "color");
+          const std::optional<int64_t> text = EncodableInt(*args, "textColor");
+          auto dark_entry =
+              args->find(flutter::EncodableValue(std::string("dark")));
+          const bool* dark =
+              dark_entry == args->end()
+                  ? nullptr
+                  : std::get_if<bool>(&dark_entry->second);
+          if (!color.has_value() || !text.has_value() || dark == nullptr) {
+            result->Error("invalid_arguments",
+                          "Expected color, textColor and dark");
+            return;
+          }
+          SetTitleBarColors(Win32Window::TitleBarColors{
+              ColorRefFromRgbValue(*color), ColorRefFromRgbValue(*text),
+              *dark});
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "clearTitleBarAccent") {
+          SetTitleBarColors(std::nullopt);
           result->Success();
           return;
         }

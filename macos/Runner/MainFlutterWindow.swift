@@ -5,6 +5,8 @@ class MainFlutterWindow: NSWindow {
   private var windowChannel: FlutterMethodChannel?
   private var titleBarDark = false
   private var launchSplashActive = false
+  private var accentColor: NSColor?
+  private var accentDark = false
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -34,6 +36,34 @@ class MainFlutterWindow: NSWindow {
           return
         }
         self?.titleBarDark = dark
+        self?.applyTitleBarStyle()
+        result(nil)
+      case "setTitleBarAccent":
+        guard
+          let args = call.arguments as? [String: Any],
+          let color = (args["color"] as? NSNumber)?.intValue,
+          let dark = args["dark"] as? Bool
+        else {
+          result(
+            FlutterError(
+              code: "invalid_arguments",
+              message: "Expected color and dark",
+              details: nil
+            )
+          )
+          return
+        }
+        self?.accentColor = NSColor(
+          srgbRed: CGFloat((color >> 16) & 0xFF) / 255.0,
+          green: CGFloat((color >> 8) & 0xFF) / 255.0,
+          blue: CGFloat(color & 0xFF) / 255.0,
+          alpha: 1.0
+        )
+        self?.accentDark = dark
+        self?.applyTitleBarStyle()
+        result(nil)
+      case "clearTitleBarAccent":
+        self?.accentColor = nil
         self?.applyTitleBarStyle()
         result(nil)
       case "setLaunchSplashActive":
@@ -93,6 +123,14 @@ class MainFlutterWindow: NSWindow {
         blue: 234.0 / 255.0,
         alpha: 1.0
       )
+      titlebarAppearsTransparent = true
+      titlebarSeparatorStyle = .none
+      return
+    }
+
+    if let accentColor {
+      appearance = NSAppearance(named: accentDark ? .darkAqua : .aqua)
+      backgroundColor = accentColor
       titlebarAppearsTransparent = true
       titlebarSeparatorStyle = .none
       return

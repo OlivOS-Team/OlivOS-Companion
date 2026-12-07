@@ -298,6 +298,13 @@ void Win32Window::SetThemeOverride(std::optional<bool> dark_mode) {
   }
 }
 
+void Win32Window::SetTitleBarColors(std::optional<TitleBarColors> colors) {
+  title_bar_colors_ = colors;
+  if (window_handle_ != nullptr) {
+    UpdateTheme(window_handle_);
+  }
+}
+
 void Win32Window::SetLaunchSplashActive(bool active) {
   launch_splash_active_ = active;
   if (window_handle_ != nullptr) {
@@ -321,6 +328,22 @@ void Win32Window::UpdateTheme(HWND const window) {
                           sizeof(dark_mode));
     COLORREF caption_color = RGB(0x00, 0xA0, 0xEA);
     COLORREF text_color = RGB(0xFF, 0xFF, 0xFF);
+    DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &caption_color,
+                          sizeof(caption_color));
+    DwmSetWindowAttribute(window, DWMWA_TEXT_COLOR, &text_color,
+                          sizeof(text_color));
+    DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &caption_color,
+                          sizeof(caption_color));
+    return;
+  }
+
+  if (title_bar_colors_.has_value()) {
+    const TitleBarColors& colors = title_bar_colors_.value();
+    BOOL dark_mode = colors.dark ? TRUE : FALSE;
+    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark_mode,
+                          sizeof(dark_mode));
+    COLORREF caption_color = colors.caption;
+    COLORREF text_color = colors.text;
     DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &caption_color,
                           sizeof(caption_color));
     DwmSetWindowAttribute(window, DWMWA_TEXT_COLOR, &text_color,

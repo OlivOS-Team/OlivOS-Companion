@@ -19,6 +19,12 @@ class Win32Window {
     Point(unsigned int x, unsigned int y) : x(x), y(y) {}
   };
 
+  struct TitleBarColors {
+    COLORREF caption;
+    COLORREF text;
+    bool dark;
+  };
+
   struct Size {
     unsigned int width;
     unsigned int height;
@@ -55,6 +61,9 @@ class Win32Window {
 
   // Overrides the system theme used for the native title bar.
   void SetThemeOverride(std::optional<bool> dark_mode);
+
+  // Applies or clears a temporary title bar color override.
+  void SetTitleBarColors(std::optional<TitleBarColors> colors);
 
   // Tints the native title bar to match the launch splash while it is visible.
   void SetLaunchSplashActive(bool active);
@@ -98,6 +107,7 @@ class Win32Window {
   void UpdateTheme(HWND const window);
 
   std::optional<bool> theme_override_;
+  std::optional<TitleBarColors> title_bar_colors_;
 
   bool launch_splash_active_ = false;
 
