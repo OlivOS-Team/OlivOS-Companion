@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../data/auth_service.dart';
 import '../../data/instance_store.dart';
 import '../../data/web_view_environment.dart';
+import '../../core/system_ui_service.dart';
 import '../../core/title_bar_palette.dart';
 import '../../core/window_theme_service.dart';
 import '../../l10n/app_error_localizations.dart';
@@ -179,6 +181,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
   bool _preparing = true;
   final ValueNotifier<double> _progress = ValueNotifier<double>(0);
   final Object _titleBarOwner = Object();
+  Color? _statusBarColor;
   bool _logoutHandled = false;
   bool _diagnosticsEnabled = false;
   double? _webFps;
@@ -207,6 +210,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
 
   @override
   void dispose() {
+    SystemUiService.clearAccent(owner: _titleBarOwner);
     unawaited(WindowThemeService.clearTitleBarAccent(owner: _titleBarOwner));
     if (_diagnosticsEnabled) {
       SchedulerBinding.instance.removeTimingsCallback(_onFrameTimings);
@@ -396,11 +400,19 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
     return false;
   }
 
+  void _clearStatusBarAccent() {
+    SystemUiService.clearAccent(owner: _titleBarOwner);
+    if (mounted && _statusBarColor != null) {
+      setState(() => _statusBarColor = null);
+    }
+  }
+
   Future<void> _handleBack() async {
     if (_controller != null && await _controller!.canGoBack()) {
       await _controller!.goBack();
       return;
     }
+    _clearStatusBarAccent();
     await WindowThemeService.clearTitleBarAccent(owner: _titleBarOwner);
     if (mounted) Navigator.of(context).pop();
   }
@@ -422,7 +434,19 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
         ? TitleBarPalette.fromRgb(rawColor.toInt())
         : TitleBarPalette.parseCss(rawColor?.toString());
     if (palette == null) {
+      _clearStatusBarAccent();
       await WindowThemeService.clearTitleBarAccent(owner: _titleBarOwner);
+      return;
+    }
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      if (mounted) {
+        setState(() => _statusBarColor = palette.background);
+      }
+      SystemUiService.applyAccent(
+        owner: _titleBarOwner,
+        color: palette.background,
+        dark: palette.dark,
+      );
       return;
     }
     await WindowThemeService.setTitleBarAccent(
@@ -438,6 +462,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
     _logoutHandled = true;
     // 给 WebUI 的 /api/logout 一点时间完成，然后回到实例列表。
     await Future<void>.delayed(const Duration(milliseconds: 500));
+    _clearStatusBarAccent();
     await WindowThemeService.clearTitleBarAccent(owner: _titleBarOwner);
     if (mounted) Navigator.of(context).pop();
   }
@@ -460,6 +485,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
         if (!didPop) _handleBack();
       },
       child: Scaffold(
+        backgroundColor: _statusBarColor,
         body: _preparing
             ? const Center(child: CircularProgressIndicator())
             : SafeArea(

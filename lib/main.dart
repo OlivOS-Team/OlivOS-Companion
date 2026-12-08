@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app/theme.dart';
 import 'core/app_paths.dart';
+import 'core/system_ui_service.dart';
 import 'core/window_theme_service.dart';
 import 'data/settings_store.dart';
 import 'features/instances/instance_list_page.dart';
@@ -83,18 +85,26 @@ class _TitleBarThemeSyncState extends State<_TitleBarThemeSync> {
     final dark = theme.brightness == Brightness.dark;
     final scheme = theme.colorScheme;
 
-    SystemChrome.setSystemUIOverlayStyle(
-      SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
-        systemNavigationBarColor: scheme.surface,
-        systemNavigationBarDividerColor: scheme.surface,
-        systemNavigationBarIconBrightness: dark
-            ? Brightness.light
-            : Brightness.dark,
-      ),
-    );
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      SystemUiService.applyBase(
+        dark: dark,
+        navigationBarColor: scheme.surface,
+        navigationBarDividerColor: scheme.surface,
+      );
+    } else {
+      SystemChrome.setSystemUIOverlayStyle(
+        SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+          statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+          systemNavigationBarColor: scheme.surface,
+          systemNavigationBarDividerColor: scheme.surface,
+          systemNavigationBarIconBrightness: dark
+              ? Brightness.light
+              : Brightness.dark,
+        ),
+      );
+    }
     unawaited(WindowThemeService.setDark(dark));
   }
 
