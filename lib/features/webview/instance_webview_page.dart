@@ -181,7 +181,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
   bool _preparing = true;
   final ValueNotifier<double> _progress = ValueNotifier<double>(0);
   final Object _titleBarOwner = Object();
-  Color? _statusBarColor;
+  Color? _pageAccentColor;
   bool _logoutHandled = false;
   bool _diagnosticsEnabled = false;
   double? _webFps;
@@ -402,8 +402,8 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
 
   void _clearStatusBarAccent() {
     SystemUiService.clearAccent(owner: _titleBarOwner);
-    if (mounted && _statusBarColor != null) {
-      setState(() => _statusBarColor = null);
+    if (mounted && _pageAccentColor != null) {
+      setState(() => _pageAccentColor = null);
     }
   }
 
@@ -438,10 +438,10 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
       await WindowThemeService.clearTitleBarAccent(owner: _titleBarOwner);
       return;
     }
+    if (mounted && _pageAccentColor != palette.background) {
+      setState(() => _pageAccentColor = palette.background);
+    }
     if (defaultTargetPlatform == TargetPlatform.android) {
-      if (mounted) {
-        setState(() => _statusBarColor = palette.background);
-      }
       SystemUiService.applyAccent(
         owner: _titleBarOwner,
         color: palette.background,
@@ -485,7 +485,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
         if (!didPop) _handleBack();
       },
       child: Scaffold(
-        backgroundColor: _statusBarColor,
+        backgroundColor: _pageAccentColor,
         body: _preparing
             ? const Center(child: CircularProgressIndicator())
             : SafeArea(
