@@ -182,6 +182,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
   final ValueNotifier<double> _progress = ValueNotifier<double>(0);
   final Object _titleBarOwner = Object();
   Color? _statusBarColor;
+  TitleBarPalette? _webUiPalette;
   bool _logoutHandled = false;
   bool _diagnosticsEnabled = false;
   double? _webFps;
@@ -402,8 +403,11 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
 
   void _clearStatusBarAccent() {
     SystemUiService.clearAccent(owner: _titleBarOwner);
-    if (mounted && _statusBarColor != null) {
-      setState(() => _statusBarColor = null);
+    if (mounted && (_statusBarColor != null || _webUiPalette != null)) {
+      setState(() {
+        _statusBarColor = null;
+        _webUiPalette = null;
+      });
     }
   }
 
@@ -438,10 +442,15 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
       await WindowThemeService.clearTitleBarAccent(owner: _titleBarOwner);
       return;
     }
+    if (mounted && _webUiPalette?.backgroundValue != palette.backgroundValue) {
+      setState(() {
+        _webUiPalette = palette;
+        if (defaultTargetPlatform == TargetPlatform.android) {
+          _statusBarColor = palette.background;
+        }
+      });
+    }
     if (defaultTargetPlatform == TargetPlatform.android) {
-      if (mounted) {
-        setState(() => _statusBarColor = palette.background);
-      }
       SystemUiService.applyAccent(
         owner: _titleBarOwner,
         color: palette.background,
@@ -471,6 +480,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
+    final noticePalette = _webUiPalette;
     final authErrorDetail = _authFailure != null
         ? l10n.authFailureMessage(_authFailure!, statusCode: _authStatusCode)
         : _authErrorDetail;
@@ -498,17 +508,33 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
                           _Notice(
                             message: l10n.autoLoginFailed(authErrorDetail),
                             icon: Icons.error_outline,
-                            background: colorScheme.errorContainer,
-                            border: colorScheme.error.withValues(alpha: 0.35),
-                            foreground: colorScheme.onErrorContainer,
+                            background:
+                                noticePalette?.background ??
+                                colorScheme.errorContainer,
+                            border: noticePalette != null
+                                ? noticePalette.foreground.withValues(
+                                    alpha: 0.35,
+                                  )
+                                : colorScheme.error.withValues(alpha: 0.35),
+                            foreground:
+                                noticePalette?.foreground ??
+                                colorScheme.onErrorContainer,
                           ),
                         if (_loadError != null)
                           _Notice(
                             message: l10n.pageLoadFailed(_loadError!),
                             icon: Icons.info_outline,
-                            background: colorScheme.surfaceContainerHighest,
-                            border: colorScheme.outline,
-                            foreground: colorScheme.onSurface,
+                            background:
+                                noticePalette?.background ??
+                                colorScheme.surfaceContainerHighest,
+                            border: noticePalette != null
+                                ? noticePalette.foreground.withValues(
+                                    alpha: 0.25,
+                                  )
+                                : colorScheme.outline,
+                            foreground:
+                                noticePalette?.foreground ??
+                                colorScheme.onSurface,
                           ),
                         Expanded(
                           child: Stack(
