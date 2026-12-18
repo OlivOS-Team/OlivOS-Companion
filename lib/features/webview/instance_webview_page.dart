@@ -184,6 +184,9 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
   Color? _pageAccentColor;
   bool _logoutHandled = false;
   bool _diagnosticsEnabled = false;
+  String? _lastExternalUrl;
+  DateTime? _lastExternalAt;
+  DateTime? _suppressLoadErrorUntil;
   double? _webFps;
   double? _uiFps;
   int? _monitorHz;
@@ -305,6 +308,15 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
   }
 
   Future<void> _openExternal(Uri uri) async {
+    final target = uri.toString();
+    final now = DateTime.now();
+    if (_lastExternalUrl == target &&
+        _lastExternalAt != null &&
+        now.difference(_lastExternalAt!) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastExternalUrl = target;
+    _lastExternalAt = now;
     if (!await canLaunchUrl(uri)) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -366,15 +378,20 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
     final scheme = uri.scheme.toLowerCase();
     if (scheme != 'http' && scheme != 'https') {
       if (!_qqExternalSchemes.contains(scheme)) {
+        _suppressLoadErrorUntil = DateTime.now().add(
+          const Duration(seconds: 2),
+        );
         return NavigationActionPolicy.CANCEL;
       }
       if (!_isTrustedOrigin(await controller.getUrl())) {
         return NavigationActionPolicy.CANCEL;
       }
+      _suppressLoadErrorUntil = DateTime.now().add(const Duration(seconds: 2));
       await _openQqScheme(uri);
       return NavigationActionPolicy.CANCEL;
     }
     if (uri.origin != widget.profile.origin) {
+      _suppressLoadErrorUntil = DateTime.now().add(const Duration(seconds: 2));
       await _openExternal(uri);
       return NavigationActionPolicy.CANCEL;
     }
@@ -386,16 +403,21 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
     CreateWindowAction action,
   ) async {
     final url = action.request.url;
-    if (url != null) {
-      final uri = Uri.parse(url.toString());
-      final scheme = uri.scheme.toLowerCase();
-      if (_qqExternalSchemes.contains(scheme)) {
-        if (_isTrustedOrigin(await controller.getUrl())) {
-          await _openQqScheme(uri);
-        }
-      } else if (scheme == 'http' || scheme == 'https') {
-        await _openExternal(uri);
+    // Windows WebView2 loads the target into the current WebView when
+    // onCreateWindow returns false; opening here as well would open two tabs
+    // and leave a cancelled-navigation error. Let _handleNavigation open it
+    // exactly once instead.
+    if (defaultTargetPlatform == TargetPlatform.windows || url == null) {
+      return false;
+    }
+    final uri = Uri.parse(url.toString());
+    final scheme = uri.scheme.toLowerCase();
+    if (_qqExternalSchemes.contains(scheme)) {
+      if (_isTrustedOrigin(await controller.getUrl())) {
+        await _openQqScheme(uri);
       }
+    } else if (scheme == 'http' || scheme == 'https') {
+      await _openExternal(uri);
     }
     return false;
   }
@@ -593,6 +615,15 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
                                 },
                                 onReceivedError: (controller, request, error) {
                                   if (request.isForMainFrame ?? false) {
+                                    final suppressUntil =
+                                        _suppressLoadErrorUntil;
+                                    if (suppressUntil != null &&
+                                        DateTime.now().isBefore(
+                                          suppressUntil,
+                                        )) {
+                                      _suppressLoadErrorUntil = null;
+                                      return;
+                                    }
                                     setState(() {
                                       _loadError = error.description;
                                     });
