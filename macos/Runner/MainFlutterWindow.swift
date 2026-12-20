@@ -237,7 +237,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     let fd = open(lockPath, O_CREAT | O_RDWR, 0o600)
     if fd < 0 { return false }
     if flock(fd, LOCK_EX | LOCK_NB) != 0 {
-      close(fd)
+      Darwin.close(fd)
       return false
     }
     trayLockDescriptor = fd
@@ -247,7 +247,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private func releaseTrayOwnership() {
     if trayLockDescriptor >= 0 {
       flock(trayLockDescriptor, LOCK_UN)
-      close(trayLockDescriptor)
+      Darwin.close(trayLockDescriptor)
       trayLockDescriptor = -1
     }
   }
