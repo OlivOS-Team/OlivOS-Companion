@@ -2,7 +2,11 @@ import 'dart:convert';
 import 'dart:ffi' show Abi;
 import 'dart:io';
 
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:olivos_companion/core/local_instance_paths.dart';
 import 'package:olivos_companion/core/local_paths.dart';
 import 'package:olivos_companion/data/local_runtime.dart';
@@ -128,21 +132,55 @@ void main() {
     expect(commands, hasLength(2));
   });
 
-  test('托管 Python 通过 uv 安装解释器并创建 venv', () async {
+  test('托管 Python 直接下载校验 python-build-standalone 并创建 venv', () async {
     final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
     addTearDown(() => temp.delete(recursive: true));
     final directories = directoriesAt(temp);
     final paths = pathsFor(temp);
     final venvPython = paths.pythonExecutable(isWindows: false);
     await Directory(paths.config.sourceDir).create(recursive: true);
+    final archive = Archive()
+      ..add(ArchiveFile.bytes('python/bin/python3', [1, 2, 3]))
+      ..add(ArchiveFile.string('python/pyvenv.cfg', 'home = /unused\n'));
+    final gzBytes = GZipEncoder().encodeBytes(
+      TarEncoder().encodeBytes(archive),
+    );
+    final digest = sha256.convert(gzBytes).toString();
+    final requests = <Uri>[];
+    final client = MockClient((request) async {
+      requests.add(request.url);
+      if (request.url.host == 'api.github.com') {
+        return http.Response(
+          jsonEncode({
+            'tag_name': '20261215',
+            'assets': [
+              {
+                'name': 'cpython-3.11.18+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz',
+                'browser_download_url': 'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz',
+                'digest': 'sha256:$digest',
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      if (request.url.host == 'github.com') {
+        return http.Response.bytes(gzBytes, 200);
+      }
+      return http.Response('not found', 404);
+    });
     final commands = <ProcessCommand>[];
     final runtime = LocalRuntimeManager(
       isWindows: false,
       isMacOS: false,
       abi: Abi.linuxX64,
       uvExecutableOverride: '/fake/uv',
+      clientProvider: (_) async => client,
       executor: (command) async {
         commands.add(command);
+        if (command.executable == 'chmod') {
+          return ProcessResult(1, 0, '', '');
+        }
         if (command.arguments.first == 'venv') {
           await File(venvPython).create(recursive: true);
         }
@@ -156,36 +194,63 @@ void main() {
       directories: directories,
     );
 
-    expect(commands, hasLength(3));
-    expect(commands[0].arguments, ['python', 'install', '3.11']);
-    expect(commands[1].arguments, [
+    final installedPython = File(
+      p.join(
+        directories.runtimes.path,
+        'python',
+        'python-3.11.18',
+        'bin',
+        'python3',
+      ),
+    );
+    expect(installedPython.existsSync(), isTrue);
+    expect(requests.map((uri) => uri.host).toList(), [
+      'api.github.com',
+      'github.com',
+    ]);
+    final uvCommands = commands
+        .where((command) => command.executable == '/fake/uv')
+        .toList();
+    expect(uvCommands, hasLength(2));
+    expect(uvCommands[0].arguments, [
       'venv',
       '--python',
-      '3.11',
-      '--python-preference',
-      'only-managed',
+      installedPython.path,
       paths.venvDirectory,
     ]);
-    expect(commands[2].arguments.take(4), [
+    expect(
+      uvCommands[0].environment?.containsKey('UV_PYTHON_INSTALL_DIR'),
+      isFalse,
+    );
+    expect(uvCommands[1].arguments.take(4), [
       'pip',
       'install',
       '--python',
       venvPython,
     ]);
-    expect(commands[2].arguments.last, endsWith('[extend]'));
+    expect(uvCommands[1].arguments.last, endsWith('[extend]'));
     expect(
-      commands[2].arguments.last,
+      uvCommands[1].arguments.last,
       contains(p.join(directories.cache.path, 'build')),
     );
+    expect(commands.any((command) => command.executable == 'chmod'), isTrue);
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+    expect(requests, hasLength(2));
   });
 
-  test('uv 创建版本链接目录失败但托管 Python 已落盘时回退到具体解释器', () async {
+  test('复用已有 venv 时把 pyvenv.cfg 的 home 从 junction 修复为真实目录', () async {
     final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
     addTearDown(() => temp.delete(recursive: true));
     final directories = directoriesAt(temp);
     final paths = pathsFor(temp);
     final venvPython = paths.pythonExecutable(isWindows: false);
     await Directory(paths.config.sourceDir).create(recursive: true);
+    await File(venvPython).create(recursive: true);
     final concretePython = File(
       p.join(
         directories.runtimes.path,
@@ -195,6 +260,13 @@ void main() {
         'python3',
       ),
     );
+    await concretePython.parent.create(recursive: true);
+    await concretePython.create(recursive: true);
+    final venvConfig = File(p.join(paths.venvDirectory, 'pyvenv.cfg'));
+    await venvConfig.writeAsString(
+      'home = ${p.join(directories.runtimes.path, 'python', 'cpython-3.11-linux-x86_64-gnu')}\n'
+      'implementation = CPython\n',
+    );
     final commands = <ProcessCommand>[];
     final runtime = LocalRuntimeManager(
       isWindows: false,
@@ -203,19 +275,6 @@ void main() {
       uvExecutableOverride: '/fake/uv',
       executor: (command) async {
         commands.add(command);
-        if (command.arguments.first == 'python') {
-          await concretePython.parent.create(recursive: true);
-          await concretePython.create(recursive: true);
-          return ProcessResult(
-            1,
-            1,
-            '',
-            'error: Failed to create Python minor version link directory',
-          );
-        }
-        if (command.arguments.first == 'venv') {
-          await File(venvPython).create(recursive: true);
-        }
         return ProcessResult(1, 0, '', '');
       },
     );
@@ -226,19 +285,15 @@ void main() {
       directories: directories,
     );
 
-    expect(commands[0].arguments, ['python', 'install', '3.11']);
-    expect(commands[1].arguments, [
-      'venv',
-      '--python',
-      concretePython.path,
-      '--python-preference',
-      'only-managed',
-      paths.venvDirectory,
-    ]);
-    expect(commands[2].arguments.first, 'pip');
+    expect(
+      await venvConfig.readAsString(),
+      contains('home = ${p.dirname(concretePython.path)}\n'),
+    );
+    expect(commands, hasLength(1));
+    expect(commands.single.arguments.first, 'pip');
   });
 
-  test('已存在具体托管 Python 时跳过 uv python install 并复用最高补丁版本', () async {
+  test('已存在具体托管 Python 时跳过下载并复用最高补丁版本', () async {
     final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
     addTearDown(() => temp.delete(recursive: true));
     final directories = directoriesAt(temp);
@@ -258,7 +313,7 @@ void main() {
       p.join(
         directories.runtimes.path,
         'python',
-        'cpython-3.11.18-linux-x86_64-gnu',
+        'python-3.11.20',
         'bin',
         'python3',
       ),
@@ -267,12 +322,17 @@ void main() {
     await older.create(recursive: true);
     await newer.parent.create(recursive: true);
     await newer.create(recursive: true);
+    var clientRequested = false;
     final commands = <ProcessCommand>[];
     final runtime = LocalRuntimeManager(
       isWindows: false,
       isMacOS: false,
       abi: Abi.linuxX64,
       uvExecutableOverride: '/fake/uv',
+      clientProvider: (_) async {
+        clientRequested = true;
+        return MockClient((request) async => http.Response('unexpected', 500));
+      },
       executor: (command) async {
         commands.add(command);
         if (command.arguments.first == 'venv') {
@@ -288,12 +348,11 @@ void main() {
       directories: directories,
     );
 
+    expect(clientRequested, isFalse);
     expect(commands[0].arguments, [
       'venv',
       '--python',
       newer.path,
-      '--python-preference',
-      'only-managed',
       paths.venvDirectory,
     ]);
     expect(commands[1].arguments.first, 'pip');

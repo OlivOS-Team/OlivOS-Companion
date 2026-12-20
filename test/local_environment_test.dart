@@ -29,10 +29,8 @@ void main() {
     expect(env['PYTHONUTF8'], '1');
     expect(env['PYTHONUNBUFFERED'], '1');
     expect(env['UV_CACHE_DIR'], p.join(root.path, 'cache', 'uv'));
-    expect(
-      env['UV_PYTHON_INSTALL_DIR'],
-      p.join(root.path, 'runtimes', 'python'),
-    );
+    expect(env.containsKey('UV_PYTHON_INSTALL_DIR'), isFalse);
+    expect(env.containsKey('UV_PYTHON_INSTALL_MIRROR'), isFalse);
     expect(env['PIP_CACHE_DIR'], p.join(root.path, 'cache', 'pip'));
     expect(env['TMP'], p.join(root.path, 'cache', 'tmp'));
     expect(env['TEMP'], p.join(root.path, 'cache', 'tmp'));
@@ -60,20 +58,18 @@ void main() {
     expect(env['no_proxy'], NetworkSettings.defaultProxyBypass);
   });
 
-  test('选择代理站时 uv 托管 Python 复用同一代理站作为镜像', () {
+  test('选择代理站时不注入 uv 托管 Python 相关变量', () {
     final directories = directoriesAt(Directory(r'D:\OlivOS'));
 
     final proxied = buildLocalInstanceEnvironment(
       directories: directories,
       network: const NetworkSettings(downloadSourceId: 'gh-proxy-com'),
     );
-    expect(
-      proxied['UV_PYTHON_INSTALL_MIRROR'],
-      'https://gh-proxy.com/https://github.com/astral-sh/'
-      'python-build-standalone/releases/download',
-    );
+    expect(proxied.containsKey('UV_PYTHON_INSTALL_DIR'), isFalse);
+    expect(proxied.containsKey('UV_PYTHON_INSTALL_MIRROR'), isFalse);
 
     final direct = buildLocalInstanceEnvironment(directories: directories);
+    expect(direct.containsKey('UV_PYTHON_INSTALL_DIR'), isFalse);
     expect(direct.containsKey('UV_PYTHON_INSTALL_MIRROR'), isFalse);
   });
 

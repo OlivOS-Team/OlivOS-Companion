@@ -3,6 +3,7 @@ import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
@@ -11,6 +12,7 @@ import '../core/local_paths.dart';
 import '../models/instance_profile.dart';
 import '../models/network_settings.dart';
 import 'local_environment.dart';
+import 'managed_python.dart';
 import 'network_client.dart';
 import 'process_command.dart';
 
@@ -81,6 +83,10 @@ class LocalRuntimeManager {
     );
     await Directory(paths.venvDirectory).create(recursive: true);
     final venvPython = paths.pythonExecutable(isWindows: _isWindows);
+    final selection = config.python.trim().isEmpty
+        ? managedPythonTag(defaultManagedPython)
+        : config.python.trim();
+    final managedVersion = managedPythonVersion(selection);
 
     if (!await File(venvPython).exists()) {
       onProgress?.call('Preparing Python environment');
@@ -90,10 +96,6 @@ class LocalRuntimeManager {
         env: env,
         onProgress: onProgress,
       );
-      final selection = config.python.trim().isEmpty
-          ? managedPythonTag(defaultManagedPython)
-          : config.python.trim();
-      final managedVersion = managedPythonVersion(selection);
       if (managedVersion != null) {
         var concretePython = await _findInstalledManagedPython(
           directories,
@@ -101,31 +103,17 @@ class LocalRuntimeManager {
         );
         if (concretePython == null) {
           onProgress?.call('Installing Python $managedVersion');
-          try {
-            await _runUv(uv, ['python', 'install', managedVersion], env: env);
-          } on LocalRuntimeException {
-            // On Windows under RedirectionGuard (e.g. launched elevated or
-            // from an installer), uv can fail while creating its minor
-            // version junction after the concrete patch directory is ready.
-            concretePython = await _findInstalledManagedPython(
-              directories,
-              managedVersion,
-            );
-            if (concretePython == null) rethrow;
-          }
-          concretePython ??= await _findInstalledManagedPython(
-            directories,
-            managedVersion,
+          concretePython = await _installManagedPython(
+            directories: directories,
+            network: network,
+            version: managedVersion,
+            onProgress: onProgress,
           );
         }
-        // Prefer the concrete patch directory so venv creation never needs to
-        // traverse uv's minor version junction/symlink.
         await _runUv(uv, [
           'venv',
           '--python',
-          concretePython ?? managedVersion,
-          '--python-preference',
-          'only-managed',
+          concretePython,
           paths.venvDirectory,
         ], env: env);
       } else {
@@ -139,6 +127,19 @@ class LocalRuntimeManager {
       if (!await File(venvPython).exists()) {
         throw LocalRuntimeException(
           'Python environment was not created: $venvPython',
+        );
+      }
+    }
+
+    if (managedVersion != null) {
+      final concretePython = await _findInstalledManagedPython(
+        directories,
+        managedVersion,
+      );
+      if (concretePython != null) {
+        await _normalizeVenvConfig(
+          paths: paths,
+          concretePython: concretePython,
         );
       }
     }
@@ -164,12 +165,19 @@ class LocalRuntimeManager {
   ) async {
     final root = Directory(p.join(directories.runtimes.path, 'python'));
     if (!await root.exists()) return null;
-    final pattern = RegExp('^cpython-${RegExp.escape(version)}\\.(\\d+)-');
+    final patterns = [
+      RegExp('^python-${RegExp.escape(version)}\\.(\\d+)\$'),
+      RegExp('^cpython-${RegExp.escape(version)}\\.(\\d+)-'),
+    ];
     final candidates = <({int patch, String name})>[];
     await for (final entity in root.list(followLinks: false)) {
       if (entity is! Directory) continue;
       final name = p.basename(entity.path);
-      final match = pattern.firstMatch(name);
+      RegExpMatch? match;
+      for (final pattern in patterns) {
+        match = pattern.firstMatch(name);
+        if (match != null) break;
+      }
       if (match == null) continue;
       final patch = int.tryParse(match.group(1) ?? '') ?? 0;
       candidates.add((patch: patch, name: name));
@@ -177,14 +185,236 @@ class LocalRuntimeManager {
     candidates.sort((a, b) => b.patch.compareTo(a.patch));
     for (final candidate in candidates) {
       final directory = Directory(p.join(root.path, candidate.name));
-      final executable = File(
-        _isWindows
-            ? p.join(directory.path, 'python.exe')
-            : p.join(directory.path, 'bin', 'python3'),
-      );
+      final executable = File(_managedPythonExecutable(directory.path));
       if (await executable.exists()) return executable.path;
     }
     return null;
+  }
+
+  String _managedPythonExecutable(String directoryPath) {
+    return _isWindows
+        ? p.join(directoryPath, 'python.exe')
+        : p.join(directoryPath, 'bin', 'python3');
+  }
+
+  /// Ensures `pyvenv.cfg` points at the concrete patch directory instead of
+  /// any uv minor-version junction/symlink left by earlier versions.
+  Future<void> _normalizeVenvConfig({
+    required LocalInstancePaths paths,
+    required String concretePython,
+  }) async {
+    final configFile = File(p.join(paths.venvDirectory, 'pyvenv.cfg'));
+    if (!await configFile.exists()) return;
+    final content = await configFile.readAsString();
+    final homeDirectory = p.dirname(concretePython);
+    final homePattern = RegExp(r'^home[ \t]*=[^\r\n]*', multiLine: true);
+    final updated = homePattern.hasMatch(content)
+        ? content.replaceFirst(homePattern, 'home = $homeDirectory')
+        : 'home = $homeDirectory\n$content';
+    if (updated != content) {
+      await configFile.writeAsString(updated, flush: true);
+    }
+  }
+
+  Map<String, String> get _pythonApiHeaders => const <String, String>{
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': 'OlivOS-Companion',
+  };
+
+  /// Downloads and installs a concrete python-build-standalone distribution
+  /// without using uv's managed-Python directory or minor-version links.
+  Future<String> _installManagedPython({
+    required LocalDirectories directories,
+    required NetworkSettings network,
+    required String version,
+    void Function(String message)? onProgress,
+  }) async {
+    final client = await _clientProvider(network);
+    try {
+      onProgress?.call('Resolving Python $version');
+      final release = await _fetchPythonRelease(
+        client: client,
+        network: network,
+      );
+      final asset = selectManagedPythonAsset(
+        release: release,
+        version: version,
+        isWindows: _isWindows,
+        isMacOS: _isMacOS,
+        abi: _abi,
+      );
+      if (asset == null) {
+        throw LocalRuntimeException(
+          'No Python $version build available for this platform',
+        );
+      }
+      onProgress?.call('Downloading Python ${asset.version}');
+      final bytes = await _downloadBytes(
+        client: client,
+        target: asset.url,
+        network: network,
+        headers: const <String, String>{'User-Agent': 'OlivOS-Companion'},
+        timeout: const Duration(minutes: 15),
+        failurePrefix: 'Failed to download Python ${asset.version}',
+      );
+      final expectedDigest = asset.sha256Digest;
+      if (expectedDigest != null) {
+        final actualDigest = sha256.convert(bytes).toString();
+        if (actualDigest.toLowerCase() != expectedDigest.toLowerCase()) {
+          throw LocalRuntimeException(
+            'Python ${asset.version} archive checksum mismatch',
+          );
+        }
+      }
+      onProgress?.call('Extracting Python ${asset.version}');
+      final pythonRoot = Directory(p.join(directories.runtimes.path, 'python'));
+      await pythonRoot.create(recursive: true);
+      final finalDirectory = Directory(
+        p.join(pythonRoot.path, asset.directoryName),
+      );
+      final finalExecutable = _managedPythonExecutable(finalDirectory.path);
+      if (await File(finalExecutable).exists()) return finalExecutable;
+      final tempDirectory = await Directory(
+        p.join(
+          pythonRoot.path,
+          '.tmp-python-${asset.version}-${DateTime.now().microsecondsSinceEpoch}',
+        ),
+      ).create(recursive: true);
+      try {
+        await extractManagedPythonArchive(
+          archiveBytes: bytes,
+          targetDirectory: tempDirectory,
+          isWindows: _isWindows,
+        );
+        if (!_isWindows) {
+          final chmod = await _executor(
+            ProcessCommand(
+              executable: 'chmod',
+              arguments: ['-R', 'u+rwX,go+rX', tempDirectory.path],
+            ),
+          );
+          if (chmod.exitCode != 0) {
+            throw LocalRuntimeException(
+              'Failed to mark Python executable: ${chmod.stderr}',
+            );
+          }
+          final binDirectory = Directory(p.join(tempDirectory.path, 'bin'));
+          if (await binDirectory.exists()) {
+            final binChmod = await _executor(
+              ProcessCommand(
+                executable: 'chmod',
+                arguments: ['-R', 'u+rwx,go+rx', binDirectory.path],
+              ),
+            );
+            if (binChmod.exitCode != 0) {
+              throw LocalRuntimeException(
+                'Failed to mark Python binaries executable: ${binChmod.stderr}',
+              );
+            }
+          }
+        }
+        final tempExecutable = _managedPythonExecutable(tempDirectory.path);
+        if (!await File(tempExecutable).exists()) {
+          throw LocalRuntimeException(
+            'Python archive did not contain ${p.basename(tempExecutable)}',
+          );
+        }
+        if (await Directory(finalDirectory.path).exists()) {
+          try {
+            await tempDirectory.delete(recursive: true);
+          } catch (_) {
+            // Best-effort cleanup; another process installed it first.
+          }
+        } else {
+          await tempDirectory.rename(finalDirectory.path);
+        }
+      } finally {
+        if (await tempDirectory.exists()) {
+          try {
+            await tempDirectory.delete(recursive: true);
+          } catch (_) {
+            // Best-effort cleanup.
+          }
+        }
+      }
+      if (!await File(finalExecutable).exists()) {
+        throw LocalRuntimeException(
+          'Python installation is incomplete: $finalExecutable',
+        );
+      }
+      return finalExecutable;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<Map<String, dynamic>> _fetchPythonRelease({
+    required http.Client client,
+    required NetworkSettings network,
+  }) async {
+    final target = Uri.parse(
+      'https://api.github.com/repos/astral-sh/python-build-standalone/'
+      'releases/latest',
+    );
+    final routes = network.downloadRoutes(target);
+    final attempts = <String>[];
+    for (final route in routes) {
+      try {
+        final response = await client
+            .get(route.uri, headers: _pythonApiHeaders)
+            .timeout(const Duration(seconds: 180));
+        if (response.statusCode != 200) {
+          attempts.add('${route.id}: HTTP ${response.statusCode}');
+          continue;
+        }
+        try {
+          final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+          if (decoded is Map) return Map<String, dynamic>.from(decoded);
+          attempts.add('${route.id}: unexpected response');
+        } catch (_) {
+          attempts.add('${route.id}: invalid JSON');
+        }
+      } catch (error) {
+        attempts.add('${route.id}: $error');
+      }
+    }
+    throw LocalRuntimeException(
+      'Failed to resolve managed Python release. Attempts: '
+      '${attempts.join('; ')}',
+    );
+  }
+
+  Future<List<int>> _downloadBytes({
+    required http.Client client,
+    required Uri target,
+    required NetworkSettings network,
+    required Map<String, String> headers,
+    required Duration timeout,
+    required String failurePrefix,
+  }) async {
+    final routes = network.downloadRoutes(target);
+    final attempts = <String>[];
+    for (final route in routes) {
+      try {
+        final response = await client
+            .get(route.uri, headers: headers)
+            .timeout(timeout);
+        if (response.statusCode != 200) {
+          attempts.add('${route.id}: HTTP ${response.statusCode}');
+          continue;
+        }
+        if (response.bodyBytes.isEmpty) {
+          attempts.add('${route.id}: empty response');
+          continue;
+        }
+        return response.bodyBytes;
+      } catch (error) {
+        attempts.add('${route.id}: $error');
+      }
+    }
+    throw LocalRuntimeException(
+      '$failurePrefix. Attempts: ${attempts.join('; ')}',
+    );
   }
 
   Future<({String uv, Map<String, String> env, String python})>
@@ -193,6 +423,22 @@ class LocalRuntimeManager {
     required LocalDirectories directories,
     required NetworkSettings network,
   }) async {
+    final selection = paths.config.python.trim().isEmpty
+        ? managedPythonTag(defaultManagedPython)
+        : paths.config.python.trim();
+    final managedVersion = managedPythonVersion(selection);
+    if (managedVersion != null) {
+      final concretePython = await _findInstalledManagedPython(
+        directories,
+        managedVersion,
+      );
+      if (concretePython != null) {
+        await _normalizeVenvConfig(
+          paths: paths,
+          concretePython: concretePython,
+        );
+      }
+    }
     final python = paths.pythonExecutable(isWindows: _isWindows);
     if (!await File(python).exists()) {
       throw LocalRuntimeException('Python environment is not ready: $python');

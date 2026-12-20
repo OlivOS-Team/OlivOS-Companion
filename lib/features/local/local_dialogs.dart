@@ -7,7 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../../state/local_instances_provider.dart';
 import '../../state/theme_mode_provider.dart';
 
-const _managedPythonVersions = ['3.10', '3.11', '3.12', '3.13'];
+const _managedPythonVersions = ['3.11', '3.12', '3.13'];
 
 class LocalInstanceCreateDialog extends ConsumerStatefulWidget {
   const LocalInstanceCreateDialog({super.key});

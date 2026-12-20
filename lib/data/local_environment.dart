@@ -19,7 +19,6 @@ Map<String, String> buildLocalInstanceEnvironment({
     'PYTHONUNBUFFERED': '1',
     'PYTHONIOENCODING': 'utf-8',
     'UV_CACHE_DIR': p.join(cachePath, 'uv'),
-    'UV_PYTHON_INSTALL_DIR': p.join(directories.runtimes.path, 'python'),
     'PIP_CACHE_DIR': p.join(cachePath, 'pip'),
     'TMP': p.join(cachePath, 'tmp'),
     'TEMP': p.join(cachePath, 'tmp'),
@@ -39,16 +38,9 @@ Map<String, String> buildLocalInstanceEnvironment({
     env['NO_PROXY'] = network.proxyBypass;
     env['no_proxy'] = network.proxyBypass;
   }
-  // uv downloads managed Python from python-build-standalone releases; when a
-  // proxy station is selected for source downloads, use it for uv as well.
-  const pythonDownloadBase =
-      'https://github.com/astral-sh/python-build-standalone/releases/download/';
-  final pythonRoutes = network.downloadRoutes(Uri.parse(pythonDownloadBase));
-  if (pythonRoutes.isNotEmpty && !pythonRoutes.first.isDirect) {
-    env['UV_PYTHON_INSTALL_MIRROR'] = pythonRoutes.first.uri
-        .toString()
-        .replaceFirst(RegExp(r'/+$'), '');
-  }
+  // uv is only used for venv creation and pip operations. Managed Python is
+  // downloaded by Companion itself so uv never creates or uses junction-based
+  // minor version links.
   final pypiIndex = network.pypiIndexUrl.trim();
   if (pypiIndex.isNotEmpty) {
     env['UV_DEFAULT_INDEX'] = pypiIndex;
