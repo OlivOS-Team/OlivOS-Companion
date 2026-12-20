@@ -167,6 +167,68 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
     return entries.length;
   }
 
+  List<InstanceProfile> _applyOrder(
+    List<InstanceProfile> profiles,
+    List<String> orderedIds,
+  ) {
+    final byId = <String, InstanceProfile>{
+      for (final profile in profiles) profile.id: profile,
+    };
+    final seen = <String>{};
+    final reordered = <InstanceProfile>[];
+    for (final id in orderedIds) {
+      final profile = byId[id];
+      if (profile != null && seen.add(id)) {
+        reordered.add(profile);
+      }
+    }
+    for (final profile in profiles) {
+      if (seen.add(profile.id)) {
+        reordered.add(profile);
+      }
+    }
+    return reordered;
+  }
+
+  bool _sameOrder(List<InstanceProfile> a, List<InstanceProfile> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id) return false;
+    }
+    return true;
+  }
+
+  /// Reorders instances by [orderedIds], merging any profiles added by other
+  /// windows into the end of the list.
+  Future<void> reorderProfiles(List<String> orderedIds) async {
+    final store = ref.read(instanceStoreProvider);
+    final cached = state.value;
+    if (cached != null) {
+      final optimistic = _applyOrder(cached, orderedIds);
+      if (!_sameOrder(cached, optimistic)) {
+        state = AsyncData(optimistic);
+      }
+    }
+    try {
+      final current = await store.loadProfiles();
+      final reordered = _applyOrder(current, orderedIds);
+      if (!_sameOrder(current, reordered)) {
+        await store.saveProfiles(reordered);
+      }
+      if (ref.mounted) {
+        state = AsyncData(reordered);
+      }
+    } catch (error) {
+      try {
+        final latest = await store.loadProfiles();
+        if (ref.mounted) state = AsyncData(latest);
+      } catch (_) {
+        // Keep the error for the caller when the store cannot be reloaded.
+      }
+      rethrow;
+    }
+  }
+
   Future<void> removeProfile(String id) {
     return removeProfiles([id]);
   }

@@ -302,4 +302,99 @@ void main() {
     expect(store.profiles, isEmpty);
     expect(find.text('还没有 OlivOS 实例'), findsOneWidget);
   });
+
+  testWidgets('批量模式全选按钮位于退出按钮右侧并支持全选与取消全选', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(id: 'one', name: '实例一', baseUrl: testBaseUrl),
+        InstanceProfile(id: 'two', name: '实例二', baseUrl: testBaseUrl2),
+      ],
+    );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('batch-select-all')), findsNothing);
+    await tester.tap(find.byIcon(Icons.checklist));
+    await tester.pumpAndSettle();
+
+    final closeRect = tester.getRect(find.byIcon(Icons.close));
+    final selectAllRect = tester.getRect(
+      find.byKey(const Key('batch-select-all')),
+    );
+    expect(selectAllRect.left, greaterThan(closeRect.left));
+    expect(
+      (selectAllRect.center.dy - closeRect.center.dy).abs(),
+      lessThanOrEqualTo(1),
+    );
+
+    await tester.tap(find.byKey(const Key('batch-select-all')));
+    await tester.pump();
+    expect(find.text('已选择 2 个'), findsOneWidget);
+    for (final checkbox in tester.widgetList<Checkbox>(find.byType(Checkbox))) {
+      expect(checkbox.value, isTrue);
+    }
+    expect(find.byIcon(Icons.deselect), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('batch-select-all')));
+    await tester.pump();
+    expect(find.text('已选择 0 个'), findsOneWidget);
+    for (final checkbox in tester.widgetList<Checkbox>(find.byType(Checkbox))) {
+      expect(checkbox.value, isFalse);
+    }
+    expect(find.byIcon(Icons.select_all), findsOneWidget);
+  });
+
+  testWidgets('批量模式通过拖动手柄调整实例顺序并持久化', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(id: 'one', name: '实例一', baseUrl: testBaseUrl),
+        InstanceProfile(id: 'two', name: '实例二', baseUrl: testBaseUrl2),
+      ],
+    );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('instance-drag-handle-one')), findsNothing);
+    await tester.tap(find.byIcon(Icons.checklist));
+    await tester.pumpAndSettle();
+
+    final handle = find.byKey(const Key('instance-drag-handle-one'));
+    expect(handle, findsOneWidget);
+    final gesture = await tester.startGesture(tester.getCenter(handle));
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.moveBy(const Offset(0, 80));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(store.profiles.map((profile) => profile.id), ['two', 'one']);
+    expect(find.text('实例一'), findsOneWidget);
+    expect(find.text('实例二'), findsOneWidget);
+  });
+
+  testWidgets('批量模式长按卡片可拖动排序且不改变选中状态', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(id: 'one', name: '实例一', baseUrl: testBaseUrl),
+        InstanceProfile(id: 'two', name: '实例二', baseUrl: testBaseUrl2),
+      ],
+    );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.checklist));
+    await tester.pumpAndSettle();
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('实例一')),
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+    await gesture.moveBy(const Offset(0, 80));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(store.profiles.map((profile) => profile.id), ['two', 'one']);
+    expect(find.text('已选择 0 个'), findsOneWidget);
+  });
 }

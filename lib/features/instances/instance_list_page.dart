@@ -257,40 +257,46 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) =>
             _PageMessage(message: l10n.instancesLoadFailed('$error')),
-        data: (items) => _InstanceListBody(
-          items: items,
-          batchMode: _batchMode,
-          selectedIds: _selectedIds,
-          localStates: localStates,
-          showInstanceAddress: showInstanceAddress,
-          onToggleBatchMode: _toggleBatchMode,
-          onToggleSelected: _toggleSelected,
-          onDeleteSelected: () => _deleteSelected(context, ref),
-          onAdd: () => _showAddDialog(context),
-          onAddChoice: () => _showAddChoiceDialog(context, ref),
-          onAddLocal: localInstancesSupported
-              ? () => _showLocalCreateDialog(context, ref)
-              : null,
-          onImport: () => _importFromClipboard(context, ref),
-          onPickQrImage: () => _importQrFromGallery(context, ref),
-          onScanQr: _supportsQrScanning ? () => _scanQr(context, ref) : null,
-          onExportAll: () => _exportAll(context, ref),
-          onExportAllQr: () => _exportAllQr(context, ref),
-          onOpen: (profile) => _openInstance(context, ref, profile),
-          onEdit: (profile) => _showEditDialog(context, ref, profile),
-          onExport: (profile) => _exportSingle(context, ref, profile),
-          onExportQr: (profile) => _exportSingleQr(context, ref, profile),
-          onStartLocal: (profile) => _startLocal(context, ref, profile),
-          onStopLocal: (profile) => _stopLocal(context, ref, profile),
-          onRenameLocal: (profile) =>
-              _showLocalRenameDialog(context, ref, profile),
-          onManagePackages: (profile) =>
-              _showLocalPackagesDialog(context, profile),
-          onUpdateSource: (profile) =>
-              _showLocalSourceUpdateDialog(context, ref, profile),
-          onViewLogs: (profile) => _showLocalLogsDialog(context, profile),
-          onDelete: (profile) => _confirmDelete(context, ref, profile),
-        ),
+        data: (items) {
+          final validIds = items.map((profile) => profile.id).toSet();
+          _selectedIds.removeWhere((id) => !validIds.contains(id));
+          return _InstanceListBody(
+            items: items,
+            batchMode: _batchMode,
+            selectedIds: _selectedIds,
+            localStates: localStates,
+            showInstanceAddress: showInstanceAddress,
+            onToggleBatchMode: _toggleBatchMode,
+            onToggleSelected: _toggleSelected,
+            onToggleAllSelected: _toggleAllSelected,
+            onReorder: _reorderInstances,
+            onDeleteSelected: () => _deleteSelected(context, ref),
+            onAdd: () => _showAddDialog(context),
+            onAddChoice: () => _showAddChoiceDialog(context, ref),
+            onAddLocal: localInstancesSupported
+                ? () => _showLocalCreateDialog(context, ref)
+                : null,
+            onImport: () => _importFromClipboard(context, ref),
+            onPickQrImage: () => _importQrFromGallery(context, ref),
+            onScanQr: _supportsQrScanning ? () => _scanQr(context, ref) : null,
+            onExportAll: () => _exportAll(context, ref),
+            onExportAllQr: () => _exportAllQr(context, ref),
+            onOpen: (profile) => _openInstance(context, ref, profile),
+            onEdit: (profile) => _showEditDialog(context, ref, profile),
+            onExport: (profile) => _exportSingle(context, ref, profile),
+            onExportQr: (profile) => _exportSingleQr(context, ref, profile),
+            onStartLocal: (profile) => _startLocal(context, ref, profile),
+            onStopLocal: (profile) => _stopLocal(context, ref, profile),
+            onRenameLocal: (profile) =>
+                _showLocalRenameDialog(context, ref, profile),
+            onManagePackages: (profile) =>
+                _showLocalPackagesDialog(context, profile),
+            onUpdateSource: (profile) =>
+                _showLocalSourceUpdateDialog(context, ref, profile),
+            onViewLogs: (profile) => _showLocalLogsDialog(context, profile),
+            onDelete: (profile) => _confirmDelete(context, ref, profile),
+          );
+        },
       ),
     );
   }
@@ -306,6 +312,43 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     setState(() {
       if (!_selectedIds.add(id)) _selectedIds.remove(id);
     });
+  }
+
+  void _toggleAllSelected() {
+    final profiles = ref.read(instancesProvider).value ?? const [];
+    setState(() {
+      final allSelected =
+          profiles.isNotEmpty &&
+          profiles.every((profile) => _selectedIds.contains(profile.id));
+      if (allSelected) {
+        _selectedIds.clear();
+      } else {
+        _selectedIds.addAll(profiles.map((profile) => profile.id));
+      }
+    });
+  }
+
+  Future<void> _reorderInstances(int oldIndex, int newIndex) async {
+    final profiles = ref.read(instancesProvider).value ?? const [];
+    if (oldIndex < 0 || oldIndex >= profiles.length) return;
+    if (newIndex < 0) newIndex = 0;
+    if (newIndex >= profiles.length) newIndex = profiles.length - 1;
+    if (newIndex == oldIndex) return;
+    final updated = [...profiles];
+    final moved = updated.removeAt(oldIndex);
+    updated.insert(newIndex, moved);
+    try {
+      await ref
+          .read(instancesProvider.notifier)
+          .reorderProfiles(updated.map((profile) => profile.id).toList());
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).saveFailed('$error')),
+        ),
+      );
+    }
   }
 
   List<InstanceProfile> _selectedProfiles(WidgetRef ref) {
@@ -993,6 +1036,8 @@ class _InstanceListBody extends StatefulWidget {
     required this.showInstanceAddress,
     required this.onToggleBatchMode,
     required this.onToggleSelected,
+    required this.onToggleAllSelected,
+    required this.onReorder,
     required this.onDeleteSelected,
     required this.onAdd,
     required this.onAddChoice,
@@ -1022,6 +1067,8 @@ class _InstanceListBody extends StatefulWidget {
   final bool showInstanceAddress;
   final VoidCallback onToggleBatchMode;
   final ValueChanged<String> onToggleSelected;
+  final VoidCallback onToggleAllSelected;
+  final void Function(int oldIndex, int newIndex) onReorder;
   final VoidCallback onDeleteSelected;
   final VoidCallback onAdd;
   final VoidCallback onAddChoice;
@@ -1071,6 +1118,12 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
     final selectedCount = widget.items
         .where((profile) => widget.selectedIds.contains(profile.id))
         .length;
+    final allSelected =
+        widget.items.isNotEmpty &&
+        widget.items.every(
+          (profile) => widget.selectedIds.contains(profile.id),
+        );
+    final canReorder = widget.batchMode && widget.items.length > 1;
     return SafeArea(
       top: false,
       child: Column(
@@ -1081,7 +1134,9 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
               count: widget.items.length,
               batchMode: widget.batchMode,
               selectedCount: selectedCount,
+              allSelected: allSelected,
               onToggleBatchMode: widget.onToggleBatchMode,
+              onToggleAllSelected: widget.onToggleAllSelected,
               onDeleteSelected: widget.onDeleteSelected,
               onAdd: widget.onAdd,
               onAddChoice: widget.onAddChoice,
@@ -1115,53 +1170,119 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                       child: Stack(
                         children: [
                           Positioned.fill(
-                            child: ListView.separated(
-                              controller: _scrollController,
-                              padding: const EdgeInsets.only(
-                                top: 16,
-                                bottom: 24,
-                              ),
-                              itemCount: widget.items.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 12),
-                              itemBuilder: (context, index) {
-                                final profile = widget.items[index];
-                                return _contentFrame(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 24,
-                                  ),
-                                  child: _InstanceCard(
-                                    profile: profile,
-                                    localState: widget.localStates[profile.id],
-                                    showAddress: widget.showInstanceAddress,
-                                    batchMode: widget.batchMode,
-                                    selected: widget.selectedIds.contains(
-                                      profile.id,
+                            child: widget.batchMode
+                                ? ReorderableListView.builder(
+                                    scrollController: _scrollController,
+                                    padding: const EdgeInsets.only(
+                                      top: 16,
+                                      bottom: 24,
                                     ),
-                                    onToggleSelected: () =>
-                                        widget.onToggleSelected(profile.id),
-                                    onOpen: () => widget.onOpen(profile),
-                                    onEdit: () => widget.onEdit(profile),
-                                    onExport: () => widget.onExport(profile),
-                                    onExportQr: () =>
-                                        widget.onExportQr(profile),
-                                    onStartLocal: () =>
-                                        widget.onStartLocal(profile),
-                                    onStopLocal: () =>
-                                        widget.onStopLocal(profile),
-                                    onRenameLocal: () =>
-                                        widget.onRenameLocal(profile),
-                                    onManagePackages: () =>
-                                        widget.onManagePackages(profile),
-                                    onUpdateSource: () =>
-                                        widget.onUpdateSource(profile),
-                                    onViewLogs: () =>
-                                        widget.onViewLogs(profile),
-                                    onDelete: () => widget.onDelete(profile),
+                                    buildDefaultDragHandles: false,
+                                    itemCount: widget.items.length,
+                                    onReorderItem: widget.onReorder,
+                                    itemBuilder: (context, index) {
+                                      final profile = widget.items[index];
+                                      return KeyedSubtree(
+                                        key: ValueKey(profile.id),
+                                        child: _contentFrame(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            24,
+                                            0,
+                                            24,
+                                            12,
+                                          ),
+                                          child: _InstanceCard(
+                                            profile: profile,
+                                            localState:
+                                                widget.localStates[profile.id],
+                                            showAddress:
+                                                widget.showInstanceAddress,
+                                            batchMode: widget.batchMode,
+                                            selected: widget.selectedIds
+                                                .contains(profile.id),
+                                            reorderIndex: canReorder
+                                                ? index
+                                                : null,
+                                            onToggleSelected: () => widget
+                                                .onToggleSelected(profile.id),
+                                            onOpen: () =>
+                                                widget.onOpen(profile),
+                                            onEdit: () =>
+                                                widget.onEdit(profile),
+                                            onExport: () =>
+                                                widget.onExport(profile),
+                                            onExportQr: () =>
+                                                widget.onExportQr(profile),
+                                            onStartLocal: () =>
+                                                widget.onStartLocal(profile),
+                                            onStopLocal: () =>
+                                                widget.onStopLocal(profile),
+                                            onRenameLocal: () =>
+                                                widget.onRenameLocal(profile),
+                                            onManagePackages: () => widget
+                                                .onManagePackages(profile),
+                                            onUpdateSource: () =>
+                                                widget.onUpdateSource(profile),
+                                            onViewLogs: () =>
+                                                widget.onViewLogs(profile),
+                                            onDelete: () =>
+                                                widget.onDelete(profile),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  )
+                                : ListView.separated(
+                                    controller: _scrollController,
+                                    padding: const EdgeInsets.only(
+                                      top: 16,
+                                      bottom: 24,
+                                    ),
+                                    itemCount: widget.items.length,
+                                    separatorBuilder: (_, _) =>
+                                        const SizedBox(height: 12),
+                                    itemBuilder: (context, index) {
+                                      final profile = widget.items[index];
+                                      return _contentFrame(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 24,
+                                        ),
+                                        child: _InstanceCard(
+                                          profile: profile,
+                                          localState:
+                                              widget.localStates[profile.id],
+                                          showAddress:
+                                              widget.showInstanceAddress,
+                                          batchMode: widget.batchMode,
+                                          selected: widget.selectedIds.contains(
+                                            profile.id,
+                                          ),
+                                          onToggleSelected: () => widget
+                                              .onToggleSelected(profile.id),
+                                          onOpen: () => widget.onOpen(profile),
+                                          onEdit: () => widget.onEdit(profile),
+                                          onExport: () =>
+                                              widget.onExport(profile),
+                                          onExportQr: () =>
+                                              widget.onExportQr(profile),
+                                          onStartLocal: () =>
+                                              widget.onStartLocal(profile),
+                                          onStopLocal: () =>
+                                              widget.onStopLocal(profile),
+                                          onRenameLocal: () =>
+                                              widget.onRenameLocal(profile),
+                                          onManagePackages: () =>
+                                              widget.onManagePackages(profile),
+                                          onUpdateSource: () =>
+                                              widget.onUpdateSource(profile),
+                                          onViewLogs: () =>
+                                              widget.onViewLogs(profile),
+                                          onDelete: () =>
+                                              widget.onDelete(profile),
+                                        ),
+                                      );
+                                    },
                                   ),
-                                );
-                              },
-                            ),
                           ),
                           Positioned(
                             top: 0,
@@ -1199,7 +1320,9 @@ class _SectionHeader extends StatelessWidget {
     required this.count,
     required this.batchMode,
     required this.selectedCount,
+    required this.allSelected,
     required this.onToggleBatchMode,
+    required this.onToggleAllSelected,
     required this.onDeleteSelected,
     required this.onAdd,
     required this.onAddChoice,
@@ -1214,7 +1337,9 @@ class _SectionHeader extends StatelessWidget {
   final int count;
   final bool batchMode;
   final int selectedCount;
+  final bool allSelected;
   final VoidCallback onToggleBatchMode;
+  final VoidCallback onToggleAllSelected;
   final VoidCallback onDeleteSelected;
   final VoidCallback onAdd;
   final VoidCallback onAddChoice;
@@ -1262,6 +1387,19 @@ class _SectionHeader extends StatelessWidget {
             background: scheme.surfaceContainerHighest,
             borderColor: scheme.outline,
           ),
+          if (batchMode) ...[
+            const SizedBox(width: 6),
+            _ToolbarButton(
+              key: const Key('batch-select-all'),
+              tooltip: allSelected ? l10n.deselectAll : l10n.selectAll,
+              icon: allSelected ? Icons.deselect : Icons.select_all,
+              enabled: count > 0,
+              onPressed: onToggleAllSelected,
+              foreground: scheme.onSurface,
+              background: scheme.surfaceContainerHighest,
+              borderColor: scheme.outline,
+            ),
+          ],
           const SizedBox(width: 6),
         ],
         _SplitMenuButton(
@@ -1314,6 +1452,7 @@ class _SectionHeader extends StatelessWidget {
 
 class _ToolbarButton extends StatelessWidget {
   const _ToolbarButton({
+    super.key,
     required this.tooltip,
     required this.icon,
     required this.onPressed,
@@ -1643,6 +1782,7 @@ class _InstanceCard extends StatelessWidget {
     required this.showAddress,
     required this.batchMode,
     required this.selected,
+    this.reorderIndex,
     required this.onToggleSelected,
     required this.onOpen,
     required this.onEdit,
@@ -1662,6 +1802,7 @@ class _InstanceCard extends StatelessWidget {
   final bool showAddress;
   final bool batchMode;
   final bool selected;
+  final int? reorderIndex;
   final VoidCallback onToggleSelected;
   final VoidCallback onOpen;
   final VoidCallback onEdit;
@@ -1698,69 +1839,108 @@ class _InstanceCard extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Image.asset(
-                  'assets/branding/olivos.png',
-                  fit: BoxFit.cover,
-                ),
-              ),
-              const SizedBox(width: 14),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      profile.displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall,
-                    ),
-                    if (showAddress) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        profile.baseUrl,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                    if (profile.isLocal) ...[
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          _Tag(label: l10n.localTag),
-                          _Tag(
-                            label: _localStatusLabel(l10n, localState?.status),
-                            tone: _localStatusTone(localState?.status),
+                child: Builder(
+                  builder: (context) {
+                    final content = Row(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(
+                            color: scheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                        ],
-                      ),
-                    ] else ...[
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          _Tag(label: l10n.remoteTag),
-                          if (profile.autoLogin) _Tag(label: l10n.autoLoginTag),
-                        ],
-                      ),
-                    ],
-                  ],
+                          child: Image.asset(
+                            'assets/branding/olivos.png',
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                profile.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall,
+                              ),
+                              if (showAddress) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  profile.baseUrl,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ],
+                              if (profile.isLocal) ...[
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    _Tag(label: l10n.localTag),
+                                    _Tag(
+                                      label: _localStatusLabel(
+                                        l10n,
+                                        localState?.status,
+                                      ),
+                                      tone: _localStatusTone(
+                                        localState?.status,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ] else ...[
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    _Tag(label: l10n.remoteTag),
+                                    if (profile.autoLogin)
+                                      _Tag(label: l10n.autoLoginTag),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                    final index = reorderIndex;
+                    if (index == null) return content;
+                    return ReorderableDelayedDragStartListener(
+                      index: index,
+                      child: content,
+                    );
+                  },
                 ),
               ),
-              if (batchMode)
-                Checkbox(value: selected, onChanged: (_) => onToggleSelected())
-              else
+              if (batchMode) ...[
+                if (reorderIndex != null)
+                  ReorderableDragStartListener(
+                    key: Key('instance-drag-handle-${profile.id}'),
+                    index: reorderIndex!,
+                    child: Tooltip(
+                      message: l10n.reorderInstanceTooltip,
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Icon(
+                          Icons.drag_indicator,
+                          size: 20,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                const SizedBox(width: 2),
+                Checkbox(value: selected, onChanged: (_) => onToggleSelected()),
+              ] else
                 AppMenuIconButton(
                   icon: Icons.more_vert,
                   tooltip: l10n.moreActions,

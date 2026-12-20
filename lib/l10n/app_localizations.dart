@@ -139,6 +139,9 @@ class AppLocalizations {
   String get instancesTitle => _t('实例', 'Instances');
   String get exitBatchMode => _t('退出批量模式', 'Exit batch mode');
   String get selectMultiple => _t('批量选择', 'Select multiple');
+  String get selectAll => _t('全选', 'Select all');
+  String get deselectAll => _t('取消全选', 'Deselect all');
+  String get reorderInstanceTooltip => _t('拖动排序', 'Drag to reorder');
   String get exportLabel => _t('导出', 'Export');
   String get exportOptions => _t('导出选项', 'Export options');
   String get exportToClipboard => _t('导出到剪贴板', 'Export to clipboard');

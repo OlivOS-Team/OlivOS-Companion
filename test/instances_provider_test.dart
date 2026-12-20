@@ -410,4 +410,68 @@ void main() {
     expect(profiles.where((profile) => profile.isLocal), hasLength(1));
     expect(profiles.where((profile) => !profile.isLocal).single.name, '导入的远端');
   });
+
+  test('reorderProfiles 按 ID 排序、忽略重复与未知 ID 并保留其他实例', () async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(id: 'one', name: '实例一', baseUrl: testBaseUrl),
+        InstanceProfile(id: 'two', name: '实例二', baseUrl: testBaseUrl2),
+        InstanceProfile(id: 'three', name: '实例三', baseUrl: testBaseUrl),
+      ],
+    );
+    final container = _createContainer(store);
+    await container.read(instancesProvider.future);
+
+    await container.read(instancesProvider.notifier).reorderProfiles([
+      'three',
+      'one',
+      'missing',
+      'three',
+    ]);
+
+    expect(store.profiles.map((profile) => profile.id), [
+      'three',
+      'one',
+      'two',
+    ]);
+    expect(
+      container.read(instancesProvider).value!.map((profile) => profile.id),
+      ['three', 'one', 'two'],
+    );
+    expect(store.saveCount, 1);
+
+    await container.read(instancesProvider.notifier).reorderProfiles([
+      'three',
+      'one',
+      'two',
+    ]);
+    expect(store.saveCount, 1);
+  });
+
+  test('reorderProfiles 合并其他窗口新增的实例到末尾', () async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(id: 'one', name: '实例一', baseUrl: testBaseUrl),
+        InstanceProfile(id: 'two', name: '实例二', baseUrl: testBaseUrl2),
+      ],
+    );
+    final container = _createContainer(store);
+    await container.read(instancesProvider.future);
+
+    await store.saveProfiles([
+      ...store.profiles,
+      const InstanceProfile(id: 'extra', name: '新实例', baseUrl: testBaseUrl),
+    ]);
+
+    await container.read(instancesProvider.notifier).reorderProfiles([
+      'two',
+      'one',
+    ]);
+
+    expect(store.profiles.map((profile) => profile.id), [
+      'two',
+      'one',
+      'extra',
+    ]);
+  });
 }
