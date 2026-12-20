@@ -90,6 +90,8 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(l10n.localUpdateAvailable(preferred.name)),
+          duration: const Duration(seconds: 5),
+          showCloseIcon: true,
           action: SnackBarAction(
             label: l10n.localUpdateView,
             onPressed: () {
@@ -169,13 +171,6 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                   icon: Icons.settings_outlined,
                   label: l10n.settings,
                   menuChildren: [
-                    if (localInstancesSupported)
-                      AppMenuItemButton(
-                        key: const Key('local-settings'),
-                        icon: Icons.tune,
-                        label: l10n.localSettingsTitle,
-                        onPressed: () => _showLocalSettingsDialog(context),
-                      ),
                     AppMenuSubmenuButton(
                       key: const Key('language-submenu'),
                       icon: Icons.translate,
@@ -210,6 +205,13 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                         ),
                       ],
                     ),
+                    if (localInstancesSupported)
+                      AppMenuItemButton(
+                        key: const Key('local-settings'),
+                        icon: Icons.tune,
+                        label: l10n.localSettingsTitle,
+                        onPressed: () => _showLocalSettingsDialog(context),
+                      ),
                   ],
                 ),
                 AppMenu.divider(context),

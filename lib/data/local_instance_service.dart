@@ -96,7 +96,7 @@ class LocalInstanceService {
     final directories = await _directoriesResolver(localStorage);
     if (usesAndroidLocalRuntime && !androidVerifiedTags.contains(tag.trim())) {
       throw LocalInstanceException(
-        'Android 完整版仅支持已验证的源码 tag：${androidVerifiedTags.join(', ')}',
+        'Android 完整版仅支持已验证的版本 tag：${androidVerifiedTags.join(', ')}',
       );
     }
     final snapshot = await _sourceRepository.ensureSnapshot(

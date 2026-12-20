@@ -361,7 +361,7 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                         children: [
                           if (Platform.isWindows ||
                               Platform.isMacOS ||
-                              Platform.isLinux)
+                              Platform.isLinux) ...[
                             _switchTile(
                               title: l10n.launchAtStartupLabel,
                               value: _launchAtStartup,
@@ -371,6 +371,8 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                                       () => _launchAtStartup = value,
                                     ),
                             ),
+                            const SizedBox(height: 8),
+                          ],
                           _pathField(
                             controller: _sourcesController,
                             label: l10n.localSourcesDirLabel,
@@ -442,45 +444,44 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                         title: l10n.githubDownloadsSection,
                         subtitle: l10n.githubDownloadsHint,
                         children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Expanded(
-                                child: DropdownButtonFormField<String>(
-                                  initialValue: selectedSourceValid
-                                      ? _downloadSourceId
-                                      : NetworkSettings.directSourceId,
-                                  isExpanded: true,
-                                  style: theme.textTheme.bodyLarge,
-                                  decoration: InputDecoration(
-                                    labelText: l10n.downloadSourceLabel,
-                                  ),
-                                  items: [
-                                    DropdownMenuItem(
-                                      value: NetworkSettings.directSourceId,
-                                      child: Text(l10n.downloadDirectLabel),
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    initialValue: selectedSourceValid
+                                        ? _downloadSourceId
+                                        : NetworkSettings.directSourceId,
+                                    isExpanded: true,
+                                    style: theme.textTheme.bodyLarge,
+                                    decoration: InputDecoration(
+                                      labelText: l10n.downloadSourceLabel,
                                     ),
-                                    for (final station in _stations)
+                                    items: [
                                       DropdownMenuItem(
-                                        value: station.id,
-                                        child: Text(station.name),
+                                        value: NetworkSettings.directSourceId,
+                                        child: Text(l10n.downloadDirectLabel),
                                       ),
-                                  ],
-                                  onChanged: _saving
-                                      ? null
-                                      : (value) {
-                                          if (value != null) {
-                                            setState(
-                                              () => _downloadSourceId = value,
-                                            );
-                                          }
-                                        },
+                                      for (final station in _stations)
+                                        DropdownMenuItem(
+                                          value: station.id,
+                                          child: Text(station.name),
+                                        ),
+                                    ],
+                                    onChanged: _saving
+                                        ? null
+                                        : (value) {
+                                            if (value != null) {
+                                              setState(
+                                                () => _downloadSourceId = value,
+                                              );
+                                            }
+                                          },
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 10),
-                              SizedBox(
-                                height: 38,
-                                child: OutlinedButton.icon(
+                                const SizedBox(width: 10),
+                                OutlinedButton.icon(
                                   onPressed: _saving || _speedTesting
                                       ? null
                                       : _runSpeedTest,
@@ -499,14 +500,15 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                                         : l10n.speedTestAction,
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                           _buildSpeedResults(
                             l10n,
                             theme,
                             _fastestSourceId(_speedResults ?? const []),
                           ),
+                          const SizedBox(height: 8),
                           _switchTile(
                             title: l10n.autoFallbackLabel,
                             value: _autoFallback,
@@ -515,7 +517,7 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                                 : (value) =>
                                       setState(() => _autoFallback = value),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 8),
                           Row(
                             children: [
                               Expanded(
@@ -596,6 +598,7 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                                     }
                                   },
                           ),
+                          const SizedBox(height: 8),
                           _switchTile(
                             title: l10n.autoCheckUpdatesLabel,
                             value: _autoCheckUpdates,
@@ -728,13 +731,18 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
     required ValueChanged<bool>? onChanged,
   }) {
     final theme = Theme.of(context);
-    return SwitchListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      visualDensity: VisualDensity.compact,
-      title: Text(title, style: theme.textTheme.bodyMedium),
-      value: value,
-      onChanged: onChanged,
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: [
+          Expanded(child: Text(title, style: theme.textTheme.bodyMedium)),
+          Switch(
+            value: value,
+            onChanged: onChanged,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ],
+      ),
     );
   }
 

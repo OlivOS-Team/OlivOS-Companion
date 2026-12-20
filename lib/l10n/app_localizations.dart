@@ -347,12 +347,12 @@ class AppLocalizations {
   String get stopLocal => _t('停止', 'Stop');
   String get localCreateTitle => _t('添加本地实例', 'Add local instance');
   String get localCreateDescription => _t(
-    '从 GitHub tag 下载 OlivOS 源码，并创建独立的 Python 环境与数据目录。',
-    'Download an OlivOS source tag from GitHub and create an isolated '
-        'Python environment and data directory.',
+    '从 GitHub 下载所选版本的 OlivOS 源码，并创建独立的 Python 环境与数据目录。',
+    'Download the selected OlivOS version (tag) from GitHub and create an '
+        'isolated Python environment and data directory.',
   );
   String get localNameLabel => _t('实例名称（可选）', 'Instance name (optional)');
-  String get localTagLabel => _t('OlivOS 源码版本（tag）', 'OlivOS source tag');
+  String get localTagLabel => _t('OlivOS 版本（tag）', 'OlivOS version (tag)');
   String get localTagsLoading => _t('正在获取 tag 列表…', 'Loading tags…');
   String localTagsFailed(String detail) =>
       _t('获取 tag 列表失败：$detail', 'Failed to load tags: $detail');
@@ -402,7 +402,7 @@ class AppLocalizations {
   String get proxyUrlLabel => _t('代理地址', 'Proxy URL');
   String get proxyBypassLabel =>
       _t('绕过地址（逗号分隔）', 'Bypass hosts (comma separated)');
-  String get downloadSourceLabel => _t('源码下载源', 'Source download route');
+  String get downloadSourceLabel => _t('下载源', 'Download route');
   String get downloadDirectLabel => _t('GitHub 直连', 'GitHub direct');
   String get pythonDownloadsSection => _t('Python 相关下载', 'Python downloads');
   String get pypiMirrorLabel => _t('PyPI 镜像站', 'PyPI mirror');
@@ -421,8 +421,8 @@ class AppLocalizations {
   );
   String get githubDownloadsSection => _t('GitHub 相关下载', 'GitHub downloads');
   String get githubDownloadsHint => _t(
-    'GitHub API 与源码归档使用同一组下载源和代理站。',
-    'GitHub API and source archives share these routes and stations.',
+    'GitHub API 与版本归档使用同一组下载源和代理站。',
+    'GitHub API and version archives share these routes and stations.',
   );
   String get proxyStationsLabel => _t('代理站', 'Proxy stations');
   String get addProxyStation => _t('添加代理站', 'Add proxy station');
@@ -446,15 +446,15 @@ class AppLocalizations {
   String speedTestUnavailable(String detail) =>
       _t('不可用：$detail', 'Unavailable: $detail');
   String get proxySettingsSection => _t('代理配置', 'Proxy');
-  String get sourceUpdateSection => _t('源码更新', 'Source updates');
-  String get sourceChannelLabel => _t('源码渠道', 'Source channel');
+  String get sourceUpdateSection => _t('更新', 'Updates');
+  String get sourceChannelLabel => _t('更新渠道', 'Update channel');
   String get sourceChannelStable => _t('稳定版（正式 tag）', 'Stable (formal tags)');
   String get sourceChannelBeta => _t('测试版（预发布 tag）', 'Beta (pre-release tags)');
   String get autoCheckUpdatesLabel =>
-      _t('自动检查源码更新', 'Check source updates automatically');
+      _t('自动检查版本更新', 'Check for updates automatically');
   String get localPackagesAction => _t('包管理', 'Packages');
   String get localLogsAction => _t('查看日志', 'View logs');
-  String get localUpdateSourceAction => _t('切换源码版本…', 'Switch source tag…');
+  String get localUpdateSourceAction => _t('切换版本…', 'Switch version…');
   String localPackageManagerTitle(String name) =>
       _t('包管理 - $name', 'Packages - $name');
   String localLogsTitle(String name) => _t('$name 的日志', '$name logs');
@@ -490,22 +490,22 @@ class AppLocalizations {
   String get localLogsEmpty => _t('暂无日志', 'No logs yet');
   String get localRefresh => _t('刷新', 'Refresh');
   String localCurrentTag(String tag) =>
-      _t('当前源码版本：$tag', 'Current source tag: $tag');
+      _t('当前版本：$tag', 'Current version: $tag');
   String localUpdateSourceTitle(String name) =>
-      _t('切换源码版本 - $name', 'Switch source tag - $name');
+      _t('切换版本 - $name', 'Switch version - $name');
   String get localUpdateSourceDescription => _t(
-    '选择新的源码 tag 后会重新下载校验并安装依赖，实例数据保持不变。',
-    'Selecting a new source tag downloads, verifies and reinstalls '
+    '选择新的版本 tag 后会重新下载校验并安装依赖，实例数据保持不变。',
+    'Selecting a new version tag downloads, verifies and reinstalls '
         'dependencies. Instance data is preserved.',
   );
   String get localUpdateAction => _t('更新', 'Update');
-  String localUpdateDone(String tag) =>
-      _t('源码已更新到 $tag', 'Source updated to $tag');
+  String localUpdateDone(String tag) => _t('版本已更新到 $tag', 'Updated to $tag');
   String localUpdateFailed(String detail) =>
-      _t('更新源码失败：$detail', 'Failed to update source: $detail');
+      _t('更新失败：$detail', 'Failed to update: $detail');
   String get localUpdateNoStableTag => _t(
-    '当前没有可用的正式 tag（stable），请切换渠道或选择测试 tag。',
-    'No formal stable tag is available. Switch the channel or pick a beta tag.',
+    '当前没有可用的正式 tag（stable），请切换更新渠道或选择测试 tag。',
+    'No formal stable tag is available. Switch the update channel or pick a '
+        'beta tag.',
   );
   String get localUpdateNoTags => _t('没有可用的 tag', 'No tags available');
   String get localUpdateTagsHint => _t(
@@ -514,7 +514,7 @@ class AppLocalizations {
   );
   String get localBetaTagBadge => _t('测试版', 'Beta');
   String localUpdateAvailable(String tag) =>
-      _t('有可用的 OlivOS 源码更新：$tag', 'OlivOS source update available: $tag');
+      _t('有可用的 OlivOS 更新：$tag', 'OlivOS update available: $tag');
   String get localUpdateView => _t('查看', 'View');
   String get trayTooltip => _t('OlivOS 托盘', 'OlivOS Companion');
   String get trayShowWindow => _t('显示主窗口', 'Show window');

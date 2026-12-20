@@ -29,7 +29,7 @@ class _MemorySettingsStore extends SettingsStore {
 }
 
 void main() {
-  testWidgets('打开切换源码版本弹窗并展示包含 beta 的 tag 列表', (tester) async {
+  testWidgets('打开切换版本弹窗并展示包含 beta 的 tag 列表', (tester) async {
     final repository = SourceRepository(
       clientProvider: (_) async => MockClient((request) async {
         return http.Response(
