@@ -5,8 +5,11 @@
 #include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
 #include <flutter/method_channel.h>
+#include <shellapi.h>
 
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "win32_window.h"
 
@@ -27,6 +30,11 @@ class FlutterWindow : public Win32Window {
  private:
   void ToggleBorderlessFullscreen();
   void SetFullscreenHotkey(bool enabled);
+  void SetupTrayIcon(const std::wstring& tooltip);
+  void RemoveTrayIcon();
+  void ShowTrayMenu();
+  void InvokeDart(const std::string& method, flutter::EncodableValue args);
+  void ShowMainWindow();
 
   // The project to run.
   flutter::DartProject project_;
@@ -41,6 +49,14 @@ class FlutterWindow : public Win32Window {
   WINDOWPLACEMENT saved_window_placement_{};
   LONG_PTR saved_window_style_ = 0;
   LONG_PTR saved_window_ex_style_ = 0;
+
+  NOTIFYICONDATAW tray_data_{};
+  bool tray_created_ = false;
+  bool close_to_tray_ = false;
+  bool allow_close_ = false;
+  std::vector<std::wstring> tray_labels_;
+  std::vector<std::string> tray_ids_;
+  std::vector<bool> tray_separators_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

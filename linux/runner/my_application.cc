@@ -4,12 +4,29 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+typedef struct {
+  gchar* id;
+  gchar* label;
+  gboolean separator;
+} TrayItem;
+
+static void tray_item_free(gpointer data) {
+  TrayItem* item = (TrayItem*)data;
+  g_free(item->id);
+  g_free(item->label);
+  g_free(item);
+}
+
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
   GtkWindow* window;
   FlView* view;
   FlMethodChannel* window_channel;
+  GtkStatusIcon* tray_icon;
+  GPtrArray* tray_items;
+  gboolean close_to_tray;
+  gboolean allow_close;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -59,15 +76,189 @@ static FlMethodResponse* get_refresh_rate(MyApplication* self) {
   return FL_METHOD_RESPONSE(fl_method_success_response_new(result));
 }
 
+static void show_main_window(MyApplication* self) {
+  if (self->window == nullptr) return;
+  gtk_widget_show(GTK_WIDGET(self->window));
+  gtk_window_present(self->window);
+}
+
+static void invoke_tray_action(MyApplication* self, const gchar* action) {
+  if (self->window_channel == nullptr) return;
+  g_autoptr(FlValue) args = fl_value_new_string(action);
+  fl_method_channel_invoke_method(self->window_channel, "onTrayAction", args,
+                                  nullptr, nullptr, nullptr);
+}
+
+static void tray_item_activate_cb(GtkMenuItem* item, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  const gchar* id = (const gchar*)g_object_get_data(G_OBJECT(item), "tray-id");
+  if (id == nullptr) return;
+  if (g_strcmp0(id, "show") == 0) {
+    show_main_window(self);
+  } else {
+    invoke_tray_action(self, id);
+  }
+}
+
+static void tray_menu_deactivate_cb(GtkWidget* widget, gpointer user_data) {
+  (void)user_data;
+  gtk_widget_destroy(widget);
+}
+
+static void tray_popup_menu_cb(GtkStatusIcon* status_icon, guint button,
+                               guint activate_time, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  (void)status_icon;
+  (void)button;
+  (void)activate_time;
+  GtkWidget* menu = gtk_menu_new();
+  if (self->tray_items != nullptr) {
+    for (guint i = 0; i < self->tray_items->len; i++) {
+      TrayItem* entry = (TrayItem*)g_ptr_array_index(self->tray_items, i);
+      if (entry->separator) {
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu),
+                              gtk_separator_menu_item_new());
+        continue;
+      }
+      GtkWidget* item = gtk_menu_item_new_with_label(
+          entry->label != nullptr ? entry->label : "");
+      g_object_set_data_full(G_OBJECT(item), "tray-id", g_strdup(entry->id),
+                             g_free);
+      g_signal_connect(item, "activate", G_CALLBACK(tray_item_activate_cb),
+                       self);
+      gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+    }
+  }
+  gtk_widget_show_all(menu);
+  if (self->window != nullptr) {
+    gtk_menu_attach_to_widget(GTK_MENU(menu), GTK_WIDGET(self->window),
+                              nullptr);
+  }
+  g_signal_connect(menu, "deactivate", G_CALLBACK(tray_menu_deactivate_cb),
+                   nullptr);
+  gtk_menu_popup_at_pointer(GTK_MENU(menu), nullptr);
+}
+
+static void tray_activate_cb(GtkStatusIcon* status_icon, gpointer user_data) {
+  (void)status_icon;
+  show_main_window(MY_APPLICATION(user_data));
+}
+
+static gboolean window_delete_event_cb(GtkWidget* widget, GdkEvent* event,
+                                       gpointer user_data) {
+  (void)event;
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (self->allow_close) return FALSE;
+  if (self->close_to_tray && self->tray_icon != nullptr) {
+    gtk_widget_hide(widget);
+    return TRUE;
+  }
+  if (self->window_channel != nullptr) {
+    fl_method_channel_invoke_method(self->window_channel, "onCloseRequested",
+                                    nullptr, nullptr, nullptr, nullptr);
+  }
+  return TRUE;
+}
+
+static gboolean quit_idle_cb(gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (self->window != nullptr) gtk_window_close(self->window);
+  return G_SOURCE_REMOVE;
+}
+
 static void window_method_call_cb(FlMethodChannel* channel,
                                   FlMethodCall* method_call,
                                   gpointer user_data) {
   (void)channel;
   MyApplication* self = MY_APPLICATION(user_data);
+  const gchar* method_name = fl_method_call_get_name(method_call);
+  FlValue* args = fl_method_call_get_args(method_call);
 
   g_autoptr(FlMethodResponse) response = nullptr;
-  if (g_strcmp0(fl_method_call_get_name(method_call), "getRefreshRate") == 0) {
+  if (g_strcmp0(method_name, "getRefreshRate") == 0) {
     response = get_refresh_rate(self);
+  } else if (g_strcmp0(method_name, "initTray") == 0) {
+    const gchar* icon_path = nullptr;
+    const gchar* tooltip = "OlivOS Companion";
+    if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+      FlValue* value = fl_value_lookup_string(args, "iconPath");
+      if (value != nullptr && fl_value_get_type(value) == FL_VALUE_TYPE_STRING) {
+        icon_path = fl_value_get_string(value);
+      }
+      value = fl_value_lookup_string(args, "tooltip");
+      if (value != nullptr && fl_value_get_type(value) == FL_VALUE_TYPE_STRING) {
+        tooltip = fl_value_get_string(value);
+      }
+    }
+    if (self->tray_icon == nullptr && icon_path != nullptr) {
+      self->tray_icon = gtk_status_icon_new_from_file(icon_path);
+      gtk_status_icon_set_tooltip_text(self->tray_icon, tooltip);
+      gtk_status_icon_set_visible(self->tray_icon, TRUE);
+      g_signal_connect(self->tray_icon, "popup-menu",
+                       G_CALLBACK(tray_popup_menu_cb), self);
+      g_signal_connect(self->tray_icon, "activate",
+                       G_CALLBACK(tray_activate_cb), self);
+    }
+    g_autoptr(FlValue) result_value =
+        fl_value_new_bool(self->tray_icon != nullptr);
+    response =
+        FL_METHOD_RESPONSE(fl_method_success_response_new(result_value));
+  } else if (g_strcmp0(method_name, "setTrayMenu") == 0) {
+    if (self->tray_items == nullptr) {
+      self->tray_items = g_ptr_array_new_with_free_func(tray_item_free);
+    }
+    g_ptr_array_set_size(self->tray_items, 0);
+    if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+      FlValue* items = fl_value_lookup_string(args, "items");
+      if (items != nullptr && fl_value_get_type(items) == FL_VALUE_TYPE_LIST) {
+        const size_t length = fl_value_get_list_length(items);
+        for (size_t i = 0; i < length; i++) {
+          FlValue* entry = fl_value_get_list_value(items, i);
+          if (entry == nullptr || fl_value_get_type(entry) != FL_VALUE_TYPE_MAP) {
+            continue;
+          }
+          FlValue* sep = fl_value_lookup_string(entry, "separator");
+          const gboolean is_sep = sep != nullptr &&
+                                  fl_value_get_type(sep) == FL_VALUE_TYPE_BOOL &&
+                                  fl_value_get_bool(sep);
+          TrayItem* item = g_new0(TrayItem, 1);
+          item->separator = is_sep;
+          if (is_sep) {
+            item->id = g_strdup("");
+            item->label = g_strdup("");
+          } else {
+            FlValue* id = fl_value_lookup_string(entry, "id");
+            FlValue* label = fl_value_lookup_string(entry, "label");
+            item->id = g_strdup(
+                (id != nullptr && fl_value_get_type(id) == FL_VALUE_TYPE_STRING)
+                    ? fl_value_get_string(id)
+                    : "");
+            item->label = g_strdup(
+                (label != nullptr &&
+                 fl_value_get_type(label) == FL_VALUE_TYPE_STRING)
+                    ? fl_value_get_string(label)
+                    : "");
+          }
+          g_ptr_array_add(self->tray_items, item);
+        }
+      }
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(method_name, "setCloseToTray") == 0) {
+    if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_BOOL) {
+      self->close_to_tray = fl_value_get_bool(args);
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(method_name, "showWindow") == 0) {
+    show_main_window(self);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(method_name, "hideWindow") == 0) {
+    if (self->window != nullptr) gtk_widget_hide(GTK_WIDGET(self->window));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(method_name, "quitApp") == 0) {
+    self->allow_close = TRUE;
+    g_idle_add(quit_idle_cb, self);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
@@ -130,6 +321,8 @@ static void my_application_activate(GApplication* application) {
 
   gtk_window_set_title(window, app_title());
   set_window_icon(window);
+  g_signal_connect(window, "delete-event", G_CALLBACK(window_delete_event_cb),
+                   self);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
@@ -201,6 +394,11 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  if (self->tray_icon != nullptr) {
+    gtk_status_icon_set_visible(self->tray_icon, FALSE);
+    g_clear_object(&self->tray_icon);
+  }
+  g_clear_pointer(&self->tray_items, g_ptr_array_unref);
   g_clear_object(&self->window_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
@@ -214,7 +412,9 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
-static void my_application_init(MyApplication* self) {}
+static void my_application_init(MyApplication* self) {
+  self->tray_items = g_ptr_array_new_with_free_func(tray_item_free);
+}
 
 MyApplication* my_application_new() {
   // Set the program name to the application ID, which helps various systems

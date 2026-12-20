@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_paths.dart';
+import '../../core/autostart_service.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/local_storage_settings.dart';
 import '../../models/network_settings.dart';
@@ -37,6 +38,7 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
   String _pypiMirrorId = 'pypi';
   SourceChannel _sourceChannel = SourceChannel.stable;
   bool _autoCheckUpdates = true;
+  bool _launchAtStartup = false;
 
   @override
   void initState() {
@@ -98,6 +100,7 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
       _pypiCustomController.text = pypiCustom;
       _sourceChannel = localStorage.sourceChannel;
       _autoCheckUpdates = localStorage.autoCheckUpdates;
+      _launchAtStartup = localStorage.launchAtStartup;
     });
   }
 
@@ -141,8 +144,10 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
           cacheDir: _cacheController.text.trim(),
           sourceChannel: _sourceChannel,
           autoCheckUpdates: _autoCheckUpdates,
+          launchAtStartup: _launchAtStartup,
         ),
       );
+      await AutostartService.setEnabled(_launchAtStartup);
       await store.saveNetworkSettings(
         NetworkSettings(
           proxyMode: _proxyMode,
@@ -224,6 +229,14 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                   children: [
                     _sectionTitle(theme, l10n.localPathsSection),
                     const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(l10n.launchAtStartupLabel),
+                      value: _launchAtStartup,
+                      onChanged: _saving
+                          ? null
+                          : (value) => setState(() => _launchAtStartup = value),
+                    ),
                     _pathField(
                       controller: _sourcesController,
                       label: l10n.localSourcesDirLabel,

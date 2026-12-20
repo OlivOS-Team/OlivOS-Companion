@@ -13,6 +13,7 @@ class LocalStorageSettings {
     this.cacheDir,
     this.sourceChannel = SourceChannel.stable,
     this.autoCheckUpdates = true,
+    this.launchAtStartup = false,
   });
 
   final String? sourcesDir;
@@ -21,6 +22,7 @@ class LocalStorageSettings {
   final String? cacheDir;
   final SourceChannel sourceChannel;
   final bool autoCheckUpdates;
+  final bool launchAtStartup;
 
   bool get hasOverrides =>
       _nonEmpty(sourcesDir) != null ||
@@ -35,6 +37,7 @@ class LocalStorageSettings {
     String? cacheDir,
     SourceChannel? sourceChannel,
     bool? autoCheckUpdates,
+    bool? launchAtStartup,
   }) {
     return LocalStorageSettings(
       sourcesDir: sourcesDir ?? this.sourcesDir,
@@ -43,6 +46,7 @@ class LocalStorageSettings {
       cacheDir: cacheDir ?? this.cacheDir,
       sourceChannel: sourceChannel ?? this.sourceChannel,
       autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
+      launchAtStartup: launchAtStartup ?? this.launchAtStartup,
     );
   }
 
@@ -58,6 +62,7 @@ class LocalStorageSettings {
     if (cache != null) json['cacheDir'] = cache;
     json['sourceChannel'] = sourceChannel.name;
     json['autoCheckUpdates'] = autoCheckUpdates;
+    json['launchAtStartup'] = launchAtStartup;
     return json;
   }
 
@@ -78,6 +83,9 @@ class LocalStorageSettings {
       autoCheckUpdates: json['autoCheckUpdates'] is bool
           ? json['autoCheckUpdates'] as bool
           : true,
+      launchAtStartup: json['launchAtStartup'] is bool
+          ? json['launchAtStartup'] as bool
+          : false,
     );
   }
 

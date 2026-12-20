@@ -486,6 +486,23 @@ class AppLocalizations {
   String localUpdateAvailable(String tag) =>
       _t('有可用的 OlivOS 源码更新：$tag', 'OlivOS source update available: $tag');
   String get localUpdateView => _t('查看', 'View');
+  String get trayTooltip => _t('OlivOS 托盘', 'OlivOS Companion');
+  String get trayShowWindow => _t('显示主窗口', 'Show window');
+  String get trayExit => _t('退出', 'Quit');
+  String trayStartInstance(String name) => _t('启动 $name', 'Start $name');
+  String trayStopInstance(String name) => _t('停止 $name', 'Stop $name');
+  String get exitPromptTitle =>
+      _t('退出 OlivOS Companion', 'Quit OlivOS Companion');
+  String exitPromptMessage(int count) => _t(
+    '有 $count 个本地 OlivOS 实例正在运行。退出时是停止它们还是保留运行？',
+    '$count local OlivOS instance(s) are running. Stop them or keep them '
+        'running?',
+  );
+  String get exitStopAndQuit => _t('停止并退出', 'Stop and quit');
+  String get exitKeepRunning => _t('保留运行并退出', 'Keep running and quit');
+  String get launchAtStartupLabel => _t('开机自启动', 'Launch at startup');
+  String get trayMenuUnavailable =>
+      _t('当前环境不支持系统托盘', 'System tray is unavailable');
 
   // Easter egg.
   String easterEggTapsRemaining(int remaining) {

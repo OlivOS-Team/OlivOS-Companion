@@ -1,12 +1,22 @@
 import Cocoa
 import FlutterMacOS
 
-class MainFlutterWindow: NSWindow {
+private struct TrayEntry {
+  let id: String
+  let label: String
+  let separator: Bool
+}
+
+class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private var windowChannel: FlutterMethodChannel?
   private var titleBarDark = false
   private var launchSplashActive = false
   private var accentColor: NSColor?
   private var accentDark = false
+  private var statusItem: NSStatusItem?
+  private var trayEntries: [TrayEntry] = []
+  private var closeToTray = false
+  private var allowClose = false
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -92,11 +102,60 @@ class MainFlutterWindow: NSWindow {
           return
         }
         result(screen.maximumFramesPerSecond)
+      case "initTray":
+        let args = call.arguments as? [String: Any]
+        let tooltip = (args?["tooltip"] as? String) ?? "OlivOS Companion"
+        let statusItem = NSStatusBar.system.statusItem(
+          withLength: NSStatusItem.squareLength
+        )
+        if let iconPath = args?["iconPath"] as? String,
+          let image = NSImage(contentsOfFile: iconPath)
+        {
+          image.size = NSSize(width: 18, height: 18)
+          statusItem.button?.image = image
+        } else {
+          statusItem.button?.title = "O"
+        }
+        statusItem.button?.toolTip = tooltip
+        self?.statusItem = statusItem
+        result(true)
+      case "setTrayMenu":
+        guard
+          let args = call.arguments as? [String: Any],
+          let items = args["items"] as? [[String: Any]]
+        else {
+          result(nil)
+          return
+        }
+        self?.trayEntries = items.map { item in
+          TrayEntry(
+            id: item["id"] as? String ?? "",
+            label: item["label"] as? String ?? "",
+            separator: item["separator"] as? Bool ?? false
+          )
+        }
+        self?.rebuildTrayMenu()
+        result(nil)
+      case "setCloseToTray":
+        self?.closeToTray = (call.arguments as? Bool) ?? false
+        result(nil)
+      case "showWindow":
+        self?.showMainWindow()
+        result(nil)
+      case "hideWindow":
+        self?.orderOut(nil)
+        result(nil)
+      case "quitApp":
+        self?.allowClose = true
+        self?.statusItem = nil
+        NSApp.terminate(nil)
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }
     }
     windowChannel = channel
+    self.delegate = self
 
     super.awakeFromNib()
 
@@ -112,6 +171,50 @@ class MainFlutterWindow: NSWindow {
       title += " v\(version)"
     }
     self.title = title
+  }
+
+  private func rebuildTrayMenu() {
+    guard let statusItem else { return }
+    let menu = NSMenu()
+    for entry in trayEntries {
+      if entry.separator {
+        menu.addItem(.separator())
+        continue
+      }
+      let item = NSMenuItem(
+        title: entry.label,
+        action: #selector(handleTrayItem(_:)),
+        keyEquivalent: ""
+      )
+      item.target = self
+      item.representedObject = entry.id
+      menu.addItem(item)
+    }
+    statusItem.menu = menu
+  }
+
+  private func showMainWindow() {
+    NSApp.activate(ignoringOtherApps: true)
+    makeKeyAndOrderFront(nil)
+  }
+
+  @objc private func handleTrayItem(_ sender: NSMenuItem) {
+    guard let id = sender.representedObject as? String else { return }
+    if id == "show" {
+      showMainWindow()
+      return
+    }
+    windowChannel?.invokeMethod("onTrayAction", arguments: id)
+  }
+
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    if allowClose { return true }
+    if closeToTray {
+      orderOut(nil)
+      return false
+    }
+    windowChannel?.invokeMethod("onCloseRequested", arguments: nil)
+    return false
   }
 
   private func applyTitleBarStyle() {
