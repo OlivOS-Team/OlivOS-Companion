@@ -2,7 +2,7 @@
 class GeneralSettings {
   const GeneralSettings({
     this.launchAtStartup = false,
-    this.showInstanceAddress = true,
+    this.showInstanceAddress = false,
   });
 
   final bool launchAtStartup;
@@ -29,7 +29,7 @@ class GeneralSettings {
           : false,
       showInstanceAddress: json['showInstanceAddress'] is bool
           ? json['showInstanceAddress'] as bool
-          : true,
+          : false,
     );
   }
 }

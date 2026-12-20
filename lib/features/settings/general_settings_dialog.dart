@@ -19,7 +19,7 @@ class _GeneralSettingsDialogState extends ConsumerState<GeneralSettingsDialog> {
   bool _loading = true;
   bool _saving = false;
   bool _launchAtStartup = false;
-  bool _showInstanceAddress = true;
+  bool _showInstanceAddress = false;
   String? _error;
 
   bool get _supportsAutostart =>

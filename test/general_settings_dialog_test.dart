@@ -80,7 +80,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.savedGeneralSettings?.launchAtStartup, isTrue);
-    expect(store.savedGeneralSettings?.showInstanceAddress, isFalse);
+    expect(store.savedGeneralSettings?.showInstanceAddress, isTrue);
     expect(autostartCalls, [true]);
     expect(find.text('通用设置'), findsNothing);
   });

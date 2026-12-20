@@ -62,7 +62,7 @@ void main() {
     final store = SettingsStore(dataDirectory: directory);
     final defaults = await store.loadGeneralSettings();
     expect(defaults.launchAtStartup, isFalse);
-    expect(defaults.showInstanceAddress, isTrue);
+    expect(defaults.showInstanceAddress, isFalse);
 
     await File(p.join(directory.path, 'settings.json')).writeAsString(
       jsonEncode({
@@ -71,15 +71,15 @@ void main() {
     );
     final migrated = await store.loadGeneralSettings();
     expect(migrated.launchAtStartup, isTrue);
-    expect(migrated.showInstanceAddress, isTrue);
+    expect(migrated.showInstanceAddress, isFalse);
 
     await store.saveThemeMode(ThemeMode.dark);
     await store.saveGeneralSettings(
-      const GeneralSettings(launchAtStartup: false, showInstanceAddress: false),
+      const GeneralSettings(launchAtStartup: false, showInstanceAddress: true),
     );
     final saved = await store.loadGeneralSettings();
     expect(saved.launchAtStartup, isFalse);
-    expect(saved.showInstanceAddress, isFalse);
+    expect(saved.showInstanceAddress, isTrue);
     expect(await store.loadThemeMode(), ThemeMode.dark);
 
     await File(p.join(directory.path, 'settings.json')).writeAsString(

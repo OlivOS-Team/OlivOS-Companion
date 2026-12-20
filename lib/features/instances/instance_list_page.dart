@@ -118,7 +118,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     final localStates = ref.watch(localInstanceStatesProvider);
     final appLanguage = ref.watch(appLanguageProvider);
     final showInstanceAddress =
-        ref.watch(generalSettingsProvider).value?.showInstanceAddress ?? true;
+        ref.watch(generalSettingsProvider).value?.showInstanceAddress ?? false;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(

@@ -51,7 +51,20 @@ Widget _app(
 }
 
 void main() {
-  testWidgets('通用设置可以隐藏实例卡片上的地址', (tester) async {
+  testWidgets('默认隐藏实例卡片上的地址', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(id: 'one', name: '实例一', baseUrl: testBaseUrl),
+      ],
+    );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    expect(find.text('实例一'), findsOneWidget);
+    expect(find.text(testBaseUrl), findsNothing);
+  });
+
+  testWidgets('开启显示实例地址后卡片显示地址', (tester) async {
     final store = MemoryInstanceStore(
       initialProfiles: const [
         InstanceProfile(id: 'one', name: '实例一', baseUrl: testBaseUrl),
@@ -60,22 +73,9 @@ void main() {
     await tester.pumpWidget(
       _app(
         store,
-        generalSettings: const GeneralSettings(showInstanceAddress: false),
+        generalSettings: const GeneralSettings(showInstanceAddress: true),
       ),
     );
-    await tester.pumpAndSettle();
-
-    expect(find.text('实例一'), findsOneWidget);
-    expect(find.text(testBaseUrl), findsNothing);
-  });
-
-  testWidgets('默认显示实例卡片上的地址', (tester) async {
-    final store = MemoryInstanceStore(
-      initialProfiles: const [
-        InstanceProfile(id: 'one', name: '实例一', baseUrl: testBaseUrl),
-      ],
-    );
-    await tester.pumpWidget(_app(store));
     await tester.pumpAndSettle();
 
     expect(find.text('实例一'), findsOneWidget);
