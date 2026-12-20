@@ -1,4 +1,5 @@
 import Cocoa
+import Darwin
 import FlutterMacOS
 
 private struct TrayEntry {
@@ -14,6 +15,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private var accentColor: NSColor?
   private var accentDark = false
   private var statusItem: NSStatusItem?
+  private var trayLockDescriptor: Int32 = -1
   private var trayEntries: [TrayEntry] = []
   private var closeToTray = false
   private var allowClose = false
@@ -103,21 +105,31 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         }
         result(screen.maximumFramesPerSecond)
       case "initTray":
-        let args = call.arguments as? [String: Any]
-        let tooltip = (args?["tooltip"] as? String) ?? "OlivOS Companion"
-        let statusItem = NSStatusBar.system.statusItem(
-          withLength: NSStatusItem.squareLength
-        )
-        if let iconPath = args?["iconPath"] as? String,
-          let image = NSImage(contentsOfFile: iconPath)
-        {
-          image.size = NSSize(width: 18, height: 18)
-          statusItem.button?.image = image
-        } else {
-          statusItem.button?.title = "O"
+        guard let self else {
+          result(false)
+          return
         }
-        statusItem.button?.toolTip = tooltip
-        self?.statusItem = statusItem
+        if self.statusItem == nil {
+          guard self.acquireTrayOwnership() else {
+            result(false)
+            return
+          }
+          let args = call.arguments as? [String: Any]
+          let tooltip = (args?["tooltip"] as? String) ?? "OlivOS Companion"
+          let statusItem = NSStatusBar.system.statusItem(
+            withLength: NSStatusItem.squareLength
+          )
+          if let iconPath = args?["iconPath"] as? String,
+            let image = NSImage(contentsOfFile: iconPath)
+          {
+            image.size = NSSize(width: 18, height: 18)
+            statusItem.button?.image = image
+          } else {
+            statusItem.button?.title = "O"
+          }
+          statusItem.button?.toolTip = tooltip
+          self.statusItem = statusItem
+        }
         result(true)
       case "setTrayMenu":
         guard
@@ -148,6 +160,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       case "quitApp":
         self?.allowClose = true
         self?.statusItem = nil
+        self?.releaseTrayOwnership()
         NSApp.terminate(nil)
         result(nil)
       default:
@@ -207,9 +220,41 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     windowChannel?.invokeMethod("onTrayAction", arguments: id)
   }
 
+  private func acquireTrayOwnership() -> Bool {
+    if trayLockDescriptor >= 0 { return true }
+    let baseURL =
+      FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+      ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+    let directory = baseURL.appendingPathComponent(
+      "com.olivosteam.olivos_companion",
+      isDirectory: true
+    )
+    try? FileManager.default.createDirectory(
+      at: directory,
+      withIntermediateDirectories: true
+    )
+    let lockPath = directory.appendingPathComponent("tray.lock").path
+    let fd = open(lockPath, O_CREAT | O_RDWR, 0o600)
+    if fd < 0 { return false }
+    if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+      close(fd)
+      return false
+    }
+    trayLockDescriptor = fd
+    return true
+  }
+
+  private func releaseTrayOwnership() {
+    if trayLockDescriptor >= 0 {
+      flock(trayLockDescriptor, LOCK_UN)
+      close(trayLockDescriptor)
+      trayLockDescriptor = -1
+    }
+  }
+
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     if allowClose { return true }
-    if closeToTray {
+    if closeToTray, statusItem != nil {
       orderOut(nil)
       return false
     }

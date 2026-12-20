@@ -34,6 +34,8 @@ class FlutterWindow : public Win32Window {
   void SetFullscreenHotkey(bool enabled);
   void SetupTrayIcon(const std::wstring& tooltip);
   void RemoveTrayIcon();
+  bool EnsureTrayOwnership();
+  void ReleaseTrayOwnership();
   void ShowTrayMenu();
   void InvokeDart(const std::string& method, flutter::EncodableValue args);
   void ShowMainWindow();
@@ -53,6 +55,7 @@ class FlutterWindow : public Win32Window {
   LONG_PTR saved_window_ex_style_ = 0;
 
   NOTIFYICONDATAW tray_data_{};
+  HANDLE tray_mutex_ = nullptr;
   bool tray_created_ = false;
   bool close_to_tray_ = false;
   bool allow_close_ = false;

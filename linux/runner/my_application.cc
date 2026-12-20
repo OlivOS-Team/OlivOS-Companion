@@ -1,6 +1,9 @@
 #include "my_application.h"
 
+#include <fcntl.h>
 #include <flutter_linux/flutter_linux.h>
+#include <sys/file.h>
+#include <unistd.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -31,6 +34,7 @@ struct _MyApplication {
   FlMethodChannel* window_channel;
   GtkStatusIcon* tray_icon;
   GPtrArray* tray_items;
+  int tray_lock_fd;
   gboolean close_to_tray;
   gboolean allow_close;
 };
@@ -80,6 +84,31 @@ static FlMethodResponse* get_refresh_rate(MyApplication* self) {
 
   g_autoptr(FlValue) result = fl_value_new_int((milli_hz + 500) / 1000);
   return FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+}
+
+static gboolean acquire_tray_ownership(MyApplication* self) {
+  if (self->tray_lock_fd >= 0) return TRUE;
+  const gchar* runtime_dir = g_get_user_runtime_dir();
+  if (runtime_dir == nullptr || *runtime_dir == '\0') {
+    runtime_dir = g_get_tmp_dir();
+  }
+  g_autofree gchar* lock_path =
+      g_build_filename(runtime_dir, "olivos-companion-tray.lock", nullptr);
+  int fd = open(lock_path, O_CREAT | O_RDWR, 0600);
+  if (fd < 0) return FALSE;
+  if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    close(fd);
+    return FALSE;
+  }
+  self->tray_lock_fd = fd;
+  return TRUE;
+}
+
+static void release_tray_ownership(MyApplication* self) {
+  if (self->tray_lock_fd >= 0) {
+    close(self->tray_lock_fd);
+    self->tray_lock_fd = -1;
+  }
 }
 
 static void show_main_window(MyApplication* self) {
@@ -196,14 +225,19 @@ static void window_method_call_cb(FlMethodChannel* channel,
         tooltip = fl_value_get_string(value);
       }
     }
-    if (self->tray_icon == nullptr && icon_path != nullptr) {
+    if (self->tray_icon == nullptr && icon_path != nullptr &&
+        acquire_tray_ownership(self)) {
       self->tray_icon = gtk_status_icon_new_from_file(icon_path);
-      gtk_status_icon_set_tooltip_text(self->tray_icon, tooltip);
-      gtk_status_icon_set_visible(self->tray_icon, TRUE);
-      g_signal_connect(self->tray_icon, "popup-menu",
-                       G_CALLBACK(tray_popup_menu_cb), self);
-      g_signal_connect(self->tray_icon, "activate",
-                       G_CALLBACK(tray_activate_cb), self);
+      if (self->tray_icon != nullptr) {
+        gtk_status_icon_set_tooltip_text(self->tray_icon, tooltip);
+        gtk_status_icon_set_visible(self->tray_icon, TRUE);
+        g_signal_connect(self->tray_icon, "popup-menu",
+                         G_CALLBACK(tray_popup_menu_cb), self);
+        g_signal_connect(self->tray_icon, "activate",
+                         G_CALLBACK(tray_activate_cb), self);
+      } else {
+        release_tray_ownership(self);
+      }
     }
     g_autoptr(FlValue) result_value =
         fl_value_new_bool(self->tray_icon != nullptr);
@@ -404,6 +438,7 @@ static void my_application_dispose(GObject* object) {
     gtk_status_icon_set_visible(self->tray_icon, FALSE);
     g_clear_object(&self->tray_icon);
   }
+  release_tray_ownership(self);
   g_clear_pointer(&self->tray_items, g_ptr_array_unref);
   g_clear_object(&self->window_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
@@ -419,6 +454,7 @@ static void my_application_class_init(MyApplicationClass* klass) {
 }
 
 static void my_application_init(MyApplication* self) {
+  self->tray_lock_fd = -1;
   self->tray_items = g_ptr_array_new_with_free_func(tray_item_free);
 }
 

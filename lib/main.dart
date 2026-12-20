@@ -55,6 +55,9 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   bool _trayAvailable = false;
   bool _exitDialogVisible = false;
+  bool _trayAttemptInFlight = false;
+  String? _trayIconPath;
+  Timer? _trayRetryTimer;
 
   bool get _supportsTray =>
       Platform.isWindows || Platform.isMacOS || Platform.isLinux;
@@ -65,30 +68,70 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _setupTray());
   }
 
+  @override
+  void dispose() {
+    _trayRetryTimer?.cancel();
+    _trayRetryTimer = null;
+    super.dispose();
+  }
+
   Future<void> _setupTray() async {
     if (!_supportsTray) return;
     TrayService.installHandler(
       onAction: _handleTrayAction,
       onCloseRequested: _handleExitRequest,
     );
+    ref.listenManual(instancesProvider, (_, _) => _syncTrayMenu());
+    ref.listenManual(localInstanceStatesProvider, (_, _) => _syncTrayMenu());
     try {
       final dataDirectory = await AppPaths.dataDirectory();
       final iconFile = File(p.join(dataDirectory.path, 'tray_icon.png'));
-      final bytes = await rootBundle.load('assets/branding/olivos.png');
-      await iconFile.writeAsBytes(bytes.buffer.asUint8List(), flush: true);
+      if (!await iconFile.exists() || await iconFile.length() == 0) {
+        final bytes = await rootBundle.load('assets/branding/olivos.png');
+        await iconFile.writeAsBytes(bytes.buffer.asUint8List(), flush: true);
+      }
+      _trayIconPath = iconFile.path;
+    } catch (_) {
+      _trayIconPath = null;
+    }
+    if (!mounted) return;
+    await _tryAcquireTray();
+  }
+
+  Future<void> _tryAcquireTray() async {
+    if (!_supportsTray || !mounted || _trayAttemptInFlight) return;
+    _trayAttemptInFlight = true;
+    try {
+      final iconPath = _trayIconPath;
+      if (iconPath == null) {
+        _trayAvailable = false;
+        await TrayService.setCloseToTray(false);
+        return;
+      }
       final available = await TrayService.initTray(
-        iconPath: iconFile.path,
+        iconPath: iconPath,
         tooltip: 'OlivOS Companion',
       );
-      _trayAvailable = available;
-      await TrayService.setCloseToTray(available);
-    } catch (_) {
+      if (!mounted) return;
+      if (available) {
+        _trayRetryTimer?.cancel();
+        _trayRetryTimer = null;
+        _trayAvailable = true;
+        await TrayService.setCloseToTray(true);
+        _syncTrayMenu();
+        return;
+      }
+      // Another window owns the shared tray icon; keep retrying so this
+      // process takes over if the owner exits.
       _trayAvailable = false;
       await TrayService.setCloseToTray(false);
+      _trayRetryTimer ??= Timer.periodic(
+        const Duration(seconds: 2),
+        (_) => _tryAcquireTray(),
+      );
+    } finally {
+      _trayAttemptInFlight = false;
     }
-    ref.listenManual(instancesProvider, (_, _) => _syncTrayMenu());
-    ref.listenManual(localInstanceStatesProvider, (_, _) => _syncTrayMenu());
-    _syncTrayMenu();
   }
 
   AppLocalizations? _currentL10n() {

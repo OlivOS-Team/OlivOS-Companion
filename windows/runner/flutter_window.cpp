@@ -182,6 +182,10 @@ bool FlutterWindow::OnCreate() {
           return;
         }
         if (call.method_name() == "initTray") {
+          if (!EnsureTrayOwnership()) {
+            result->Success(flutter::EncodableValue(false));
+            return;
+          }
           std::wstring tooltip = L"OlivOS Companion";
           if (const auto* args =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
@@ -189,6 +193,7 @@ bool FlutterWindow::OnCreate() {
             if (!tip.empty()) tooltip = Utf8ToWide(tip);
           }
           SetupTrayIcon(tooltip);
+          if (!tray_created_) ReleaseTrayOwnership();
           result->Success(flutter::EncodableValue(tray_created_));
           return;
         }
@@ -442,10 +447,31 @@ void FlutterWindow::SetupTrayIcon(const std::wstring& tooltip) {
   tray_created_ = Shell_NotifyIconW(NIM_ADD, &tray_data_) != FALSE;
 }
 
+bool FlutterWindow::EnsureTrayOwnership() {
+  if (tray_mutex_ != nullptr) return true;
+  HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\OlivOSCompanionTrayOwner");
+  if (mutex == nullptr) return false;
+  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    CloseHandle(mutex);
+    return false;
+  }
+  tray_mutex_ = mutex;
+  return true;
+}
+
+void FlutterWindow::ReleaseTrayOwnership() {
+  if (tray_mutex_ != nullptr) {
+    CloseHandle(tray_mutex_);
+    tray_mutex_ = nullptr;
+  }
+}
+
 void FlutterWindow::RemoveTrayIcon() {
-  if (!tray_created_) return;
-  Shell_NotifyIconW(NIM_DELETE, &tray_data_);
-  tray_created_ = false;
+  if (tray_created_) {
+    Shell_NotifyIconW(NIM_DELETE, &tray_data_);
+    tray_created_ = false;
+  }
+  ReleaseTrayOwnership();
 }
 
 void FlutterWindow::ShowTrayMenu() {
