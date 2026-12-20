@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
+import '../../data/local_environment.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/instance_profile.dart';
@@ -23,6 +25,7 @@ class LocalSourceUpdateDialog extends ConsumerStatefulWidget {
 
 class _LocalSourceUpdateDialogState
     extends ConsumerState<LocalSourceUpdateDialog> {
+  final _systemPythonController = TextEditingController();
   List<SourceTagInfo> _tags = const [];
   SourceChannel _channel = SourceChannel.stable;
   bool _loading = true;
@@ -30,13 +33,30 @@ class _LocalSourceUpdateDialogState
   String? _error;
   LocalDeploymentProgress? _deploymentProgress;
   String? _selectedTag;
+  String _managedPython = defaultManagedPythonVersion;
+  bool _useSystemPython = false;
 
   @override
   void initState() {
     super.initState();
+    final pythonSelection = widget.profile.local?.python.trim() ?? '';
+    final managedVersion = managedPythonVersion(pythonSelection);
+    if (pythonSelection.isNotEmpty && managedVersion == null) {
+      _useSystemPython = true;
+      _systemPythonController.text = pythonSelection;
+    } else if (managedVersion != null &&
+        managedPythonVersions.contains(managedVersion)) {
+      _managedPython = managedVersion;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _load();
     });
+  }
+
+  @override
+  void dispose() {
+    _systemPythonController.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -77,6 +97,13 @@ class _LocalSourceUpdateDialogState
     final tag = _selectedTag;
     if (tag == null) return;
     final l10n = AppLocalizations.of(context);
+    final pythonSelection = _useSystemPython
+        ? _systemPythonController.text.trim()
+        : managedPythonTag(_managedPython);
+    if (_useSystemPython && pythonSelection.isEmpty) {
+      setState(() => _error = l10n.localSystemPythonPath);
+      return;
+    }
     setState(() {
       _updating = true;
       _error = null;
@@ -88,6 +115,7 @@ class _LocalSourceUpdateDialogState
           .updateSource(
             profile: widget.profile,
             tag: tag,
+            pythonSelection: pythonSelection,
             onProgress: (progress) {
               if (mounted) {
                 setState(() => _deploymentProgress = progress);
@@ -139,16 +167,12 @@ class _LocalSourceUpdateDialogState
                           : l10n.sourceChannelStable,
                       style: theme.textTheme.labelSmall,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      l10n.localUpdateTagsHint,
-                      style: theme.textTheme.bodySmall,
-                    ),
                     const SizedBox(height: 12),
                     if (_tags.isEmpty && _error == null)
                       Text(l10n.localUpdateNoTags)
                     else if (_tags.isNotEmpty)
                       DropdownButtonFormField<String>(
+                        key: const Key('local-update-tag-dropdown'),
                         initialValue: _selectedTag,
                         isExpanded: true,
                         style: theme.textTheme.bodyLarge,
@@ -170,6 +194,54 @@ class _LocalSourceUpdateDialogState
                             ? null
                             : (value) => setState(() => _selectedTag = value),
                       ),
+                    const SizedBox(height: 12),
+                    if (usesAndroidLocalRuntime)
+                      Text(
+                        l10n.androidBuiltInPython,
+                        style: theme.textTheme.bodySmall,
+                      )
+                    else ...[
+                      DropdownButtonFormField<String>(
+                        key: const Key('local-update-python-dropdown'),
+                        initialValue: _managedPython,
+                        isExpanded: true,
+                        style: theme.textTheme.bodyLarge,
+                        decoration: InputDecoration(
+                          labelText: l10n.localPythonLabel,
+                        ),
+                        items: [
+                          for (final version in managedPythonVersions)
+                            DropdownMenuItem(
+                              value: version,
+                              child: Text(l10n.localManagedPython(version)),
+                            ),
+                        ],
+                        onChanged: _updating || _useSystemPython
+                            ? null
+                            : (value) {
+                                if (value != null) {
+                                  setState(() => _managedPython = value);
+                                }
+                              },
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(l10n.localUseSystemPython),
+                        value: _useSystemPython,
+                        onChanged: _updating
+                            ? null
+                            : (value) =>
+                                  setState(() => _useSystemPython = value),
+                      ),
+                      if (_useSystemPython)
+                        TextField(
+                          key: const Key('local-update-system-python'),
+                          controller: _systemPythonController,
+                          decoration: InputDecoration(
+                            labelText: l10n.localSystemPythonPath,
+                          ),
+                        ),
+                    ],
                     if (_updating) ...[
                       const SizedBox(height: 12),
                       LocalDeploymentProgressView(

@@ -99,7 +99,40 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.textContaining('1.0.8-beta.10'), findsWidgets);
-    expect(find.textContaining('测试版'), findsOneWidget);
     expect(find.text('1.0.8'), findsWidgets);
+    expect(find.text('列表同时包含正式版与测试版（beta）tag，可自由选择。'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('local-update-tag-dropdown')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('测试版'), findsOneWidget);
+    await tester.tap(find.textContaining('测试版'));
+    await tester.pumpAndSettle();
+
+    final pythonDropdown = find.byKey(
+      const Key('local-update-python-dropdown'),
+    );
+    expect(pythonDropdown, findsOneWidget);
+    expect(
+      find.descendant(
+        of: pythonDropdown,
+        matching: find.text('托管 Python 3.11'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(pythonDropdown);
+    await tester.pumpAndSettle();
+    for (final version in ['3.10', '3.11', '3.12', '3.13', '3.14', '3.15']) {
+      expect(find.text('托管 Python $version'), findsWidgets);
+    }
+    await tester.tap(find.text('托管 Python 3.10').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: pythonDropdown,
+        matching: find.text('托管 Python 3.10'),
+      ),
+      findsOneWidget,
+    );
   });
 }

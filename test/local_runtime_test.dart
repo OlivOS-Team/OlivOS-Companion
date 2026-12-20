@@ -243,6 +243,99 @@ void main() {
     expect(requests, hasLength(2));
   });
 
+  test('托管 Python 3.10 在最新 Release 无构建时回退到旧 Release', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp, python: 'managed:3.10');
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    final archive = Archive()
+      ..add(ArchiveFile.bytes('python/bin/python3', [3, 2, 1]));
+    final gzBytes = GZipEncoder().encodeBytes(
+      TarEncoder().encodeBytes(archive),
+    );
+    final digest = sha256.convert(gzBytes).toString();
+    final requests = <Uri>[];
+    final client = MockClient((request) async {
+      requests.add(request.url);
+      if (request.url.host == 'api.github.com') {
+        if (request.url.path.endsWith('/releases/latest')) {
+          return http.Response(
+            jsonEncode({
+              'tag_name': '20261215',
+              'assets': [
+                {
+                  'name': 'cpython-3.11.18+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz',
+                  'browser_download_url': 'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz',
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/releases/tags/20261009')) {
+          return http.Response(
+            jsonEncode({
+              'tag_name': '20261009',
+              'assets': [
+                {
+                  'name': 'cpython-3.10.22+20261009-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz',
+                  'browser_download_url': 'https://github.com/astral-sh/python-build-standalone/releases/download/20261009/cpython-3.10.22%2B20261009-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz',
+                  'digest': 'sha256:$digest',
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response('not found', 404);
+      }
+      if (request.url.host == 'github.com') {
+        return http.Response.bytes(gzBytes, 200);
+      }
+      return http.Response('not found', 404);
+    });
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      uvExecutableOverride: '/fake/uv',
+      clientProvider: (_) async => client,
+      executor: (command) async {
+        if (command.arguments.first == 'venv') {
+          await File(venvPython).create(recursive: true);
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    expect(
+      requests.any(
+        (uri) =>
+            uri.host == 'api.github.com' &&
+            uri.path.endsWith('/releases/tags/20261009'),
+      ),
+      isTrue,
+    );
+    final installedPython = File(
+      p.join(
+        directories.runtimes.path,
+        'python',
+        'python-3.10.22',
+        'bin',
+        'python3',
+      ),
+    );
+    expect(installedPython.existsSync(), isTrue);
+  });
+
   test('复用已有 venv 时把 pyvenv.cfg 的 home 从 junction 修复为真实目录', () async {
     final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
     addTearDown(() => temp.delete(recursive: true));

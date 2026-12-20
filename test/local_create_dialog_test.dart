@@ -144,6 +144,23 @@ void main() {
     expect(p.dirname(defaultDir), p.join(defaultRoot, 'instances'));
     expect(p.basename(defaultDir), isNotEmpty);
 
+    final pythonDropdown = find.byKey(const Key('local-python-dropdown'));
+    await tester.ensureVisible(pythonDropdown);
+    expect(
+      find.descendant(
+        of: pythonDropdown,
+        matching: find.text('托管 Python 3.11'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(pythonDropdown);
+    await tester.pumpAndSettle();
+    for (final version in ['3.10', '3.11', '3.12', '3.13', '3.14', '3.15']) {
+      expect(find.text('托管 Python $version'), findsWidgets);
+    }
+    await tester.tap(find.text('托管 Python 3.11').last);
+    await tester.pumpAndSettle();
+
     await tester.ensureVisible(
       find.byKey(const Key('local-instance-dir-pick')),
     );

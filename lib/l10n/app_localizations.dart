@@ -537,9 +537,9 @@ class AppLocalizations {
   String localUpdateSourceTitle(String name) =>
       _t('切换版本 - $name', 'Switch version - $name');
   String get localUpdateSourceDescription => _t(
-    '选择新的版本 tag 后会重新下载校验并安装依赖，实例数据保持不变。',
-    'Selecting a new version tag downloads, verifies and reinstalls '
-        'dependencies. Instance data is preserved.',
+    '选择新的版本 tag 或 Python 运行时会重新下载校验并安装依赖，实例数据保持不变。',
+    'Selecting a new version tag or Python runtime downloads, verifies and '
+        'reinstalls dependencies. Instance data is preserved.',
   );
   String get localUpdateAction => _t('更新', 'Update');
   String localUpdateDone(String tag) => _t('版本已更新到 $tag', 'Updated to $tag');
@@ -551,10 +551,6 @@ class AppLocalizations {
         'beta tag.',
   );
   String get localUpdateNoTags => _t('没有可用的 tag', 'No tags available');
-  String get localUpdateTagsHint => _t(
-    '列表同时包含正式版与测试版（beta）tag，可自由选择。',
-    'Stable and beta tags are both listed and selectable.',
-  );
   String get localBetaTagBadge => _t('测试版', 'Beta');
   String localUpdateAvailable(String tag) =>
       _t('有可用的 OlivOS 更新：$tag', 'OlivOS update available: $tag');

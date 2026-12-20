@@ -385,11 +385,17 @@ class LocalInstanceService {
   Future<LocalInstanceUpdateResult> updateInstanceSource({
     required InstanceProfile profile,
     required String tag,
+    String? pythonSelection,
     LocalDeploymentProgressCallback? onProgress,
   }) async {
     _ensureDesktopEnvironment();
     final context = await _localContext(profile);
-    final steps = _desktopDeploymentSteps(context.config)
+    final requestedPython = pythonSelection?.trim();
+    final newPython = requestedPython != null && requestedPython.isNotEmpty
+        ? requestedPython
+        : context.config.python;
+    final plannedConfig = context.config.copyWith(python: newPython);
+    final steps = _desktopDeploymentSteps(plannedConfig)
         .where((step) => step != LocalDeploymentStep.startInstance)
         .toList();
     final tracker = LocalDeploymentProgressTracker(
@@ -416,10 +422,18 @@ class LocalInstanceService {
       final newConfig = context.config.copyWith(
         tag: snapshot.tag,
         sourceDir: snapshot.directory,
+        python: newPython,
       );
       final newProfile = profile.copyWith(local: newConfig);
+      final paths = LocalInstancePaths(newConfig);
+      if (newConfig.python != context.config.python) {
+        final venvDirectory = Directory(paths.venvDirectory);
+        if (await venvDirectory.exists()) {
+          await venvDirectory.delete(recursive: true);
+        }
+      }
       await _runtimeManager.prepareEnvironment(
-        paths: LocalInstancePaths(newConfig),
+        paths: paths,
         config: newConfig,
         directories: context.directories,
         network: context.network,

@@ -54,9 +54,16 @@ class LocalRuntimeManager {
        _isMacOS = isMacOS ?? Platform.isMacOS,
        _abi = abi ?? Abi.current();
 
-  static const defaultManagedPython = '3.11';
+  static const defaultManagedPython = defaultManagedPythonVersion;
   static const _uvDownloadBase =
       'https://github.com/astral-sh/uv/releases/latest/download/';
+  static const _pythonApiBase =
+      'https://api.github.com/repos/astral-sh/python-build-standalone';
+  // python-build-standalone dropped Python 3.10 from its latest release;
+  // 20261009 is the last release that still ships 3.10 builds.
+  static const _pythonReleaseFallbackTags = <String, String>{
+    '3.10': '20261009',
+  };
 
   final ProcessExecutor _executor;
   final NetworkClientProvider _clientProvider;
@@ -337,6 +344,7 @@ class LocalRuntimeManager {
       final release = await _fetchPythonRelease(
         client: client,
         network: network,
+        version: version,
       );
       final asset = selectManagedPythonAsset(
         release: release,
@@ -482,11 +490,37 @@ class LocalRuntimeManager {
   Future<Map<String, dynamic>> _fetchPythonRelease({
     required http.Client client,
     required NetworkSettings network,
+    required String version,
   }) async {
-    final target = Uri.parse(
-      'https://api.github.com/repos/astral-sh/python-build-standalone/'
-      'releases/latest',
+    final latest = await _fetchReleaseJson(
+      client: client,
+      network: network,
+      target: Uri.parse('$_pythonApiBase/releases/latest'),
     );
+    final hasLatestAsset =
+        selectManagedPythonAsset(
+          release: latest,
+          version: version,
+          isWindows: _isWindows,
+          isMacOS: _isMacOS,
+          abi: _abi,
+        ) !=
+        null;
+    if (hasLatestAsset) return latest;
+    final fallbackTag = _pythonReleaseFallbackTags[version];
+    if (fallbackTag == null) return latest;
+    return _fetchReleaseJson(
+      client: client,
+      network: network,
+      target: Uri.parse('$_pythonApiBase/releases/tags/$fallbackTag'),
+    );
+  }
+
+  Future<Map<String, dynamic>> _fetchReleaseJson({
+    required http.Client client,
+    required NetworkSettings network,
+    required Uri target,
+  }) async {
     final routes = network.downloadRoutes(target);
     final attempts = <String>[];
     for (final route in routes) {

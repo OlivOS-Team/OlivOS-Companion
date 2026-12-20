@@ -82,6 +82,16 @@ String buildSourceRequirement(String sourceDir, {required bool isWindows}) {
   return '$sourceDir[${extras.join(',')}]';
 }
 
+const defaultManagedPythonVersion = '3.11';
+const managedPythonVersions = <String>[
+  '3.10',
+  '3.11',
+  '3.12',
+  '3.13',
+  '3.14',
+  '3.15',
+];
+
 /// Placeholder used by UI code to split a python selection string.
 String managedPythonTag(String version) => 'managed:$version';
 

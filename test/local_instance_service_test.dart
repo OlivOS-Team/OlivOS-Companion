@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -6,12 +8,16 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:olivos_companion/core/local_instance_paths.dart';
 import 'package:olivos_companion/core/local_paths.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_service.dart';
+import 'package:olivos_companion/data/local_runtime.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/data/source_repository.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
+import 'package:olivos_companion/models/local_deployment_progress.dart';
+import 'package:olivos_companion/models/network_settings.dart';
 import 'package:path/path.dart' as p;
 
 const _tag = '1.0.8-beta.10';
@@ -70,6 +76,69 @@ MockClient _fakeGitHub({required List<Uri> requests}) {
     }
     return http.Response('not found', 404);
   });
+}
+
+class _FakeRuntime implements LocalInstanceRuntimeContract {
+  final _controller =
+      StreamController<Map<String, LocalInstanceState>>.broadcast();
+
+  @override
+  Stream<Map<String, LocalInstanceState>> get stateStream => _controller.stream;
+
+  @override
+  LocalInstanceState stateOf(String instanceId) => LocalInstanceState.stopped;
+
+  @override
+  Future<void> start({
+    required InstanceProfile profile,
+    required String pythonExecutable,
+    required LocalDirectories directories,
+    NetworkSettings network = const NetworkSettings(),
+    required String password,
+    String? language,
+  }) async {}
+
+  @override
+  Future<void> stop(String instanceId) async {}
+
+  @override
+  Future<void> stopAll() async {}
+
+  @override
+  Future<void> dispose() async {
+    await _controller.close();
+  }
+}
+
+class _RecordingRuntimeManager extends LocalRuntimeManager {
+  _RecordingRuntimeManager()
+    : super(
+        isWindows: false,
+        isMacOS: false,
+        abi: Abi.linuxX64,
+        uvExecutableOverride: '/fake/uv',
+      );
+
+  final calls = <({LocalInstanceConfig config, bool venvExisted})>[];
+
+  @override
+  Future<String> prepareEnvironment({
+    required LocalInstancePaths paths,
+    required LocalInstanceConfig config,
+    required LocalDirectories directories,
+    NetworkSettings network = const NetworkSettings(),
+    bool forceDependencies = false,
+    LocalDeploymentProgressSink? progress,
+  }) async {
+    calls.add((
+      config: config,
+      venvExisted: await Directory(paths.venvDirectory).exists(),
+    ));
+    final pythonFile = File(paths.pythonExecutable(isWindows: false));
+    await pythonFile.parent.create(recursive: true);
+    await pythonFile.writeAsString('');
+    return pythonFile.path;
+  }
 }
 
 void main() {
@@ -175,5 +244,59 @@ void main() {
       p.join(temp.path, 'custom-instance'),
     );
     expect(creation.profile.baseUrl, 'http://127.0.0.1:20555');
+  });
+
+  test('updateInstanceSource 切换 Python 版本并重建虚拟环境', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = LocalDirectories(
+      root: temp,
+      sources: Directory(p.join(temp.path, 'sources')),
+      instances: Directory(p.join(temp.path, 'instances')),
+      runtimes: Directory(p.join(temp.path, 'runtimes')),
+      cache: Directory(p.join(temp.path, 'cache')),
+    );
+    final runtimeManager = _RecordingRuntimeManager();
+    final runtime = _FakeRuntime();
+    addTearDown(runtime.dispose);
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      sourceRepository: SourceRepository(client: _fakeGitHub(requests: [])),
+      runtimeManager: runtimeManager,
+      instanceRuntime: runtime,
+      directoriesResolver: (_) async => directories,
+    );
+    final profile = InstanceProfile(
+      id: 'local-1',
+      name: 'test',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: _tag,
+        sourceDir: p.join(temp.path, 'sources', _tag),
+        instanceDir: p.join(temp.path, 'instances', 'local-1'),
+        port: 20480,
+        python: 'managed:3.11',
+      ),
+    );
+    await Directory(profile.local!.sourceDir).create(recursive: true);
+    final paths = LocalInstancePaths(profile.local!);
+    final marker = File(p.join(paths.venvDirectory, 'old-marker'));
+    await marker.parent.create(recursive: true);
+    await marker.writeAsString('old');
+
+    final result = await service.updateInstanceSource(
+      profile: profile,
+      tag: _tag,
+      pythonSelection: 'managed:3.10',
+    );
+
+    expect(result.profile.local?.python, 'managed:3.10');
+    expect(result.profile.local?.tag, _tag);
+    expect(runtimeManager.calls, hasLength(1));
+    expect(runtimeManager.calls.single.config.python, 'managed:3.10');
+    expect(runtimeManager.calls.single.venvExisted, isFalse);
+    expect(marker.existsSync(), isFalse);
   });
 }

@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/local_paths.dart';
 import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
+import '../../data/local_environment.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/local_deployment_progress.dart';
@@ -15,8 +16,6 @@ import '../../state/directory_picker_provider.dart';
 import '../../state/local_instances_provider.dart';
 import '../../state/theme_mode_provider.dart';
 import '../../widgets/local_deployment_progress_view.dart';
-
-const _managedPythonVersions = ['3.11', '3.12', '3.13'];
 
 class LocalInstanceRenameDialog extends StatefulWidget {
   const LocalInstanceRenameDialog({super.key, required this.initialName});
@@ -115,7 +114,7 @@ class _LocalInstanceCreateDialogState
   bool _loadingTags = true;
   String? _tagsError;
   String? _selectedTag;
-  String _managedPython = '3.11';
+  String _managedPython = defaultManagedPythonVersion;
   bool _useSystemPython = false;
   String _defaultInstanceDir = '';
   bool _existingAuthDetected = false;
@@ -328,12 +327,13 @@ class _LocalInstanceCreateDialogState
                 )
               else ...[
                 DropdownButtonFormField<String>(
+                  key: const Key('local-python-dropdown'),
                   initialValue: _managedPython,
                   isExpanded: true,
                   style: theme.textTheme.bodyLarge,
                   decoration: InputDecoration(labelText: l10n.localPythonLabel),
                   items: [
-                    for (final version in _managedPythonVersions)
+                    for (final version in managedPythonVersions)
                       DropdownMenuItem(
                         value: version,
                         child: Text(l10n.localManagedPython(version)),

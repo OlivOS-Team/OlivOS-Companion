@@ -97,12 +97,14 @@ class LocalInstanceStatesNotifier
   Future<void> updateSource({
     required InstanceProfile profile,
     required String tag,
+    String? pythonSelection,
     LocalDeploymentProgressCallback? onProgress,
   }) async {
     final service = ref.read(localInstanceServiceProvider);
     final result = await service.updateInstanceSource(
       profile: profile,
       tag: tag,
+      pythonSelection: pythonSelection,
       onProgress: onProgress,
     );
     await ref
