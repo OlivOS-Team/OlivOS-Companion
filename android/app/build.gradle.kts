@@ -11,6 +11,11 @@ val isLite = project.hasProperty("olivosLite")
 if (!isLite) {
     apply(plugin = "com.chaquo.python")
 }
+val requestedAbi = project.findProperty("olivosAbi")?.toString()?.trim().orEmpty()
+val targetAbis = when (requestedAbi) {
+    "", "all" -> listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+    else -> listOf(requestedAbi)
+}
 
 // Release signing material is provided locally via android/key.properties.
 // CI writes this file from GitHub Secrets; neither the file nor the keystore is committed.
@@ -43,6 +48,12 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.olivosteam.olivos_companion"
+        ndk {
+            // Chaquopy requires ndk.abiFilters; per-ABI packaging is driven by
+            // -PolivosAbi and Flutter's --target-platform instead of ABI splits.
+            abiFilters.clear()
+            abiFilters.addAll(targetAbis)
+        }
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = maxOf(flutter.minSdkVersion, 24)
