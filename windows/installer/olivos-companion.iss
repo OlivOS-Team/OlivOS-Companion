@@ -3,7 +3,7 @@
 
 #define MyAppName "OlivOS Companion"
 #ifndef MyAppVersion
-#define MyAppVersion "0.2.9"
+#define MyAppVersion "0.9.0"
 #endif
 #ifndef MyAppVersionNumeric
 #define MyAppVersionNumeric MyAppVersion
