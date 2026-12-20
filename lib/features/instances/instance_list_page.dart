@@ -1311,7 +1311,6 @@ class _ImportSplitMenuButton extends StatelessWidget {
     required this.onScanQr,
     this.primary = false,
     this.showLabel = false,
-    this.includeManualAdd = true,
   });
 
   final String label;
@@ -1325,7 +1324,6 @@ class _ImportSplitMenuButton extends StatelessWidget {
   final VoidCallback? onScanQr;
   final bool primary;
   final bool showLabel;
-  final bool includeManualAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -1338,15 +1336,14 @@ class _ImportSplitMenuButton extends StatelessWidget {
       tooltip: tooltip,
       onPressed: onPressed,
       menuChildren: [
-        if (includeManualAdd)
-          AppMenuItemButton(
-            icon: Icons.add,
-            label: l10n.addManually,
-            onPressed: onAdd,
-          ),
+        AppMenuItemButton(
+          icon: Icons.add,
+          label: l10n.addManually,
+          onPressed: onAdd,
+        ),
         if (onAddLocal != null)
           AppMenuItemButton(
-            icon: Icons.computer_outlined,
+            icon: Icons.add,
             label: l10n.addLocalInstance,
             onPressed: onAddLocal!,
           ),
@@ -1553,7 +1550,6 @@ class _EmptyState extends StatelessWidget {
                     ),
                     _ImportSplitMenuButton(
                       showLabel: true,
-                      includeManualAdd: false,
                       label: l10n.importFromClipboard,
                       icon: Icons.content_paste_go,
                       tooltip: l10n.importOptions,
@@ -1861,7 +1857,6 @@ class _AddInstanceChoiceDialog extends StatelessWidget {
                       key: const Key('add-local-choice'),
                       icon: Icons.computer_outlined,
                       label: l10n.addLocalInstance,
-                      description: l10n.addLocalChoiceDescription,
                       onTap: () =>
                           Navigator.of(context).pop(InstanceKind.local),
                     ),
@@ -1887,13 +1882,11 @@ class _AddChoiceCard extends StatelessWidget {
     super.key,
     required this.icon,
     required this.label,
-    this.description,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
-  final String? description;
   final VoidCallback onTap;
 
   @override
@@ -1919,16 +1912,6 @@ class _AddChoiceCard extends StatelessWidget {
                 style: theme.textTheme.titleSmall,
                 textAlign: TextAlign.center,
               ),
-              if (description != null && description!.trim().isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  description!,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ],
             ],
           ),
         ),

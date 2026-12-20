@@ -66,7 +66,7 @@ void main() {
 
     expect(find.text('连接远程实例'), findsOneWidget);
     expect(find.text('创建本地实例'), findsOneWidget);
-    expect(find.text('下载 OlivOS 并在本机部署运行'), findsOneWidget);
+    expect(find.text('下载 OlivOS 并在本机部署运行'), findsNothing);
 
     await tester.tap(find.byKey(const Key('add-remote-choice')));
     await tester.pumpAndSettle();
@@ -111,7 +111,8 @@ void main() {
     await tester.tap(find.byIcon(Icons.keyboard_arrow_down).last);
     await tester.pumpAndSettle();
 
-    expect(find.text('连接远程实例'), findsNothing);
+    expect(find.text('连接远程实例'), findsOneWidget);
+    expect(find.text('创建本地实例'), findsOneWidget);
     expect(find.text('从相册选择'), findsOneWidget);
   });
 

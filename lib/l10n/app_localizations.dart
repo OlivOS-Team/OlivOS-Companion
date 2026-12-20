@@ -151,8 +151,6 @@ class AppLocalizations {
   String get fillRemoteInstance => _t('连接远程实例', 'Connect remote instance');
   String get addInstanceChoiceDescription =>
       _t('选择要添加远程实例还是本地实例', 'Choose whether to add a remote or local instance');
-  String get addLocalChoiceDescription =>
-      _t('下载 OlivOS 并在本机部署运行', 'Download OlivOS and deploy it locally');
   String get chooseFromGallery => _t('从相册选择', 'Choose from gallery');
   String get scanQrCode => _t('扫描二维码', 'Scan QR code');
   String get selectInstancesToDelete =>
