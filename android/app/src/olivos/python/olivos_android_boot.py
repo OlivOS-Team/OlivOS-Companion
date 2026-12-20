@@ -12,6 +12,7 @@ import json
 import os
 import queue
 import sys
+import tempfile
 import threading
 import traceback
 import types
@@ -140,7 +141,16 @@ def _install_pyjson5_shim():
     sys.modules['pyjson5'] = module
 
 
+def _configure_android_tempdir():
+    # Android has no writable /tmp. Without a short temp dir, OlivOS's WebUI
+    # local management socket exceeds the Unix socket path limit or falls
+    # back to /tmp, causing WebUI startup to fail.
+    if os.path.isdir('/proc/self/cwd'):
+        tempfile.tempdir = '/proc/self/cwd'
+
+
 def _install_compat():
+    _configure_android_tempdir()
     import multiprocessing as mp
 
     _install_pyjson5_shim()
