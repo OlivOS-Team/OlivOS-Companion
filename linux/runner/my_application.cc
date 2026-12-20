@@ -4,6 +4,12 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+// GtkStatusIcon is the only tray API available in stock GTK 3 packages.
+// The project enables -Werror, so silence the deprecation warnings locally.
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+
 typedef struct {
   gchar* id;
   gchar* label;

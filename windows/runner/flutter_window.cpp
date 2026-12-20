@@ -4,6 +4,7 @@
 #include <windowsx.h>
 
 #include <cstdint>
+#include <cwchar>
 #include <optional>
 #include <string>
 #include <variant>
@@ -430,7 +431,7 @@ void FlutterWindow::SetupTrayIcon(const std::wstring& tooltip) {
                          MAKEINTRESOURCEW(IDI_APP_ICON));
   if (icon == nullptr) icon = LoadIconW(nullptr, IDI_APPLICATION);
   tray_data_ = {};
-  tray_data_.cbSize = sizeof(tray_data_);
+  tray_data_.cbSize = static_cast<DWORD>(sizeof(tray_data_));
   tray_data_.hWnd = hwnd;
   tray_data_.uID = 1;
   tray_data_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
