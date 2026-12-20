@@ -731,18 +731,15 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
     required ValueChanged<bool>? onChanged,
   }) {
     final theme = Theme.of(context);
-    return SizedBox(
-      height: 44,
-      child: Row(
-        children: [
-          Expanded(child: Text(title, style: theme.textTheme.bodyMedium)),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-        ],
-      ),
+    return SwitchListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      minTileHeight: 44,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      title: Text(title, style: theme.textTheme.bodyMedium),
+      value: value,
+      onChanged: onChanged,
     );
   }
 
