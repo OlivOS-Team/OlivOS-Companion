@@ -369,6 +369,7 @@ ThemeData buildOlivOSTheme(Brightness brightness) {
       backgroundColor: colors.panel,
       contentTextStyle: textTheme.bodyMedium?.copyWith(color: colors.text),
       actionTextColor: colors.accent,
+      closeIconColor: colors.muted,
       behavior: SnackBarBehavior.floating,
       elevation: 6,
       shape: RoundedRectangleBorder(
