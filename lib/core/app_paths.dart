@@ -124,6 +124,23 @@ class AppPaths {
     );
   }
 
+  /// Root directory managed by the userdata file manager.
+  ///
+  /// Windows manages the whole `<install directory>/userdata` directory
+  /// (portable builds already keep all data under `<exe>/userdata`). Other
+  /// platforms manage the application support directory.
+  static Future<Directory> userdataRootDirectory() async {
+    await initialize();
+    final environment = _environment ?? AppPathsEnvironment.system();
+    if (environment.isWindows) {
+      if (_portable) return _dataDirectory!;
+      return Directory(
+        p.join(installationDirectory, _portableDataDirectoryName),
+      );
+    }
+    return _dataDirectory!;
+  }
+
   static Future<Directory?> webView2Directory() async {
     final environment = _environment ?? AppPathsEnvironment.system();
     if (!environment.isWindows) return null;

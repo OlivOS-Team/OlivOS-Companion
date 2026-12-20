@@ -13,9 +13,11 @@ import '../models/local_storage_settings.dart';
 import '../models/network_settings.dart';
 import 'android_local_instance_runtime.dart';
 import 'local_bootstrap.dart';
+import 'local_data_archive.dart';
 import 'local_environment.dart';
 import 'local_instance_runtime.dart';
 import 'local_runtime.dart';
+import 'local_webui_auth.dart';
 import 'release_assets.dart';
 import 'settings_store.dart';
 import 'source_repository.dart';
@@ -55,6 +57,7 @@ class LocalInstanceService {
     SourceRepository? sourceRepository,
     LocalRuntimeManager? runtimeManager,
     ReleaseAssetRepository? releaseAssetRepository,
+    LocalInstanceDataArchive? dataArchive,
     this.instanceRuntime,
     LocalBootstrap? bootstrap,
     Future<LocalDirectories> Function(LocalStorageSettings settings)?
@@ -66,6 +69,7 @@ class LocalInstanceService {
        _sourceRepository = sourceRepository ?? SourceRepository(),
        _runtimeManager = runtimeManager ?? LocalRuntimeManager(),
        _releaseAssets = releaseAssetRepository ?? ReleaseAssetRepository(),
+       _dataArchive = dataArchive ?? const LocalInstanceDataArchive(),
        _bootstrap = bootstrap ?? LocalBootstrap(),
        _directoriesResolver = directoriesResolver ?? LocalDirectories.resolve,
        _portAllocator = portAllocator ?? findAvailableLocalPort,
@@ -76,6 +80,7 @@ class LocalInstanceService {
   final SourceRepository _sourceRepository;
   final LocalRuntimeManager _runtimeManager;
   final ReleaseAssetRepository _releaseAssets;
+  final LocalInstanceDataArchive _dataArchive;
   final LocalInstanceRuntimeContract? instanceRuntime;
   final LocalBootstrap _bootstrap;
   final Future<LocalDirectories> Function(LocalStorageSettings settings)
@@ -628,6 +633,335 @@ class LocalInstanceService {
     } catch (error) {
       tracker.failActive(detail: '$error');
       rethrow;
+    }
+  }
+
+  Future<LocalInstanceArchiveInfo> inspectInstanceDataArchive(
+    String archivePath, {
+    LocalInstanceArchiveLimits limits = const LocalInstanceArchiveLimits(),
+  }) async {
+    try {
+      return await _dataArchive.inspectArchive(
+        archivePath: archivePath,
+        limits: limits,
+      );
+    } on LocalInstanceArchiveException catch (error) {
+      throw LocalInstanceException(error.message);
+    }
+  }
+
+  Future<String> exportInstanceData({
+    required InstanceProfile profile,
+    required String destinationPath,
+    String? appVersion,
+    LocalDeploymentProgressCallback? onProgress,
+  }) async {
+    final config = profile.local;
+    if (!profile.isLocal || config == null) {
+      throw const LocalInstanceException('只能导出本地实例的运行数据');
+    }
+    final state = _runtime.stateOf(profile.id);
+    if (state.isRunning || state.isTransitioning) {
+      throw const LocalInstanceException('请先停止实例再导出运行数据');
+    }
+    final tracker = LocalDeploymentProgressTracker(
+      steps: const [LocalDeploymentStep.exportData],
+      onProgress: onProgress ?? (_) {},
+    );
+    tracker.start(
+      LocalDeploymentStep.exportData,
+      progress: 0,
+      detail: profile.name,
+    );
+    try {
+      final result = await _dataArchive.exportInstanceData(
+        profile: profile,
+        destinationPath: destinationPath,
+        appVersion: appVersion,
+        onProgress: (processed, total, bytes, totalBytes, current) {
+          final fraction = totalBytes > 0
+              ? (bytes / totalBytes).clamp(0.0, 1.0)
+              : (total > 0 ? (processed / total).clamp(0.0, 1.0) : 0.0);
+          tracker.update(
+            LocalDeploymentStep.exportData,
+            progress: fraction,
+            detail: current ?? profile.name,
+          );
+        },
+      );
+      tracker.complete(
+        LocalDeploymentStep.exportData,
+        detail: result.destinationPath,
+      );
+      return result.destinationPath;
+    } on LocalInstanceArchiveException catch (error) {
+      tracker.fail(LocalDeploymentStep.exportData, detail: error.message);
+      throw LocalInstanceException(error.message);
+    } catch (error) {
+      tracker.fail(LocalDeploymentStep.exportData, detail: '$error');
+      throw LocalInstanceException('导出运行数据失败：$error');
+    }
+  }
+
+  Future<LocalInstanceCreation> importInstanceData({
+    required String archivePath,
+    String? instanceId,
+    String? name,
+    String? tag,
+    String? pythonSelection,
+    LocalRuntimeMode? runtimeMode,
+    int? port,
+    String? instanceDir,
+    LocalDeploymentProgressCallback? onProgress,
+  }) async {
+    if (!localInstancesSupported) {
+      throw const LocalInstanceException('当前版本或平台不支持本地 OlivOS 实例');
+    }
+    final LocalInstanceArchiveInfo info;
+    try {
+      info = await _dataArchive.inspectArchive(archivePath: archivePath);
+    } on LocalInstanceArchiveException catch (error) {
+      throw LocalInstanceException(error.message);
+    }
+    final targetMode = runtimeMode ?? info.manifest.runtimeMode;
+    if (targetMode == LocalRuntimeMode.release &&
+        !localReleaseAssetsSupported) {
+      throw const LocalInstanceException('当前平台不支持发布成品运行方式');
+    }
+    final chosenTag = (tag ?? info.manifest.tag).trim();
+    if (chosenTag.isEmpty) {
+      throw const LocalInstanceException('请选择 OlivOS 版本 tag');
+    }
+    if (usesAndroidLocalRuntime) {
+      if (targetMode == LocalRuntimeMode.release) {
+        throw const LocalInstanceException('Android 完整版仅支持源码方式运行本地实例');
+      }
+      if (!androidVerifiedTags.contains(chosenTag)) {
+        throw LocalInstanceException(
+          'Android 完整版仅支持已验证的版本 tag：${androidVerifiedTags.join(', ')}',
+        );
+      }
+    }
+    if (port != null && (port <= 0 || port > 65535)) {
+      throw const LocalInstanceException('端口必须在 1 到 65535 之间');
+    }
+    final downloadStep = targetMode == LocalRuntimeMode.release
+        ? LocalDeploymentStep.downloadRelease
+        : LocalDeploymentStep.downloadSource;
+    final tracker = LocalDeploymentProgressTracker(
+      steps: [LocalDeploymentStep.importData, downloadStep],
+      onProgress: onProgress ?? (_) {},
+    );
+    tracker.start(
+      LocalDeploymentStep.importData,
+      progress: 0,
+      detail: p.basename(archivePath),
+    );
+    String? stagingPath;
+    String? createdInstanceDir;
+    var createdTargetDirectory = false;
+    var promotedData = false;
+    LocalInstancePaths? cleanupPaths;
+    try {
+      final localStorage = await _settingsStore.loadLocalStorageSettings();
+      final network = await _settingsStore.loadNetworkSettings();
+      final directories = await _directoriesResolver(localStorage);
+      final requestedId = instanceId?.trim();
+      final id = requestedId != null && requestedId.isNotEmpty
+          ? requestedId
+          : _idGenerator();
+      final chosenPort = port ?? await _portAllocator();
+      final selectedInstanceDir =
+          instanceDir != null && instanceDir.trim().isNotEmpty
+          ? p.normalize(p.absolute(instanceDir.trim()))
+          : directories.instanceDirectory(id).path;
+      final targetDirectory = Directory(selectedInstanceDir);
+      if (await File(selectedInstanceDir).exists()) {
+        throw const LocalInstanceException('目标实例目录不是空目录，请选择新的空目录或恢复默认目录');
+      }
+      if (await targetDirectory.exists()) {
+        final children = await targetDirectory
+            .list(followLinks: false)
+            .toList();
+        if (children.isNotEmpty) {
+          throw const LocalInstanceException('目标实例目录不是空目录，请选择新的空目录或恢复默认目录');
+        }
+      } else {
+        await targetDirectory.create(recursive: true);
+        createdTargetDirectory = true;
+      }
+      createdInstanceDir = selectedInstanceDir;
+      final selectedPython = pythonSelection?.trim().isNotEmpty == true
+          ? pythonSelection!.trim()
+          : LocalInstanceConfig.defaultPython;
+      final stagingConfig = LocalInstanceConfig(
+        tag: chosenTag,
+        sourceDir: '',
+        instanceDir: selectedInstanceDir,
+        port: chosenPort,
+        python: selectedPython,
+        runtimeMode: targetMode,
+      );
+      final paths = LocalInstancePaths(stagingConfig);
+      cleanupPaths = paths;
+      final stagingDir = Directory(
+        p.join(
+          selectedInstanceDir,
+          '.import-$pid-${DateTime.now().microsecondsSinceEpoch}',
+        ),
+      );
+      stagingPath = stagingDir.path;
+      await stagingDir.create(recursive: true);
+      await _dataArchive.extractArchiveData(
+        archivePath: archivePath,
+        destinationDirectory: stagingDir.path,
+        onProgress: (processed, total, bytes, totalBytes, current) {
+          final fraction = totalBytes > 0
+              ? (bytes / totalBytes).clamp(0.0, 1.0)
+              : (total > 0 ? (processed / total).clamp(0.0, 1.0) : 0.0);
+          tracker.update(
+            LocalDeploymentStep.importData,
+            progress: fraction,
+            detail: current ?? p.basename(archivePath),
+          );
+        },
+      );
+      tracker.complete(
+        LocalDeploymentStep.importData,
+        detail: '${info.fileCount} files',
+      );
+      await Directory(paths.dataDirectory).parent.create(recursive: true);
+      final existingData = Directory(paths.dataDirectory);
+      if (await existingData.exists()) {
+        final dataChildren = await existingData
+            .list(followLinks: false)
+            .toList();
+        if (dataChildren.isNotEmpty) {
+          throw const LocalInstanceException('目标实例目录不是空目录，请选择新的空目录或恢复默认目录');
+        }
+        await existingData.delete();
+      }
+      await stagingDir.rename(paths.dataDirectory);
+      stagingPath = null;
+      promotedData = true;
+      final SourceSnapshot? snapshot;
+      final ReleaseExecutableInfo? releaseExecutable;
+      final LocalInstanceConfig config;
+      if (targetMode == LocalRuntimeMode.release) {
+        tracker.start(LocalDeploymentStep.downloadRelease, detail: chosenTag);
+        final baseConfig = stagingConfig.copyWith(
+          runtimeMode: LocalRuntimeMode.release,
+        );
+        final executable = await _releaseAssets.ensureExecutable(
+          tag: chosenTag,
+          paths: LocalInstancePaths(baseConfig),
+          directories: directories,
+          network: network,
+          progress: tracker,
+        );
+        config = baseConfig.copyWith(
+          tag: executable.tag,
+          executablePath: executable.executablePath,
+        );
+        snapshot = null;
+        releaseExecutable = executable;
+      } else {
+        tracker.start(LocalDeploymentStep.downloadSource, detail: chosenTag);
+        final ensured = await _sourceRepository.ensureSnapshot(
+          tag: chosenTag,
+          directories: directories,
+          network: network,
+          progress: tracker,
+        );
+        tracker.complete(
+          LocalDeploymentStep.downloadSource,
+          detail: ensured.tag,
+        );
+        config = stagingConfig.copyWith(
+          runtimeMode: LocalRuntimeMode.source,
+          tag: ensured.tag,
+          sourceDir: ensured.directory,
+        );
+        snapshot = ensured;
+        releaseExecutable = null;
+      }
+      final password = LocalBootstrap.generatePassword();
+      await LocalWebUiAuth.ensureAuthFile(
+        path: LocalInstancePaths(config).authPath,
+        password: password,
+      );
+      final rawName = name ?? info.manifest.instanceName;
+      final zipStem = p.basenameWithoutExtension(archivePath).trim();
+      final chosenName = rawName != null && rawName.trim().isNotEmpty
+          ? rawName.trim()
+          : (zipStem.isNotEmpty ? zipStem : 'OlivOS ${config.tag}');
+      final profile = InstanceProfile(
+        id: id,
+        name: chosenName,
+        baseUrl: 'http://127.0.0.1:$chosenPort',
+        autoLogin: true,
+        kind: InstanceKind.local,
+        local: config,
+      );
+      return LocalInstanceCreation(
+        profile: profile,
+        password: password,
+        snapshot: snapshot,
+        releaseExecutable: releaseExecutable,
+      );
+    } on LocalInstanceArchiveException catch (error) {
+      tracker.failActive(detail: error.message);
+      await _rollbackImport(
+        stagingPath: stagingPath,
+        createdInstanceDir: createdInstanceDir,
+        createdTargetDirectory: createdTargetDirectory,
+        promotedData: promotedData,
+        paths: cleanupPaths,
+      );
+      throw LocalInstanceException(error.message);
+    } on LocalInstanceException catch (error) {
+      tracker.failActive(detail: error.message);
+      await _rollbackImport(
+        stagingPath: stagingPath,
+        createdInstanceDir: createdInstanceDir,
+        createdTargetDirectory: createdTargetDirectory,
+        promotedData: promotedData,
+        paths: cleanupPaths,
+      );
+      rethrow;
+    } catch (error) {
+      tracker.failActive(detail: '$error');
+      await _rollbackImport(
+        stagingPath: stagingPath,
+        createdInstanceDir: createdInstanceDir,
+        createdTargetDirectory: createdTargetDirectory,
+        promotedData: promotedData,
+        paths: cleanupPaths,
+      );
+      throw LocalInstanceException('导入数据包失败：$error');
+    }
+  }
+
+  Future<void> _rollbackImport({
+    required String? stagingPath,
+    required String? createdInstanceDir,
+    required bool createdTargetDirectory,
+    required bool promotedData,
+    required LocalInstancePaths? paths,
+  }) async {
+    if (stagingPath != null) {
+      await _deletePath(stagingPath);
+    }
+    if (createdInstanceDir == null) return;
+    if (createdTargetDirectory) {
+      await _deletePath(createdInstanceDir);
+      return;
+    }
+    if (paths != null) {
+      if (promotedData) {
+        await _deletePath(paths.dataDirectory);
+      }
+      await _deletePath(paths.runtimeDirectory);
     }
   }
 

@@ -8,8 +8,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
+import '../../core/system_file_launcher.dart';
 import '../../core/url_utils.dart';
+import '../../core/userdata_file_picker.dart';
 import '../../data/config_transfer.dart';
+import '../../data/local_data_archive.dart';
 import '../../data/local_instance_runtime.dart';
 import '../../l10n/app_error_localizations.dart';
 import '../../l10n/app_localizations.dart';
@@ -23,8 +26,11 @@ import '../../state/local_instances_provider.dart';
 import '../../state/theme_mode_provider.dart';
 import '../../widgets/app_menu.dart';
 import '../about/about_dialog.dart';
+import '../about/app_version.dart';
+import '../files/userdata_file_manager_page.dart';
 import '../local/local_deployment_progress_dialog.dart';
 import '../local/local_dialogs.dart';
+import '../local/local_import_dialog.dart';
 import '../local/local_package_dialog.dart';
 import '../local/local_settings_dialog.dart';
 import '../local/local_source_update_dialog.dart';
@@ -188,6 +194,15 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
               icon: Icons.more_vert,
               alignmentOffset: const Offset(48 - AppMenu.width, 0),
               menuChildren: [
+                if (localInstancesSupported) ...[
+                  AppMenuItemButton(
+                    key: const Key('userdata-file-manager'),
+                    icon: Icons.folder_open_outlined,
+                    label: l10n.fileManagerTitle,
+                    onPressed: () => _openUserdataFileManager(context),
+                  ),
+                  AppMenu.divider(context),
+                ],
                 AppMenuSubmenuButton(
                   key: const Key('settings-submenu'),
                   icon: Icons.settings_outlined,
@@ -277,6 +292,9 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                 ? () => _showLocalCreateDialog(context, ref)
                 : null,
             onImport: () => _importFromClipboard(context, ref),
+            onImportDataPackage: localInstancesSupported
+                ? () => _importDataPackage(context, ref)
+                : null,
             onPickQrImage: () => _importQrFromGallery(context, ref),
             onScanQr: _supportsQrScanning ? () => _scanQr(context, ref) : null,
             onExportAll: () => _exportAll(context, ref),
@@ -293,6 +311,8 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                 _showLocalPackagesDialog(context, profile),
             onUpdateSource: (profile) =>
                 _showLocalSourceUpdateDialog(context, ref, profile),
+            onExportRunData: (profile) =>
+                _exportLocalRunData(context, ref, profile),
             onViewLogs: (profile) => _showLocalLogsDialog(context, profile),
             onDelete: (profile) => _confirmDelete(context, ref, profile),
           );
@@ -770,6 +790,12 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     );
   }
 
+  Future<void> _openUserdataFileManager(BuildContext context) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const UserdataFileManagerPage()),
+    );
+  }
+
   Future<void> _showLocalRenameDialog(
     BuildContext context,
     WidgetRef ref,
@@ -818,6 +844,200 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     await showDialog<void>(
       context: context,
       builder: (_) => LocalLogsDialog(profile: profile),
+    );
+  }
+
+  Future<String?> _currentAppVersion() async {
+    try {
+      return (await loadAppVersion()).fullVersion;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _exportSuggestedName(String instanceName) {
+    final now = DateTime.now();
+    String two(int value) => value.toString().padLeft(2, '0');
+    final stamp =
+        '${now.year}${two(now.month)}${two(now.day)}-'
+        '${two(now.hour)}${two(now.minute)}${two(now.second)}';
+    final cleaned = instanceName
+        .trim()
+        .replaceAll(RegExp(r'[\\/:*?"<>|\s]+'), '-')
+        .replaceAll(RegExp(r'-+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final name = cleaned.isEmpty ? 'instance' : cleaned;
+    return 'olivos-$name-data-$stamp.zip';
+  }
+
+  Future<void> _exportLocalRunData(
+    BuildContext context,
+    WidgetRef ref,
+    InstanceProfile profile,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final state =
+        ref.read(localInstanceStatesProvider)[profile.id] ??
+        LocalInstanceState.stopped;
+    final active = state.isRunning || state.isTransitioning;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.exportRunDataTitle),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.exportDataSensitiveWarning),
+            if (active) ...[
+              const SizedBox(height: 8),
+              Text(l10n.exportStopConfirmMessage),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            key: const Key('export-run-data-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(
+              active ? l10n.exportStopAndContinue : l10n.exportRunDataAction,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    if (active) {
+      try {
+        await ref.read(localInstanceStatesProvider.notifier).stop(profile.id);
+      } catch (error) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.localStopFailed('$error'))),
+        );
+        return;
+      }
+    }
+    if (!context.mounted) return;
+    final suggested = _exportSuggestedName(profile.name);
+    UserdataSaveTarget? target;
+    try {
+      target = await pickUserdataSaveTarget(
+        suggestedName: suggested,
+        mimeType: 'application/zip',
+        extensions: const ['zip'],
+        typeLabel: 'ZIP archive',
+      );
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.exportDataFailed('$error'))),
+      );
+      return;
+    }
+    if (target == null || !context.mounted) return;
+    final progressNotifier = ValueNotifier<LocalDeploymentProgress?>(null);
+    var dialogOpen = true;
+    final dialogFuture = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => LocalDeploymentProgressDialog(
+        profileName: profile.name,
+        progress: progressNotifier,
+      ),
+    );
+    unawaited(dialogFuture.whenComplete(() => dialogOpen = false));
+    try {
+      final appVersion = await _currentAppVersion();
+      final savedPath = await ref
+          .read(localInstanceStatesProvider.notifier)
+          .exportData(
+            profile: profile,
+            destinationPath: target.path,
+            appVersion: appVersion,
+            onProgress: (progress) => progressNotifier.value = progress,
+          );
+      if (dialogOpen && context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        dialogOpen = false;
+        await dialogFuture;
+      }
+      if (target.shareAfter) {
+        await const SystemFileLauncher().shareFile(
+          path: savedPath,
+          mimeType: 'application/zip',
+          title: l10n.exportRunDataAction,
+        );
+      }
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.exportDataDone(savedPath))),
+      );
+    } catch (error) {
+      if (dialogOpen && context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        dialogOpen = false;
+      }
+      try {
+        await dialogFuture;
+      } catch (_) {
+        // Ignore dialog dismissal errors.
+      }
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.exportDataFailed('$error'))),
+      );
+    } finally {
+      progressNotifier.dispose();
+    }
+  }
+
+  Future<void> _importDataPackage(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    String? archivePath;
+    try {
+      archivePath = await pickDataPackageFile();
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.importDataInspectFailed('$error'))),
+      );
+      return;
+    }
+    if (archivePath == null || !context.mounted) return;
+    final LocalInstanceArchiveInfo info;
+    try {
+      info = await ref
+          .read(localInstanceStatesProvider.notifier)
+          .inspectArchive(archivePath);
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.importDataInspectFailed('$error'))),
+      );
+      return;
+    }
+    if (!context.mounted) return;
+    final profile = await showDialog<InstanceProfile>(
+      context: context,
+      builder: (_) =>
+          LocalInstanceImportDialog(archivePath: archivePath!, info: info),
+    );
+    if (profile == null || !context.mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(l10n.importDataDone(profile.name)),
+        duration: const Duration(seconds: 6),
+        showCloseIcon: true,
+        action: SnackBarAction(
+          label: l10n.startLocal,
+          onPressed: () {
+            if (context.mounted) {
+              _startLocal(context, ref, profile, openAfterStart: true);
+            }
+          },
+        ),
+      ),
     );
   }
 
@@ -1043,6 +1263,7 @@ class _InstanceListBody extends StatefulWidget {
     required this.onAddChoice,
     required this.onAddLocal,
     required this.onImport,
+    required this.onImportDataPackage,
     required this.onPickQrImage,
     required this.onScanQr,
     required this.onExportAll,
@@ -1056,6 +1277,7 @@ class _InstanceListBody extends StatefulWidget {
     required this.onRenameLocal,
     required this.onManagePackages,
     required this.onUpdateSource,
+    required this.onExportRunData,
     required this.onViewLogs,
     required this.onDelete,
   });
@@ -1074,6 +1296,7 @@ class _InstanceListBody extends StatefulWidget {
   final VoidCallback onAddChoice;
   final VoidCallback? onAddLocal;
   final VoidCallback onImport;
+  final VoidCallback? onImportDataPackage;
   final VoidCallback onPickQrImage;
   final VoidCallback? onScanQr;
   final VoidCallback onExportAll;
@@ -1087,6 +1310,7 @@ class _InstanceListBody extends StatefulWidget {
   final ValueChanged<InstanceProfile> onRenameLocal;
   final ValueChanged<InstanceProfile> onManagePackages;
   final ValueChanged<InstanceProfile> onUpdateSource;
+  final ValueChanged<InstanceProfile> onExportRunData;
   final ValueChanged<InstanceProfile> onViewLogs;
   final ValueChanged<InstanceProfile> onDelete;
 
@@ -1142,6 +1366,7 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
               onAddChoice: widget.onAddChoice,
               onAddLocal: widget.onAddLocal,
               onImport: widget.onImport,
+              onImportDataPackage: widget.onImportDataPackage,
               onPickQrImage: widget.onPickQrImage,
               onScanQr: widget.onScanQr,
               onExportAll: widget.onExportAll,
@@ -1158,6 +1383,7 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                       onAddChoice: widget.onAddChoice,
                       onAddLocal: widget.onAddLocal,
                       onImport: widget.onImport,
+                      onImportDataPackage: widget.onImportDataPackage,
                       onPickQrImage: widget.onPickQrImage,
                       onScanQr: widget.onScanQr,
                     ),
@@ -1223,6 +1449,8 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                                 .onManagePackages(profile),
                                             onUpdateSource: () =>
                                                 widget.onUpdateSource(profile),
+                                            onExportRunData: () =>
+                                                widget.onExportRunData(profile),
                                             onViewLogs: () =>
                                                 widget.onViewLogs(profile),
                                             onDelete: () =>
@@ -1275,6 +1503,8 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                               widget.onManagePackages(profile),
                                           onUpdateSource: () =>
                                               widget.onUpdateSource(profile),
+                                          onExportRunData: () =>
+                                              widget.onExportRunData(profile),
                                           onViewLogs: () =>
                                               widget.onViewLogs(profile),
                                           onDelete: () =>
@@ -1328,6 +1558,7 @@ class _SectionHeader extends StatelessWidget {
     required this.onAddChoice,
     required this.onAddLocal,
     required this.onImport,
+    required this.onImportDataPackage,
     required this.onPickQrImage,
     required this.onScanQr,
     required this.onExportAll,
@@ -1345,6 +1576,7 @@ class _SectionHeader extends StatelessWidget {
   final VoidCallback onAddChoice;
   final VoidCallback? onAddLocal;
   final VoidCallback onImport;
+  final VoidCallback? onImportDataPackage;
   final VoidCallback onPickQrImage;
   final VoidCallback? onScanQr;
   final VoidCallback onExportAll;
@@ -1442,6 +1674,7 @@ class _SectionHeader extends StatelessWidget {
             onAdd: onAdd,
             onAddLocal: onAddLocal,
             onImport: onImport,
+            onImportDataPackage: onImportDataPackage,
             onPickQrImage: onPickQrImage,
             onScanQr: onScanQr,
           ),
@@ -1511,6 +1744,7 @@ class _ImportSplitMenuButton extends StatelessWidget {
     required this.onAdd,
     this.onAddLocal,
     required this.onImport,
+    this.onImportDataPackage,
     required this.onPickQrImage,
     required this.onScanQr,
     this.primary = false,
@@ -1524,6 +1758,7 @@ class _ImportSplitMenuButton extends StatelessWidget {
   final VoidCallback onAdd;
   final VoidCallback? onAddLocal;
   final VoidCallback onImport;
+  final VoidCallback? onImportDataPackage;
   final VoidCallback onPickQrImage;
   final VoidCallback? onScanQr;
   final bool primary;
@@ -1556,6 +1791,13 @@ class _ImportSplitMenuButton extends StatelessWidget {
           label: l10n.importFromClipboard,
           onPressed: onImport,
         ),
+        if (onImportDataPackage != null)
+          AppMenuItemButton(
+            key: const Key('import-data-package'),
+            icon: Icons.unarchive_outlined,
+            label: l10n.importDataPackage,
+            onPressed: onImportDataPackage!,
+          ),
         AppMenuItemButton(
           icon: Icons.photo_library_outlined,
           label: l10n.chooseFromGallery,
@@ -1696,6 +1938,7 @@ class _EmptyState extends StatelessWidget {
     required this.onAddChoice,
     required this.onAddLocal,
     required this.onImport,
+    required this.onImportDataPackage,
     required this.onPickQrImage,
     required this.onScanQr,
   });
@@ -1704,6 +1947,7 @@ class _EmptyState extends StatelessWidget {
   final VoidCallback onAddChoice;
   final VoidCallback? onAddLocal;
   final VoidCallback onImport;
+  final VoidCallback? onImportDataPackage;
   final VoidCallback onPickQrImage;
   final VoidCallback? onScanQr;
 
@@ -1761,6 +2005,7 @@ class _EmptyState extends StatelessWidget {
                       onAdd: onAdd,
                       onAddLocal: onAddLocal,
                       onImport: onImport,
+                      onImportDataPackage: onImportDataPackage,
                       onPickQrImage: onPickQrImage,
                       onScanQr: onScanQr,
                     ),
@@ -1793,6 +2038,7 @@ class _InstanceCard extends StatelessWidget {
     required this.onRenameLocal,
     required this.onManagePackages,
     required this.onUpdateSource,
+    required this.onExportRunData,
     required this.onViewLogs,
     required this.onDelete,
   });
@@ -1813,6 +2059,7 @@ class _InstanceCard extends StatelessWidget {
   final VoidCallback onRenameLocal;
   final VoidCallback onManagePackages;
   final VoidCallback onUpdateSource;
+  final VoidCallback onExportRunData;
   final VoidCallback onViewLogs;
   final VoidCallback onDelete;
 
@@ -1981,6 +2228,12 @@ class _InstanceCard extends StatelessWidget {
                             onPressed: onManagePackages,
                           ),
                       ],
+                      AppMenuItemButton(
+                        key: const Key('export-run-data-action'),
+                        icon: Icons.archive_outlined,
+                        label: l10n.exportRunDataAction,
+                        onPressed: onExportRunData,
+                      ),
                       AppMenuItemButton(
                         icon: Icons.article_outlined,
                         label: l10n.localLogsAction,

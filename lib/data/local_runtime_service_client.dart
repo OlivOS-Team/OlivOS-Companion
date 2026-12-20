@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../core/app_paths.dart';
 import '../models/instance_profile.dart';
 import '../models/local_deployment_progress.dart';
+import 'local_data_archive.dart';
 import 'local_instance_runtime.dart';
 import 'local_instance_service.dart';
 import 'local_runtime.dart';
@@ -328,6 +329,10 @@ class LocalInstanceServiceClient extends LocalInstanceService {
       'port': ?port,
       'instanceDir': ?instanceDir,
     }, onProgress: onProgress);
+    return _decodeCreationResult(result);
+  }
+
+  LocalInstanceCreation _decodeCreationResult(Object? result) {
     final map = result is Map ? Map<String, dynamic>.from(result) : const {};
     final profileRaw = map['profile'];
     if (profileRaw is! Map) {
@@ -471,6 +476,61 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     await _request('rebuildEnvironment', <String, Object?>{
       'profile': profile.toJson(),
     }, onProgress: onProgress);
+  }
+
+  @override
+  Future<LocalInstanceArchiveInfo> inspectInstanceDataArchive(
+    String archivePath, {
+    LocalInstanceArchiveLimits limits = const LocalInstanceArchiveLimits(),
+  }) async {
+    final result = await _request('inspectInstanceDataArchive', {
+      'archivePath': archivePath,
+    });
+    try {
+      return decodeInstanceArchiveInfo(result);
+    } catch (error) {
+      throw LocalInstanceException('读取数据包失败：$error');
+    }
+  }
+
+  @override
+  Future<String> exportInstanceData({
+    required InstanceProfile profile,
+    required String destinationPath,
+    String? appVersion,
+    LocalDeploymentProgressCallback? onProgress,
+  }) async {
+    final result = await _request('exportInstanceData', <String, Object?>{
+      'profile': profile.toJson(),
+      'destinationPath': destinationPath,
+      'appVersion': ?appVersion,
+    }, onProgress: onProgress);
+    return result is String ? result : destinationPath;
+  }
+
+  @override
+  Future<LocalInstanceCreation> importInstanceData({
+    required String archivePath,
+    String? instanceId,
+    String? name,
+    String? tag,
+    String? pythonSelection,
+    LocalRuntimeMode? runtimeMode,
+    int? port,
+    String? instanceDir,
+    LocalDeploymentProgressCallback? onProgress,
+  }) async {
+    final result = await _request('importInstanceData', <String, Object?>{
+      'archivePath': archivePath,
+      'instanceId': ?instanceId,
+      'tag': ?tag,
+      'name': ?name,
+      'pythonSelection': ?pythonSelection,
+      'runtimeMode': ?runtimeMode?.name,
+      'port': ?port,
+      'instanceDir': ?instanceDir,
+    }, onProgress: onProgress);
+    return _decodeCreationResult(result);
   }
 
   @override

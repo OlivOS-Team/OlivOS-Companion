@@ -81,6 +81,10 @@ void main() {
       (await AppPaths.webView2Directory())?.path,
       p.join(directory.path, 'userdata', 'WebView2'),
     );
+    expect(
+      (await AppPaths.userdataRootDirectory()).path,
+      p.join(directory.path, 'userdata'),
+    );
 
     final provider = PathProviderPlatform.instance;
     expect(await provider.getTemporaryPath(), 'temp');
@@ -94,6 +98,41 @@ void main() {
       ['external-downloads'],
     );
     expect(await provider.getDownloadsPath(), 'downloads');
+  });
+
+  test('Windows 安装版文件管理器根目录为安装目录下的 userdata', () async {
+    final directory = await Directory.systemTemp.createTemp('olivos-paths-');
+    addTearDown(() => directory.delete(recursive: true));
+    await AppPaths.initialize(
+      environment: AppPathsEnvironment(
+        isWindows: true,
+        resolvedExecutable: p.join(directory.path, 'install', 'app.exe'),
+        environment: const {'LOCALAPPDATA': 'ignored'},
+        pathProvider: _FakePathProvider(p.join(directory.path, 'support')),
+      ),
+    );
+
+    expect(AppPaths.isPortable, isFalse);
+    expect(
+      (await AppPaths.userdataRootDirectory()).path,
+      p.join(directory.path, 'install', 'userdata'),
+    );
+  });
+
+  test('非 Windows 文件管理器根目录为应用支持目录', () async {
+    final directory = await Directory.systemTemp.createTemp('olivos-paths-');
+    addTearDown(() => directory.delete(recursive: true));
+    final support = p.join(directory.path, 'support');
+    await AppPaths.initialize(
+      environment: AppPathsEnvironment(
+        isWindows: false,
+        resolvedExecutable: p.join(directory.path, 'app'),
+        environment: const {},
+        pathProvider: _FakePathProvider(support),
+      ),
+    );
+
+    expect((await AppPaths.userdataRootDirectory()).path, support);
   });
 
   test('system 环境读取当前平台信息', () {

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/local_data_archive.dart';
 import '../data/local_instance_runtime.dart';
 import '../data/local_instance_service.dart';
 import '../data/source_repository.dart';
@@ -117,4 +118,58 @@ class LocalInstanceStatesNotifier
   }
 
   Future<void> stopAll() => ref.read(localInstanceServiceProvider).stopAll();
+
+  Future<LocalInstanceArchiveInfo> inspectArchive(String archivePath) {
+    return ref
+        .read(localInstanceServiceProvider)
+        .inspectInstanceDataArchive(archivePath);
+  }
+
+  Future<String> exportData({
+    required InstanceProfile profile,
+    required String destinationPath,
+    String? appVersion,
+    LocalDeploymentProgressCallback? onProgress,
+  }) {
+    return ref
+        .read(localInstanceServiceProvider)
+        .exportInstanceData(
+          profile: profile,
+          destinationPath: destinationPath,
+          appVersion: appVersion,
+          onProgress: onProgress,
+        );
+  }
+
+  Future<LocalInstanceCreation> importDataAndSave({
+    required String archivePath,
+    String? instanceId,
+    String? name,
+    String? tag,
+    String? pythonSelection,
+    LocalRuntimeMode? runtimeMode,
+    int? port,
+    String? instanceDir,
+    LocalDeploymentProgressCallback? onProgress,
+  }) async {
+    final service = ref.read(localInstanceServiceProvider);
+    final creation = await service.importInstanceData(
+      archivePath: archivePath,
+      instanceId: instanceId,
+      name: name,
+      tag: tag,
+      pythonSelection: pythonSelection,
+      runtimeMode: runtimeMode,
+      port: port,
+      instanceDir: instanceDir,
+      onProgress: onProgress,
+    );
+    await ref
+        .read(instancesProvider.notifier)
+        .addPreparedProfile(
+          profile: creation.profile,
+          password: creation.password,
+        );
+    return creation;
+  }
 }

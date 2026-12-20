@@ -432,6 +432,8 @@ class AppLocalizations {
       _t('下载 OlivOS', 'Download OlivOS');
   String get localDeployStepDownloadRelease =>
       _t('下载发布成品', 'Download release build');
+  String get localDeployStepExportData => _t('导出运行数据', 'Export runtime data');
+  String get localDeployStepImportData => _t('导入运行数据', 'Import runtime data');
   String get localDeployStepPrepareUv => _t('准备 uv', 'Prepare uv');
   String get localDeployStepDownloadPython =>
       _t('下载 Python', 'Download Python');
@@ -444,6 +446,148 @@ class AppLocalizations {
   String get localDeployStepActive => _t('进行中', 'In progress');
   String get localDeployStepDone => _t('已完成', 'Done');
   String get localDeployStepFailed => _t('失败', 'Failed');
+  String get exportRunDataAction => _t('导出运行数据', 'Export runtime data');
+  String get exportRunDataTitle => _t('导出运行数据', 'Export runtime data');
+  String get exportDataSensitiveWarning => _t(
+    '压缩包包含账号与插件配置等敏感信息，请妥善保管。',
+    'The archive contains sensitive configuration such as accounts and plugin '
+        'settings. Keep it safe.',
+  );
+  String get exportStopConfirmMessage => _t(
+    '实例正在运行，导出前需要先停止，是否停止并继续？',
+    'The instance is running and must be stopped before exporting. Stop and '
+        'continue?',
+  );
+  String get exportStopAndContinue => _t('停止并导出', 'Stop and export');
+  String exportDataDone(String path) => _t('已导出到：$path', 'Exported to: $path');
+  String exportDataFailed(String detail) =>
+      _t('导出运行数据失败：$detail', 'Failed to export runtime data: $detail');
+  String get importDataPackage => _t('从数据包导入', 'Import from data package');
+  String get importDataTitle => _t('从数据包导入', 'Import from data package');
+  String importDataInspectFailed(String detail) =>
+      _t('读取数据包失败：$detail', 'Failed to read data package: $detail');
+  String importDataSummary(int files, String size) => _t(
+    '数据包包含 $files 个文件，解压后约 $size',
+    'Data package contains $files files, about $size extracted',
+  );
+  String get importDataTagUnavailable => _t(
+    '清单中的版本当前不可用，请重新选择。',
+    'The version recorded in the package is unavailable. Choose another one.',
+  );
+  String get importDataPortHint => _t(
+    '留空则自动分配可用端口',
+    'Leave empty to assign an available port automatically',
+  );
+  String get importDataTargetNonEmpty => _t(
+    '目标实例目录不是空目录，请选择新的空目录或恢复默认目录。',
+    'The target instance directory is not empty. Choose a new empty directory '
+        'or reset to the default directory.',
+  );
+  String get importDataAuthResetHint => _t(
+    '导入后会生成新的实例密码并重置 WebUI 登录凭据。',
+    'A new instance password is generated and WebUI credentials are reset '
+        'after import.',
+  );
+  String get importDataConfirm => _t('导入', 'Import');
+  String importDataDone(String name) =>
+      _t('已导入实例 $name', 'Imported instance $name');
+  String importDataFailed(String detail) =>
+      _t('导入数据包失败：$detail', 'Failed to import data package: $detail');
+  String get fileManagerTitle => _t('文件管理器', 'File manager');
+  String fileManagerRootPath(String path) =>
+      _t('当前根目录：$path', 'Current root: $path');
+  String get fileManagerShortcuts => _t('快捷入口', 'Shortcuts');
+  String get fileManagerRootUserdata => _t('userdata', 'userdata');
+  String get fileManagerRootLocalRoot => _t('本地数据', 'Local data');
+  String get fileManagerRootSources => _t('源码', 'Sources');
+  String get fileManagerRootInstances => _t('实例', 'Instances');
+  String get fileManagerRootRuntimes => _t('运行时', 'Runtimes');
+  String get fileManagerRootCache => _t('缓存', 'Cache');
+  String get fileManagerRefresh => _t('刷新', 'Refresh');
+  String get fileManagerUp => _t('上级目录', 'Parent folder');
+  String get fileManagerNewFolder => _t('新建文件夹', 'New folder');
+  String get fileManagerFolderNameLabel => _t('文件夹名称', 'Folder name');
+  String get fileManagerCreate => _t('创建', 'Create');
+  String get fileManagerRenameFieldLabel => _t('新名称', 'New name');
+  String get fileManagerDeleteTitle => _t('删除确认', 'Delete');
+  String fileManagerDeleteConfirm(String path) =>
+      _t('确定要删除“$path”吗？', 'Delete "$path"?');
+  String get fileManagerDeleteDirectoryWarning => _t(
+    '非空文件夹会被递归删除，且无法恢复。',
+    'Non-empty folders are deleted recursively and cannot be recovered.',
+  );
+  String get fileManagerCriticalWarning => _t(
+    '该路径可能对应实例列表中的配置或源码，修改后可能导致实例无法使用。',
+    'This path may belong to an instance in the list or its source; changes '
+        'may break instances.',
+  );
+  String get fileManagerProtectedHint => _t(
+    '应用关键文件，仅可浏览、预览或下载',
+    'Application-critical file; browse, preview or download only',
+  );
+  String get fileManagerLoadFailed => _t('读取目录失败', 'Failed to load directory');
+  String get fileManagerEmptyDirectory => _t('此文件夹为空', 'This folder is empty');
+  String get fileManagerUpload => _t('上传文件', 'Upload files');
+  String get fileManagerUploading => _t('正在上传…', 'Uploading…');
+  String get fileManagerUploadConflictTitle =>
+      _t('存在同名文件', 'Files already exist');
+  String fileManagerUploadConflictMessage(int count) => _t(
+    '$count 个文件与目标目录中的文件同名，如何处理？',
+    '$count files already exist in the destination. What do you want to do?',
+  );
+  String get fileManagerOverwrite => _t('覆盖', 'Overwrite');
+  String get fileManagerAutoRename => _t('自动重命名', 'Auto rename');
+  String get fileManagerSkip => _t('跳过', 'Skip');
+  String fileManagerUploadSummary(int uploaded, int skipped) => skipped > 0
+      ? _t(
+          '已上传 $uploaded 个文件，跳过 $skipped 个冲突文件',
+          'Uploaded $uploaded files, skipped $skipped conflicts',
+        )
+      : _t('已上传 $uploaded 个文件', 'Uploaded $uploaded files');
+  String get fileManagerDownload => _t('下载', 'Download');
+  String get fileManagerDownloadFolder => _t('打包下载', 'Download as ZIP');
+  String get fileManagerDownloading => _t('正在下载…', 'Downloading…');
+  String fileManagerDownloaded(String path) =>
+      _t('已保存到：$path', 'Saved to: $path');
+  String get fileManagerOpen => _t('打开', 'Open');
+  String get fileManagerDetails => _t('详情', 'Details');
+  String get fileManagerCopy => _t('复制', 'Copy');
+  String get fileManagerCopied => _t('已复制到剪贴板', 'Copied to clipboard');
+  String get fileManagerPreviewLoading => _t('正在加载预览…', 'Loading preview…');
+  String fileManagerPreviewLoadFailed(String detail) =>
+      _t('无法预览：$detail', 'Cannot preview: $detail');
+  String fileManagerTextTruncated(String size) =>
+      _t('文件过大，仅显示前 $size', 'File is too large; showing the first $size');
+  String get fileManagerImageLoadFailed => _t(
+    '图片无法显示，可能已损坏或格式不受支持',
+    'Unable to display the image; it may be corrupted or unsupported',
+  );
+  String get fileManagerFileSize => _t('大小', 'Size');
+  String get fileManagerModified => _t('修改时间', 'Modified');
+  String get fileManagerFileType => _t('类型', 'Type');
+  String get fileManagerOpenWithSystem =>
+      _t('使用系统播放器打开', 'Open with system player');
+  String get fileManagerMediaHint => _t(
+    '音频与视频将通过系统默认播放器打开，不在应用内播放。',
+    'Audio and video open in the system default player.',
+  );
+  String fileManagerOpenExternalFailed(String detail) =>
+      _t('无法打开文件：$detail', 'Unable to open file: $detail');
+  String get fileManagerUnsupportedPreview => _t(
+    '此类型文件不支持应用内预览，可下载后使用其他应用打开。',
+    'In-app preview is not available for this file type. Download it to open '
+        'with another app.',
+  );
+  String get fileManagerKindImage => _t('图片', 'Image');
+  String get fileManagerKindText => _t('文本', 'Text');
+  String get fileManagerKindAudio => _t('音频', 'Audio');
+  String get fileManagerKindVideo => _t('视频', 'Video');
+  String get fileManagerKindOther => _t('文件', 'File');
+  String fileManagerFolderCreated(String name) =>
+      _t('已创建文件夹 $name', 'Created folder $name');
+  String fileManagerRenamedTo(String name) =>
+      _t('已重命名为 $name', 'Renamed to $name');
+  String fileManagerDeleted(String name) => _t('已删除 $name', 'Deleted $name');
   String localStartFailed(String detail) =>
       _t('启动本地实例失败：$detail', 'Failed to start local instance: $detail');
   String localStopFailed(String detail) =>

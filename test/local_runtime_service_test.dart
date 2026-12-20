@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:olivos_companion/data/local_data_archive.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_service.dart';
 import 'package:olivos_companion/data/local_runtime_service_client.dart';
@@ -323,6 +324,128 @@ void main() {
     expect(updated.profile.local?.tag, '1.0.9');
     expect(updated.releaseExecutable?.tag, '1.0.9');
   });
+
+  test('运行时服务支持数据包检查、导出与导入 RPC', () async {
+    final temp = await Directory.systemTemp.createTemp(
+      'olivos-runtime-service-',
+    );
+    addTearDown(() async {
+      if (await temp.exists()) await temp.delete(recursive: true);
+    });
+    final fake = _FakeTransferLocalService();
+    final host = LocalRuntimeServiceHost(
+      service: fake,
+      dataDirectory: temp,
+      acquireLock: () async => true,
+      enableIdleExit: false,
+    );
+    await host.start();
+    final client = LocalInstanceServiceClient(
+      dataDirectory: temp,
+      autoConnect: false,
+    );
+    addTearDown(() async {
+      await client.dispose();
+      await host.close();
+    });
+    await client.ensureConnected();
+
+    final info = await client.inspectInstanceDataArchive('/tmp/info.zip');
+    expect(fake.lastArchivePath, '/tmp/info.zip');
+    expect(info.archivePath, '/tmp/info.zip');
+    expect(info.manifest.tag, '1.0.8-beta.10');
+    expect(info.manifest.runtimeMode, LocalRuntimeMode.release);
+    expect(info.fileCount, 2);
+    expect(info.totalBytes, 30);
+    expect(info.files, ['conf/config.json', 'plugin/conf/db']);
+
+    const profile = InstanceProfile(
+      id: 'local-1',
+      name: 'release',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: '1.0.8-beta.10',
+        sourceDir: '',
+        instanceDir: r'D:\inst',
+        port: 20480,
+        runtimeMode: LocalRuntimeMode.release,
+        executablePath: r'D:\inst\runtime\OlivOS.exe',
+      ),
+    );
+    final exportProgress = <LocalDeploymentProgress>[];
+    final saved = await client.exportInstanceData(
+      profile: profile,
+      destinationPath: '/tmp/out.zip',
+      appVersion: '0.9.0',
+      onProgress: exportProgress.add,
+    );
+    expect(fake.lastExportProfile?.id, 'local-1');
+    expect(fake.lastDestination, '/tmp/out.zip');
+    expect(fake.lastAppVersion, '0.9.0');
+    expect(saved, '/tmp/out.zip');
+    expect(exportProgress.last.isComplete, isTrue);
+
+    final importProgress = <LocalDeploymentProgress>[];
+    final creation = await client.importInstanceData(
+      archivePath: '/tmp/info.zip',
+      instanceId: 'release-1',
+      name: '导入',
+      tag: '1.0.8-beta.10',
+      runtimeMode: LocalRuntimeMode.release,
+      port: 20500,
+      instanceDir: r'D:\inst2',
+      onProgress: importProgress.add,
+    );
+    expect(fake.lastImportArchive, '/tmp/info.zip');
+    expect(fake.lastImportInstanceId, 'release-1');
+    expect(fake.lastImportName, '导入');
+    expect(fake.lastImportTag, '1.0.8-beta.10');
+    expect(fake.lastImportRuntimeMode, LocalRuntimeMode.release);
+    expect(fake.lastImportPort, 20500);
+    expect(fake.lastImportInstanceDir, r'D:\inst2');
+    expect(creation.profile.id, 'release-1');
+    expect(creation.profile.local?.isRelease, isTrue);
+    expect(creation.snapshot, isNull);
+    expect(creation.releaseExecutable?.tag, '1.0.8-beta.10');
+    expect(importProgress.last.isComplete, isTrue);
+  });
+
+  test('数据包信息可完整往返编码', () {
+    final info = LocalInstanceArchiveInfo(
+      archivePath: '/tmp/data.zip',
+      manifest: LocalInstanceArchiveManifest(
+        format: localInstanceArchiveFormat,
+        version: localInstanceArchiveVersion,
+        createdAt: DateTime.utc(2026, 12, 21),
+        instanceName: '测试',
+        tag: '1.0.8-beta.10',
+        runtimeMode: LocalRuntimeMode.release,
+        includedRoots: const ['conf', 'plugin', 'data'],
+        excludedPaths: const ['conf/webui_auth.json'],
+        appVersion: '0.9.0',
+      ),
+      fileCount: 3,
+      totalBytes: 42,
+      skippedCount: 1,
+      files: const ['conf/config.json'],
+    );
+
+    final decoded = decodeInstanceArchiveInfo(encodeInstanceArchiveInfo(info));
+    expect(decoded.archivePath, info.archivePath);
+    expect(decoded.manifest.format, localInstanceArchiveFormat);
+    expect(decoded.manifest.version, 1);
+    expect(decoded.manifest.createdAt, DateTime.utc(2026, 12, 21));
+    expect(decoded.manifest.instanceName, '测试');
+    expect(decoded.manifest.tag, '1.0.8-beta.10');
+    expect(decoded.manifest.runtimeMode, LocalRuntimeMode.release);
+    expect(decoded.manifest.appVersion, '0.9.0');
+    expect(decoded.fileCount, 3);
+    expect(decoded.totalBytes, 42);
+    expect(decoded.skippedCount, 1);
+    expect(decoded.files, ['conf/config.json']);
+    expect(() => decodeInstanceArchiveInfo('bad'), throwsFormatException);
+  });
 }
 
 class _FakeReleaseLocalService extends _FakeLocalService {
@@ -397,6 +520,129 @@ class _FakeReleaseLocalService extends _FakeLocalService {
         executablePath: r'D:\inst\runtime\OlivOS.exe',
       ),
       wasRunning: false,
+    );
+  }
+}
+
+class _FakeTransferLocalService extends _FakeLocalService {
+  String? lastArchivePath;
+  String? lastDestination;
+  String? lastAppVersion;
+  InstanceProfile? lastExportProfile;
+  String? lastImportArchive;
+  String? lastImportInstanceId;
+  String? lastImportName;
+  String? lastImportTag;
+  LocalRuntimeMode? lastImportRuntimeMode;
+  int? lastImportPort;
+  String? lastImportInstanceDir;
+
+  @override
+  Future<LocalInstanceArchiveInfo> inspectInstanceDataArchive(
+    String archivePath, {
+    LocalInstanceArchiveLimits limits = const LocalInstanceArchiveLimits(),
+  }) async {
+    lastArchivePath = archivePath;
+    return LocalInstanceArchiveInfo(
+      archivePath: archivePath,
+      manifest: LocalInstanceArchiveManifest(
+        format: localInstanceArchiveFormat,
+        version: localInstanceArchiveVersion,
+        createdAt: DateTime.utc(2026, 12, 21),
+        instanceName: '测试实例',
+        tag: '1.0.8-beta.10',
+        runtimeMode: LocalRuntimeMode.release,
+        includedRoots: const ['conf', 'plugin', 'data'],
+        excludedPaths: const [],
+        appVersion: '0.9.0',
+      ),
+      fileCount: 2,
+      totalBytes: 30,
+      skippedCount: 0,
+      files: const ['conf/config.json', 'plugin/conf/db'],
+    );
+  }
+
+  @override
+  Future<String> exportInstanceData({
+    required InstanceProfile profile,
+    required String destinationPath,
+    String? appVersion,
+    LocalDeploymentProgressCallback? onProgress,
+  }) async {
+    lastExportProfile = profile;
+    lastDestination = destinationPath;
+    lastAppVersion = appVersion;
+    final tracker = LocalDeploymentProgressTracker(
+      steps: const [LocalDeploymentStep.exportData],
+      onProgress: onProgress ?? (_) {},
+    );
+    tracker.start(LocalDeploymentStep.exportData, progress: 0.2);
+    tracker.update(
+      LocalDeploymentStep.exportData,
+      progress: 0.6,
+      detail: 'conf/config.json',
+    );
+    tracker.complete(LocalDeploymentStep.exportData, detail: destinationPath);
+    return destinationPath;
+  }
+
+  @override
+  Future<LocalInstanceCreation> importInstanceData({
+    required String archivePath,
+    String? instanceId,
+    String? name,
+    String? tag,
+    String? pythonSelection,
+    LocalRuntimeMode? runtimeMode,
+    int? port,
+    String? instanceDir,
+    LocalDeploymentProgressCallback? onProgress,
+  }) async {
+    lastImportArchive = archivePath;
+    lastImportInstanceId = instanceId;
+    lastImportName = name;
+    lastImportTag = tag;
+    lastImportRuntimeMode = runtimeMode;
+    lastImportPort = port;
+    lastImportInstanceDir = instanceDir;
+    final tracker = LocalDeploymentProgressTracker(
+      steps: const [
+        LocalDeploymentStep.importData,
+        LocalDeploymentStep.downloadRelease,
+      ],
+      onProgress: onProgress ?? (_) {},
+    );
+    tracker.start(LocalDeploymentStep.importData, progress: 0.2);
+    tracker.complete(LocalDeploymentStep.importData);
+    tracker.start(LocalDeploymentStep.downloadRelease, progress: 0.5);
+    tracker.complete(LocalDeploymentStep.downloadRelease);
+    const profile = InstanceProfile(
+      id: 'release-1',
+      name: '导入',
+      baseUrl: 'http://127.0.0.1:20500',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: '1.0.8-beta.10',
+        sourceDir: '',
+        instanceDir: r'D:\inst2',
+        port: 20500,
+        runtimeMode: LocalRuntimeMode.release,
+        executablePath: r'D:\inst2\runtime\OlivOS.exe',
+      ),
+    );
+    return const LocalInstanceCreation(
+      profile: profile,
+      password: 'secret',
+      releaseExecutable: ReleaseExecutableInfo(
+        tag: '1.0.8-beta.10',
+        assetName: 'OlivOS-Win-CLI.zip',
+        sha256Digest:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        size: 100,
+        routeId: 'direct',
+        executablePath: r'D:\inst2\runtime\OlivOS.exe',
+      ),
     );
   }
 }

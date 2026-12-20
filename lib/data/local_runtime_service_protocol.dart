@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../models/local_deployment_progress.dart';
+import 'local_data_archive.dart';
 import 'local_instance_runtime.dart';
 import 'release_assets.dart';
 import 'source_repository.dart';
@@ -216,6 +217,59 @@ ReleaseExecutableInfo? decodeReleaseExecutableInfo(Object? raw) {
     size: size,
     routeId: routeId,
     executablePath: executablePath,
+  );
+}
+
+Map<String, Object?> encodeInstanceArchiveInfo(LocalInstanceArchiveInfo info) {
+  return <String, Object?>{
+    'archivePath': info.archivePath,
+    'manifest': info.manifest.toJson(),
+    'fileCount': info.fileCount,
+    'totalBytes': info.totalBytes,
+    'skippedCount': info.skippedCount,
+    'files': info.files,
+  };
+}
+
+LocalInstanceArchiveInfo decodeInstanceArchiveInfo(Object? raw) {
+  if (raw is! Map) {
+    throw const FormatException('Invalid archive info');
+  }
+  final map = Map<String, dynamic>.from(raw);
+  final archivePath = map['archivePath'];
+  final manifestRaw = map['manifest'];
+  final fileCount = map['fileCount'];
+  final totalBytes = map['totalBytes'];
+  final skippedCount = map['skippedCount'];
+  final filesRaw = map['files'];
+  if (archivePath is! String ||
+      manifestRaw is! Map ||
+      fileCount is! int ||
+      totalBytes is! int ||
+      skippedCount is! int) {
+    throw const FormatException('Invalid archive info');
+  }
+  var manifestMap = Map<String, dynamic>.from(manifestRaw);
+  // Normalize JSON-decoded numeric types just in case.
+  manifestMap = <String, dynamic>{
+    ...manifestMap,
+    'version': manifestMap['version'] is int
+        ? manifestMap['version']
+        : int.tryParse('${manifestMap['version']}'),
+  };
+  final files = <String>[];
+  if (filesRaw is List) {
+    for (final item in filesRaw) {
+      if (item is String) files.add(item);
+    }
+  }
+  return LocalInstanceArchiveInfo(
+    archivePath: archivePath,
+    manifest: LocalInstanceArchiveManifest.fromJson(manifestMap),
+    fileCount: fileCount,
+    totalBytes: totalBytes,
+    skippedCount: skippedCount,
+    files: files,
   );
 }
 

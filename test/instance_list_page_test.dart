@@ -283,6 +283,58 @@ void main() {
     expect(find.text('连接远程实例'), findsOneWidget);
     expect(find.text('创建本地实例'), findsOneWidget);
     expect(find.text('从相册选择'), findsOneWidget);
+    expect(find.text('从数据包导入'), findsOneWidget);
+  });
+
+  testWidgets('添加下拉菜单包含从数据包导入，本地实例菜单包含导出运行数据', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: r'D:\OlivOS\sources\1.0.8-beta.10',
+            instanceDir: r'D:\OlivOS\instances\local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('添加选项'));
+    await tester.pumpAndSettle();
+    expect(find.text('从数据包导入'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('导出运行数据'), findsOneWidget);
+
+    await tester.tap(find.text('导出运行数据'));
+    await tester.pumpAndSettle();
+    expect(find.text('压缩包包含账号与插件配置等敏感信息，请妥善保管。'), findsOneWidget);
+    expect(find.byKey(const Key('export-run-data-confirm')), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('export-run-data-confirm')), findsNothing);
+  });
+
+  testWidgets('更多菜单顶层包含文件管理器入口', (tester) async {
+    final store = MemoryInstanceStore();
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('more-menu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('userdata-file-manager')), findsOneWidget);
+    expect(find.text('文件管理器'), findsOneWidget);
+    expect(find.byKey(const Key('settings-submenu')), findsOneWidget);
   });
 
   testWidgets('批量模式导出只包含选中实例', (tester) async {

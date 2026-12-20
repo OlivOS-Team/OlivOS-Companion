@@ -297,16 +297,7 @@ class LocalRuntimeServiceHost {
             instanceDir: params['instanceDir'] as String?,
             onProgress: onProgress,
           );
-          return <String, Object?>{
-            'profile': creation.profile.toJson(),
-            'password': creation.password,
-            'snapshot': creation.snapshot == null
-                ? null
-                : encodeSourceSnapshot(creation.snapshot!),
-            'releaseExecutable': creation.releaseExecutable == null
-                ? null
-                : encodeReleaseExecutableInfo(creation.releaseExecutable!),
-          };
+          return _encodeCreationResult(creation);
         });
       case 'startInstance':
         final profile = _profileFromParams(params);
@@ -400,9 +391,66 @@ class LocalRuntimeServiceHost {
           await service.rebuildEnvironment(profile, onProgress: onProgress);
           return null;
         });
+      case 'inspectInstanceDataArchive':
+        final archivePath = params['archivePath'];
+        if (archivePath is! String || archivePath.isEmpty) {
+          throw const FormatException('Missing archive path');
+        }
+        return encodeInstanceArchiveInfo(
+          await service.inspectInstanceDataArchive(archivePath),
+        );
+      case 'exportInstanceData':
+        final profile = _profileFromParams(params);
+        final destinationPath = params['destinationPath'];
+        if (destinationPath is! String || destinationPath.isEmpty) {
+          throw const FormatException('Missing destination path');
+        }
+        final appVersion = params['appVersion'];
+        return _enqueue(() async {
+          return await service.exportInstanceData(
+            profile: profile,
+            destinationPath: destinationPath,
+            appVersion: appVersion is String ? appVersion : null,
+            onProgress: onProgress,
+          );
+        });
+      case 'importInstanceData':
+        final archivePath = params['archivePath'];
+        if (archivePath is! String || archivePath.isEmpty) {
+          throw const FormatException('Missing archive path');
+        }
+        return _enqueue(() async {
+          final creation = await service.importInstanceData(
+            archivePath: archivePath,
+            instanceId: params['instanceId'] as String?,
+            name: params['name'] as String?,
+            tag: params['tag'] as String?,
+            pythonSelection: params['pythonSelection'] as String?,
+            runtimeMode: params['runtimeMode'] is String
+                ? LocalRuntimeMode.parse(params['runtimeMode'])
+                : null,
+            port: params['port'] is int ? params['port'] as int : null,
+            instanceDir: params['instanceDir'] as String?,
+            onProgress: onProgress,
+          );
+          return _encodeCreationResult(creation);
+        });
       default:
         throw FormatException('Unknown runtime service method: $method');
     }
+  }
+
+  Map<String, Object?> _encodeCreationResult(LocalInstanceCreation creation) {
+    return <String, Object?>{
+      'profile': creation.profile.toJson(),
+      'password': creation.password,
+      'snapshot': creation.snapshot == null
+          ? null
+          : encodeSourceSnapshot(creation.snapshot!),
+      'releaseExecutable': creation.releaseExecutable == null
+          ? null
+          : encodeReleaseExecutableInfo(creation.releaseExecutable!),
+    };
   }
 
   Future<void> _finish() async {

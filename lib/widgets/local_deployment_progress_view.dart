@@ -226,6 +226,8 @@ class LocalDeploymentProgressView extends StatelessWidget {
       LocalDeploymentStep.downloadSource => l10n.localDeployStepDownloadSource,
       LocalDeploymentStep.downloadRelease =>
         l10n.localDeployStepDownloadRelease,
+      LocalDeploymentStep.exportData => l10n.localDeployStepExportData,
+      LocalDeploymentStep.importData => l10n.localDeployStepImportData,
       LocalDeploymentStep.prepareUv => l10n.localDeployStepPrepareUv,
       LocalDeploymentStep.downloadPython => l10n.localDeployStepDownloadPython,
       LocalDeploymentStep.createVenv => l10n.localDeployStepCreateVenv,
