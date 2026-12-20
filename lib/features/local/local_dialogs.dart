@@ -5,8 +5,10 @@ import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/local_deployment_progress.dart';
 import '../../state/local_instances_provider.dart';
 import '../../state/theme_mode_provider.dart';
+import '../../widgets/local_deployment_progress_view.dart';
 
 const _managedPythonVersions = ['3.11', '3.12', '3.13'];
 
@@ -33,7 +35,7 @@ class _LocalInstanceCreateDialogState
   bool _useSystemPython = false;
 
   bool _creating = false;
-  String? _progress;
+  LocalDeploymentProgress? _deploymentProgress;
   String? _error;
 
   @override
@@ -118,7 +120,7 @@ class _LocalInstanceCreateDialogState
     setState(() {
       _creating = true;
       _error = null;
-      _progress = l10n.localPreparingInstance;
+      _deploymentProgress = null;
     });
     try {
       final creation = await ref
@@ -131,8 +133,10 @@ class _LocalInstanceCreateDialogState
             instanceDir: _instanceDirController.text.trim().isEmpty
                 ? null
                 : _instanceDirController.text.trim(),
-            onProgress: (message) {
-              if (mounted) setState(() => _progress = message);
+            onProgress: (progress) {
+              if (mounted) {
+                setState(() => _deploymentProgress = progress);
+              }
             },
           );
       if (mounted) Navigator.of(context).pop(creation.profile);
@@ -230,21 +234,9 @@ class _LocalInstanceCreateDialogState
                   hintText: l10n.localLeaveEmptyForDefault,
                 ),
               ),
-              if (_progress != null && _creating) ...[
+              if (_creating) ...[
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(_progress!, style: theme.textTheme.bodySmall),
-                    ),
-                  ],
-                ),
+                LocalDeploymentProgressView(progress: _deploymentProgress),
               ],
               if (_error != null) ...[
                 const SizedBox(height: 8),

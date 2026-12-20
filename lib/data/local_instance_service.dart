@@ -7,10 +7,12 @@ import '../core/local_instance_paths.dart';
 import '../core/local_paths.dart';
 import '../core/platform_capabilities.dart';
 import '../models/instance_profile.dart';
+import '../models/local_deployment_progress.dart';
 import '../models/local_storage_settings.dart';
 import '../models/network_settings.dart';
 import 'android_local_instance_runtime.dart';
 import 'local_bootstrap.dart';
+import 'local_environment.dart';
 import 'local_instance_runtime.dart';
 import 'local_runtime.dart';
 import 'settings_store.dart';
@@ -86,53 +88,98 @@ class LocalInstanceService {
     required String pythonSelection,
     int? port,
     String? instanceDir,
-    void Function(String message)? onProgress,
+    LocalDeploymentProgressCallback? onProgress,
   }) async {
     if (!localInstancesSupported) {
       throw const LocalInstanceException('当前版本或平台不支持本地 OlivOS 实例');
     }
-    final localStorage = await _settingsStore.loadLocalStorageSettings();
-    final network = await _settingsStore.loadNetworkSettings();
-    final directories = await _directoriesResolver(localStorage);
-    if (usesAndroidLocalRuntime && !androidVerifiedTags.contains(tag.trim())) {
-      throw LocalInstanceException(
-        'Android 完整版仅支持已验证的版本 tag：${androidVerifiedTags.join(', ')}',
+    final tracker = LocalDeploymentProgressTracker(
+      steps: const [LocalDeploymentStep.downloadSource],
+      onProgress: onProgress ?? (_) {},
+    );
+    tracker.start(LocalDeploymentStep.downloadSource, detail: tag.trim());
+    try {
+      final localStorage = await _settingsStore.loadLocalStorageSettings();
+      final network = await _settingsStore.loadNetworkSettings();
+      final directories = await _directoriesResolver(localStorage);
+      if (usesAndroidLocalRuntime &&
+          !androidVerifiedTags.contains(tag.trim())) {
+        throw LocalInstanceException(
+          'Android 完整版仅支持已验证的版本 tag：${androidVerifiedTags.join(', ')}',
+        );
+      }
+      final snapshot = await _sourceRepository.ensureSnapshot(
+        tag: tag,
+        directories: directories,
+        network: network,
+        progress: tracker,
       );
+      tracker.complete(
+        LocalDeploymentStep.downloadSource,
+        detail: snapshot.tag,
+      );
+      final id = _idGenerator();
+      final chosenPort = port ?? await _portAllocator();
+      final selectedInstanceDir =
+          instanceDir != null && instanceDir.trim().isNotEmpty
+          ? instanceDir.trim()
+          : directories.instanceDirectory(id).path;
+      final config = LocalInstanceConfig(
+        tag: snapshot.tag,
+        sourceDir: snapshot.directory,
+        instanceDir: selectedInstanceDir,
+        port: chosenPort,
+        python: pythonSelection.trim().isEmpty
+            ? LocalInstanceConfig.defaultPython
+            : pythonSelection.trim(),
+      );
+      final profile = InstanceProfile(
+        id: id,
+        name: name.trim().isEmpty ? 'OlivOS ${snapshot.tag}' : name.trim(),
+        baseUrl: 'http://127.0.0.1:$chosenPort',
+        autoLogin: true,
+        kind: InstanceKind.local,
+        local: config,
+      );
+      return LocalInstanceCreation(
+        profile: profile,
+        password: LocalBootstrap.generatePassword(),
+        snapshot: snapshot,
+      );
+    } catch (error) {
+      tracker.failActive(detail: '$error');
+      rethrow;
     }
-    final snapshot = await _sourceRepository.ensureSnapshot(
-      tag: tag,
-      directories: directories,
-      network: network,
-      onProgress: onProgress,
-    );
-    final id = _idGenerator();
-    final chosenPort = port ?? await _portAllocator();
-    final selectedInstanceDir =
-        instanceDir != null && instanceDir.trim().isNotEmpty
-        ? instanceDir.trim()
-        : directories.instanceDirectory(id).path;
-    final config = LocalInstanceConfig(
-      tag: snapshot.tag,
-      sourceDir: snapshot.directory,
-      instanceDir: selectedInstanceDir,
-      port: chosenPort,
-      python: pythonSelection.trim().isEmpty
-          ? LocalInstanceConfig.defaultPython
-          : pythonSelection.trim(),
-    );
-    final profile = InstanceProfile(
-      id: id,
-      name: name.trim().isEmpty ? 'OlivOS ${snapshot.tag}' : name.trim(),
-      baseUrl: 'http://127.0.0.1:$chosenPort',
-      autoLogin: true,
-      kind: InstanceKind.local,
-      local: config,
-    );
-    return LocalInstanceCreation(
-      profile: profile,
-      password: LocalBootstrap.generatePassword(),
-      snapshot: snapshot,
-    );
+  }
+
+  /// Whether starting [profile] still needs to deploy the Python environment.
+  Future<bool> requiresDeployment(InstanceProfile profile) async {
+    final config = profile.local;
+    if (config == null) return false;
+    if (!localInstancesSupported || usesAndroidLocalRuntime) return false;
+    final paths = LocalInstancePaths(config);
+    final venvPython = File(paths.pythonExecutable(isWindows: _isWindows));
+    if (!await venvPython.exists()) return true;
+    final marker = File(p.join(paths.venvDirectory, '.deps.json'));
+    if (!await marker.exists()) return true;
+    return false;
+  }
+
+  List<LocalDeploymentStep> _desktopDeploymentSteps(
+    LocalInstanceConfig config,
+  ) {
+    final selection = config.python.trim().isEmpty
+        ? managedPythonTag(LocalRuntimeManager.defaultManagedPython)
+        : config.python.trim();
+    final managedVersion = managedPythonVersion(selection);
+    return <LocalDeploymentStep>[
+      LocalDeploymentStep.downloadSource,
+      LocalDeploymentStep.prepareUv,
+      if (managedVersion != null) LocalDeploymentStep.downloadPython,
+      LocalDeploymentStep.createVenv,
+      LocalDeploymentStep.installDependencies,
+      LocalDeploymentStep.startInstance,
+    ];
   }
 
   /// Prepares the venv and starts [profile] (must be a local instance).
@@ -140,42 +187,72 @@ class LocalInstanceService {
     required InstanceProfile profile,
     required String password,
     String? language,
-    void Function(String message)? onProgress,
+    LocalDeploymentProgressCallback? onProgress,
   }) async {
     final config = profile.local;
     if (config == null) {
       throw const LocalInstanceException('实例缺少本地配置');
     }
-    final localStorage = await _settingsStore.loadLocalStorageSettings();
-    final network = await _settingsStore.loadNetworkSettings();
-    final directories = await _directoriesResolver(localStorage);
+    final tracker = LocalDeploymentProgressTracker(
+      steps: usesAndroidLocalRuntime
+          ? const [LocalDeploymentStep.startInstance]
+          : _desktopDeploymentSteps(config),
+      onProgress: onProgress ?? (_) {},
+    );
     if (usesAndroidLocalRuntime) {
+      tracker.start(
+        LocalDeploymentStep.startInstance,
+        detail: 'http://127.0.0.1:${config.port}',
+      );
+      try {
+        final localStorage = await _settingsStore.loadLocalStorageSettings();
+        final network = await _settingsStore.loadNetworkSettings();
+        final directories = await _directoriesResolver(localStorage);
+        await _runtime.start(
+          profile: profile,
+          pythonExecutable: '',
+          directories: directories,
+          network: network,
+          password: password,
+          language: language,
+        );
+        tracker.complete(LocalDeploymentStep.startInstance);
+      } catch (error) {
+        tracker.failActive(detail: '$error');
+        rethrow;
+      }
+      return;
+    }
+    tracker.complete(LocalDeploymentStep.downloadSource, detail: config.tag);
+    try {
+      final localStorage = await _settingsStore.loadLocalStorageSettings();
+      final network = await _settingsStore.loadNetworkSettings();
+      final directories = await _directoriesResolver(localStorage);
+      final paths = LocalInstancePaths(config);
+      final pythonExecutable = await _runtimeManager.prepareEnvironment(
+        paths: paths,
+        config: config,
+        directories: directories,
+        network: network,
+        progress: tracker,
+      );
+      tracker.start(
+        LocalDeploymentStep.startInstance,
+        detail: 'http://127.0.0.1:${config.port}',
+      );
       await _runtime.start(
         profile: profile,
-        pythonExecutable: '',
+        pythonExecutable: pythonExecutable,
         directories: directories,
         network: network,
         password: password,
         language: language,
       );
-      return;
+      tracker.complete(LocalDeploymentStep.startInstance);
+    } catch (error) {
+      tracker.failActive(detail: '$error');
+      rethrow;
     }
-    final paths = LocalInstancePaths(config);
-    final pythonExecutable = await _runtimeManager.prepareEnvironment(
-      paths: paths,
-      config: config,
-      directories: directories,
-      network: network,
-      onProgress: onProgress,
-    );
-    await _runtime.start(
-      profile: profile,
-      pythonExecutable: pythonExecutable,
-      directories: directories,
-      network: network,
-      password: password,
-      language: language,
-    );
   }
 
   Future<
@@ -271,60 +348,89 @@ class LocalInstanceService {
 
   Future<void> rebuildEnvironment(
     InstanceProfile profile, {
-    void Function(String message)? onProgress,
+    LocalDeploymentProgressCallback? onProgress,
   }) async {
     _ensureDesktopEnvironment();
     final context = await _localContext(profile);
+    final steps = _desktopDeploymentSteps(context.config)
+        .where((step) => step != LocalDeploymentStep.startInstance)
+        .toList();
+    final tracker = LocalDeploymentProgressTracker(
+      steps: steps,
+      onProgress: onProgress ?? (_) {},
+    );
     final venvDirectory = Directory(context.paths.venvDirectory);
     if (await venvDirectory.exists()) {
       await venvDirectory.delete(recursive: true);
     }
-    await _runtimeManager.prepareEnvironment(
-      paths: context.paths,
-      config: context.config,
-      directories: context.directories,
-      network: context.network,
-      forceDependencies: true,
-      onProgress: onProgress,
-    );
+    try {
+      await _runtimeManager.prepareEnvironment(
+        paths: context.paths,
+        config: context.config,
+        directories: context.directories,
+        network: context.network,
+        forceDependencies: true,
+        progress: tracker,
+      );
+    } catch (error) {
+      tracker.failActive(detail: '$error');
+      rethrow;
+    }
   }
 
   Future<LocalInstanceUpdateResult> updateInstanceSource({
     required InstanceProfile profile,
     required String tag,
-    void Function(String message)? onProgress,
+    LocalDeploymentProgressCallback? onProgress,
   }) async {
     _ensureDesktopEnvironment();
     final context = await _localContext(profile);
-    final state = _runtime.stateOf(profile.id);
-    final wasRunning = state.isRunning;
-    if (state.isRunning || state.isTransitioning) {
-      await _runtime.stop(profile.id);
+    final steps = _desktopDeploymentSteps(context.config)
+        .where((step) => step != LocalDeploymentStep.startInstance)
+        .toList();
+    final tracker = LocalDeploymentProgressTracker(
+      steps: steps,
+      onProgress: onProgress ?? (_) {},
+    );
+    tracker.start(LocalDeploymentStep.downloadSource, detail: tag.trim());
+    try {
+      final state = _runtime.stateOf(profile.id);
+      final wasRunning = state.isRunning;
+      if (state.isRunning || state.isTransitioning) {
+        await _runtime.stop(profile.id);
+      }
+      final snapshot = await _sourceRepository.ensureSnapshot(
+        tag: tag,
+        directories: context.directories,
+        network: context.network,
+        progress: tracker,
+      );
+      tracker.complete(
+        LocalDeploymentStep.downloadSource,
+        detail: snapshot.tag,
+      );
+      final newConfig = context.config.copyWith(
+        tag: snapshot.tag,
+        sourceDir: snapshot.directory,
+      );
+      final newProfile = profile.copyWith(local: newConfig);
+      await _runtimeManager.prepareEnvironment(
+        paths: LocalInstancePaths(newConfig),
+        config: newConfig,
+        directories: context.directories,
+        network: context.network,
+        forceDependencies: true,
+        progress: tracker,
+      );
+      return LocalInstanceUpdateResult(
+        profile: newProfile,
+        snapshot: snapshot,
+        wasRunning: wasRunning,
+      );
+    } catch (error) {
+      tracker.failActive(detail: '$error');
+      rethrow;
     }
-    final snapshot = await _sourceRepository.ensureSnapshot(
-      tag: tag,
-      directories: context.directories,
-      network: context.network,
-      onProgress: onProgress,
-    );
-    final newConfig = context.config.copyWith(
-      tag: snapshot.tag,
-      sourceDir: snapshot.directory,
-    );
-    final newProfile = profile.copyWith(local: newConfig);
-    await _runtimeManager.prepareEnvironment(
-      paths: LocalInstancePaths(newConfig),
-      config: newConfig,
-      directories: context.directories,
-      network: context.network,
-      forceDependencies: true,
-      onProgress: onProgress,
-    );
-    return LocalInstanceUpdateResult(
-      profile: newProfile,
-      snapshot: snapshot,
-      wasRunning: wasRunning,
-    );
   }
 
   Future<void> stopInstance(String instanceId) => _runtime.stop(instanceId);

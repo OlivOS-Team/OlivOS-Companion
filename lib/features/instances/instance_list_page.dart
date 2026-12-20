@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,12 +15,14 @@ import '../../l10n/app_error_localizations.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/app_language.dart';
 import '../../models/instance_profile.dart';
+import '../../models/local_deployment_progress.dart';
 import '../../state/instances_provider.dart';
 import '../../state/language_mode_provider.dart';
 import '../../state/local_instances_provider.dart';
 import '../../state/theme_mode_provider.dart';
 import '../../widgets/app_menu.dart';
 import '../about/about_dialog.dart';
+import '../local/local_deployment_progress_dialog.dart';
 import '../local/local_dialogs.dart';
 import '../local/local_package_dialog.dart';
 import '../local/local_settings_dialog.dart';
@@ -722,7 +726,36 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
   }) async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(SnackBar(content: Text(l10n.localStartingInstance)));
+    var needsDeployment = false;
+    try {
+      needsDeployment = await ref
+          .read(localInstanceServiceProvider)
+          .requiresDeployment(profile);
+    } catch (_) {
+      needsDeployment = false;
+    }
+    if (!context.mounted) return;
+    ValueNotifier<LocalDeploymentProgress?>? progressNotifier;
+    Future<void>? dialogFuture;
+    var dialogOpen = false;
+    if (needsDeployment) {
+      final notifier = ValueNotifier<LocalDeploymentProgress?>(null);
+      progressNotifier = notifier;
+      dialogOpen = true;
+      dialogFuture = showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => LocalDeploymentProgressDialog(
+          profileName: profile.name,
+          progress: notifier,
+        ),
+      );
+      unawaited(dialogFuture.whenComplete(() => dialogOpen = false));
+    } else {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.localStartingInstance)),
+      );
+    }
     try {
       final locale = Localizations.localeOf(context);
       await ref
@@ -730,12 +763,31 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           .start(
             profile: profile,
             language: locale.languageCode == 'zh' ? 'zh-CN' : 'en-US',
+            onProgress: progressNotifier == null
+                ? null
+                : (progress) => progressNotifier!.value = progress,
           );
+      if (dialogOpen && context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        dialogOpen = false;
+        if (dialogFuture != null) await dialogFuture;
+      }
       if (!context.mounted) return;
       if (openAfterStart) {
         await _openInstance(context, ref, profile);
       }
     } catch (error) {
+      if (dialogOpen && context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        dialogOpen = false;
+      }
+      if (dialogFuture != null) {
+        try {
+          await dialogFuture;
+        } catch (_) {
+          // Ignore dialog dismissal errors.
+        }
+      }
       if (!context.mounted) return;
       messenger.showSnackBar(
         SnackBar(content: Text(l10n.localStartFailed('$error'))),

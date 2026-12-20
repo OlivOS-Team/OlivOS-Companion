@@ -6,6 +6,7 @@ import '../data/local_instance_runtime.dart';
 import '../data/local_instance_service.dart';
 import '../data/source_repository.dart';
 import '../models/instance_profile.dart';
+import '../models/local_deployment_progress.dart';
 import 'instances_provider.dart';
 import 'theme_mode_provider.dart';
 
@@ -48,7 +49,7 @@ class LocalInstanceStatesNotifier
     required String pythonSelection,
     int? port,
     String? instanceDir,
-    void Function(String message)? onProgress,
+    LocalDeploymentProgressCallback? onProgress,
   }) async {
     final service = ref.read(localInstanceServiceProvider);
     final creation = await service.createInstance(
@@ -71,7 +72,7 @@ class LocalInstanceStatesNotifier
   Future<void> start({
     required InstanceProfile profile,
     String? language,
-    void Function(String message)? onProgress,
+    LocalDeploymentProgressCallback? onProgress,
   }) async {
     final store = ref.read(instanceStoreProvider);
     final password = await store.readPassword(profile.id) ?? '';
@@ -94,7 +95,7 @@ class LocalInstanceStatesNotifier
   Future<void> updateSource({
     required InstanceProfile profile,
     required String tag,
-    void Function(String message)? onProgress,
+    LocalDeploymentProgressCallback? onProgress,
   }) async {
     final service = ref.read(localInstanceServiceProvider);
     final result = await service.updateInstanceSource(

@@ -5,9 +5,11 @@ import '../../core/source_channel.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/instance_profile.dart';
+import '../../models/local_deployment_progress.dart';
 import '../../models/local_storage_settings.dart';
 import '../../state/local_instances_provider.dart';
 import '../../state/theme_mode_provider.dart';
+import '../../widgets/local_deployment_progress_view.dart';
 
 class LocalSourceUpdateDialog extends ConsumerStatefulWidget {
   const LocalSourceUpdateDialog({super.key, required this.profile});
@@ -26,7 +28,7 @@ class _LocalSourceUpdateDialogState
   bool _loading = true;
   bool _updating = false;
   String? _error;
-  String? _progress;
+  LocalDeploymentProgress? _deploymentProgress;
   String? _selectedTag;
 
   @override
@@ -78,7 +80,7 @@ class _LocalSourceUpdateDialogState
     setState(() {
       _updating = true;
       _error = null;
-      _progress = l10n.localUpdateSourceAction;
+      _deploymentProgress = null;
     });
     try {
       await ref
@@ -86,8 +88,10 @@ class _LocalSourceUpdateDialogState
           .updateSource(
             profile: widget.profile,
             tag: tag,
-            onProgress: (message) {
-              if (mounted) setState(() => _progress = message);
+            onProgress: (progress) {
+              if (mounted) {
+                setState(() => _deploymentProgress = progress);
+              }
             },
           );
       if (mounted) Navigator.of(context).pop(tag);
@@ -166,23 +170,10 @@ class _LocalSourceUpdateDialogState
                             ? null
                             : (value) => setState(() => _selectedTag = value),
                       ),
-                    if (_updating && _progress != null) ...[
+                    if (_updating) ...[
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _progress!,
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ),
-                        ],
+                      LocalDeploymentProgressView(
+                        progress: _deploymentProgress,
                       ),
                     ],
                     if (_error != null) ...[

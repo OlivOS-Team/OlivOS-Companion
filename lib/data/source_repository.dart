@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../core/local_paths.dart';
+import '../models/local_deployment_progress.dart';
 import '../models/network_settings.dart';
 import 'network_client.dart';
 
@@ -184,7 +185,7 @@ class SourceRepository {
     required String tag,
     required LocalDirectories directories,
     NetworkSettings network = const NetworkSettings(),
-    void Function(String message)? onProgress,
+    LocalDeploymentProgressSink? progress,
   }) async {
     final trimmedTag = tag.trim();
     if (trimmedTag.isEmpty) {
@@ -200,10 +201,23 @@ class SourceRepository {
     if (cached != null) return cached;
 
     return _withClient(network, (client) async {
-      onProgress?.call('Resolving tag $trimmedTag');
+      progress?.update(
+        LocalDeploymentStep.downloadSource,
+        progress: 0.01,
+        detail: trimmedTag,
+      );
       final resolved = await _resolveTag(client, trimmedTag, network);
-      onProgress?.call('Loading file tree');
+      progress?.update(
+        LocalDeploymentStep.downloadSource,
+        progress: 0.05,
+        detail: trimmedTag,
+      );
       final expectedFiles = await _loadTree(client, resolved.treeSha, network);
+      progress?.update(
+        LocalDeploymentStep.downloadSource,
+        progress: 0.1,
+        detail: trimmedTag,
+      );
 
       final archiveTarget = Uri.parse(
         'https://github.com/$owner/$repo/archive/refs/tags/'
@@ -220,25 +234,33 @@ class SourceRepository {
 
       final attempts = <String>[];
       for (final route in routes) {
-        onProgress?.call('Downloading $trimmedTag via ${route.name}');
+        progress?.update(
+          LocalDeploymentStep.downloadSource,
+          progress: 0.12,
+          detail: '$trimmedTag · ${route.name}',
+        );
         Directory? tempDirectory;
         try {
-          final response = await client
-              .get(route.uri, headers: _downloadHeaders)
-              .timeout(requestTimeout);
-          if (response.statusCode != 200) {
-            throw SourceException(
-              SourceFailure.network,
-              'HTTP ${response.statusCode}',
-            );
-          }
-          final archiveBytes = response.bodyBytes;
-          if (archiveBytes.isEmpty) {
-            throw const SourceException(
-              SourceFailure.network,
-              'Empty archive response',
-            );
-          }
+          final archiveBytes = await _downloadArchiveBytes(
+            client: client,
+            uri: route.uri,
+            headers: _downloadHeaders,
+            timeout: requestTimeout,
+            onProgress: (fraction, received, total) {
+              progress?.update(
+                LocalDeploymentStep.downloadSource,
+                progress: 0.12 + 0.72 * fraction,
+                detail:
+                    '$trimmedTag · ${route.name} · '
+                    '${formatProgressBytes(received, total)}',
+              );
+            },
+          );
+          progress?.update(
+            LocalDeploymentStep.downloadSource,
+            progress: 0.86,
+            detail: trimmedTag,
+          );
           await directories.sources.create(recursive: true);
           tempDirectory = await Directory(
             p.join(
@@ -251,6 +273,11 @@ class SourceRepository {
             archiveBytes: archiveBytes,
             targetDirectory: tempDirectory,
             expectedFiles: expectedFiles,
+          );
+          progress?.update(
+            LocalDeploymentStep.downloadSource,
+            progress: 0.98,
+            detail: trimmedTag,
           );
 
           final finalDirectory = Directory(
@@ -289,6 +316,47 @@ class SourceRepository {
         attempts: attempts,
       );
     });
+  }
+
+  Future<List<int>> _downloadArchiveBytes({
+    required http.Client client,
+    required Uri uri,
+    required Map<String, String> headers,
+    required Duration timeout,
+    required void Function(double fraction, int received, int? total)
+    onProgress,
+  }) async {
+    final request = http.Request('GET', uri)..headers.addAll(headers);
+    final response = await client.send(request).timeout(timeout);
+    if (response.statusCode != 200) {
+      await response.stream.drain<void>();
+      throw SourceException(
+        SourceFailure.network,
+        'HTTP ${response.statusCode}',
+      );
+    }
+    final total = response.contentLength;
+    final builder = BytesBuilder(copy: false);
+    var received = 0;
+    var lastFraction = -1.0;
+    await for (final chunk in response.stream.timeout(timeout)) {
+      builder.add(chunk);
+      received += chunk.length;
+      if (total != null && total > 0) {
+        final fraction = (received / total).clamp(0.0, 1.0);
+        if (fraction - lastFraction >= 0.01 || received == total) {
+          lastFraction = fraction;
+          onProgress(fraction, received, total);
+        }
+      }
+    }
+    if (received == 0) {
+      throw const SourceException(
+        SourceFailure.network,
+        'Empty archive response',
+      );
+    }
+    return builder.takeBytes();
   }
 
   Future<T> _apiRequest<T>(

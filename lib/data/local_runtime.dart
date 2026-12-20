@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ffi' show Abi;
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
@@ -10,6 +11,7 @@ import 'package:path/path.dart' as p;
 import '../core/local_instance_paths.dart';
 import '../core/local_paths.dart';
 import '../models/instance_profile.dart';
+import '../models/local_deployment_progress.dart';
 import '../models/network_settings.dart';
 import 'local_environment.dart';
 import 'managed_python.dart';
@@ -73,7 +75,7 @@ class LocalRuntimeManager {
     required LocalDirectories directories,
     NetworkSettings network = const NetworkSettings(),
     bool forceDependencies = false,
-    void Function(String message)? onProgress,
+    LocalDeploymentProgressSink? progress,
   }) async {
     final proxyEndpoint = await resolveProxyEndpoint(network);
     final env = buildLocalInstanceEnvironment(
@@ -87,37 +89,77 @@ class LocalRuntimeManager {
         ? managedPythonTag(defaultManagedPython)
         : config.python.trim();
     final managedVersion = managedPythonVersion(selection);
+    final venvExists = await File(venvPython).exists();
+    final depsReady =
+        !forceDependencies && await _depsMarkerCurrent(paths, config);
 
-    if (!await File(venvPython).exists()) {
-      onProgress?.call('Preparing Python environment');
-      final uv = await _ensureUv(
+    String? uv;
+    if (!venvExists || !depsReady) {
+      progress?.start(LocalDeploymentStep.prepareUv, progress: 0, detail: 'uv');
+      uv = await _ensureUv(
         directories: directories,
         network: network,
         env: env,
-        onProgress: onProgress,
+        onProgress: (fraction, received, total) {
+          progress?.update(
+            LocalDeploymentStep.prepareUv,
+            progress: fraction == null ? null : 0.85 * fraction,
+            detail: 'uv · ${formatProgressBytes(received, total)}',
+          );
+        },
       );
+      progress?.complete(LocalDeploymentStep.prepareUv, detail: 'uv');
+    } else {
+      progress?.complete(LocalDeploymentStep.prepareUv, detail: 'uv');
+    }
+
+    String? managedPythonDetail;
+    if (!venvExists) {
       if (managedVersion != null) {
+        progress?.start(
+          LocalDeploymentStep.downloadPython,
+          progress: 0,
+          detail: 'Python $managedVersion',
+        );
         var concretePython = await _findInstalledManagedPython(
           directories,
           managedVersion,
         );
         if (concretePython == null) {
-          onProgress?.call('Installing Python $managedVersion');
           concretePython = await _installManagedPython(
             directories: directories,
             network: network,
             version: managedVersion,
-            onProgress: onProgress,
+            progress: progress,
+          );
+        } else {
+          progress?.update(
+            LocalDeploymentStep.downloadPython,
+            progress: 1,
+            detail: _managedPythonDetail(concretePython, managedVersion),
           );
         }
-        await _runUv(uv, [
+        managedPythonDetail = _managedPythonDetail(
+          concretePython,
+          managedVersion,
+        );
+        progress?.complete(
+          LocalDeploymentStep.downloadPython,
+          detail: managedPythonDetail,
+        );
+        progress?.start(
+          LocalDeploymentStep.createVenv,
+          detail: managedPythonDetail,
+        );
+        await _runUv(uv!, [
           'venv',
           '--python',
           concretePython,
           paths.venvDirectory,
         ], env: env);
       } else {
-        await _runUv(uv, [
+        progress?.start(LocalDeploymentStep.createVenv, detail: selection);
+        await _runUv(uv!, [
           'venv',
           '--python',
           selection,
@@ -129,6 +171,29 @@ class LocalRuntimeManager {
           'Python environment was not created: $venvPython',
         );
       }
+      progress?.complete(
+        LocalDeploymentStep.createVenv,
+        detail: managedPythonDetail ?? selection,
+      );
+    } else {
+      if (managedVersion != null) {
+        final concretePython = await _findInstalledManagedPython(
+          directories,
+          managedVersion,
+        );
+        managedPythonDetail = _managedPythonDetail(
+          concretePython,
+          managedVersion,
+        );
+        progress?.complete(
+          LocalDeploymentStep.downloadPython,
+          detail: managedPythonDetail,
+        );
+      }
+      progress?.complete(
+        LocalDeploymentStep.createVenv,
+        detail: managedPythonDetail ?? selection,
+      );
     }
 
     if (managedVersion != null) {
@@ -144,17 +209,49 @@ class LocalRuntimeManager {
       }
     }
 
-    await _ensureDependencies(
-      paths: paths,
-      config: config,
-      directories: directories,
-      network: network,
-      venvPython: venvPython,
-      env: env,
-      force: forceDependencies,
-      onProgress: onProgress,
-    );
+    if (!depsReady) {
+      progress?.start(LocalDeploymentStep.installDependencies);
+      await _ensureDependencies(
+        paths: paths,
+        config: config,
+        directories: directories,
+        venvPython: venvPython,
+        env: env,
+        uv: uv!,
+      );
+      progress?.complete(LocalDeploymentStep.installDependencies);
+    } else {
+      progress?.complete(LocalDeploymentStep.installDependencies);
+    }
     return venvPython;
+  }
+
+  String _managedPythonDetail(String? executable, String version) {
+    if (executable == null) return 'Python $version';
+    final match = RegExp(r'python-(\d+\.\d+\.\d+)')
+        .firstMatch(executable.replaceAll('\\', '/'));
+    return match != null ? 'Python ${match.group(1)}' : 'Python $version';
+  }
+
+  Future<bool> _depsMarkerCurrent(
+    LocalInstancePaths paths,
+    LocalInstanceConfig config,
+  ) async {
+    final markerFile = File(p.join(paths.venvDirectory, '.deps.json'));
+    if (!await markerFile.exists()) return false;
+    final requirement = buildSourceRequirement(
+      config.sourceDir,
+      isWindows: _isWindows,
+    );
+    try {
+      final decoded = jsonDecode(await markerFile.readAsString());
+      return decoded is Map &&
+          decoded['tag'] == config.tag &&
+          decoded['sourceDir'] == config.sourceDir &&
+          decoded['requirement'] == requirement;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Locates a concrete managed CPython installation for [version] under the
@@ -227,11 +324,15 @@ class LocalRuntimeManager {
     required LocalDirectories directories,
     required NetworkSettings network,
     required String version,
-    void Function(String message)? onProgress,
+    LocalDeploymentProgressSink? progress,
   }) async {
     final client = await _clientProvider(network);
     try {
-      onProgress?.call('Resolving Python $version');
+      progress?.update(
+        LocalDeploymentStep.downloadPython,
+        progress: 0.01,
+        detail: 'Python $version',
+      );
       final release = await _fetchPythonRelease(
         client: client,
         network: network,
@@ -248,7 +349,11 @@ class LocalRuntimeManager {
           'No Python $version build available for this platform',
         );
       }
-      onProgress?.call('Downloading Python ${asset.version}');
+      progress?.update(
+        LocalDeploymentStep.downloadPython,
+        progress: 0.04,
+        detail: 'Python ${asset.version}',
+      );
       final bytes = await _downloadBytes(
         client: client,
         target: asset.url,
@@ -256,9 +361,25 @@ class LocalRuntimeManager {
         headers: const <String, String>{'User-Agent': 'OlivOS-Companion'},
         timeout: const Duration(minutes: 15),
         failurePrefix: 'Failed to download Python ${asset.version}',
+        onProgress: (fraction, received, total) {
+          progress?.update(
+            LocalDeploymentStep.downloadPython,
+            progress: fraction == null
+                ? null
+                : 0.04 + 0.78 * fraction.clamp(0.0, 1.0),
+            detail:
+                'Python ${asset.version} · '
+                '${formatProgressBytes(received, total)}',
+          );
+        },
       );
       final expectedDigest = asset.sha256Digest;
       if (expectedDigest != null) {
+        progress?.update(
+          LocalDeploymentStep.downloadPython,
+          progress: 0.83,
+          detail: 'Python ${asset.version}',
+        );
         final actualDigest = sha256.convert(bytes).toString();
         if (actualDigest.toLowerCase() != expectedDigest.toLowerCase()) {
           throw LocalRuntimeException(
@@ -266,7 +387,11 @@ class LocalRuntimeManager {
           );
         }
       }
-      onProgress?.call('Extracting Python ${asset.version}');
+      progress?.update(
+        LocalDeploymentStep.downloadPython,
+        progress: 0.86,
+        detail: 'Python ${asset.version}',
+      );
       final pythonRoot = Directory(p.join(directories.runtimes.path, 'python'));
       await pythonRoot.create(recursive: true);
       final finalDirectory = Directory(
@@ -342,6 +467,11 @@ class LocalRuntimeManager {
           'Python installation is incomplete: $finalExecutable',
         );
       }
+      progress?.update(
+        LocalDeploymentStep.downloadPython,
+        progress: 0.99,
+        detail: 'Python ${asset.version}',
+      );
       return finalExecutable;
     } finally {
       client.close();
@@ -391,23 +521,46 @@ class LocalRuntimeManager {
     required Map<String, String> headers,
     required Duration timeout,
     required String failurePrefix,
+    void Function(double? fraction, int received, int? total)? onProgress,
   }) async {
     final routes = network.downloadRoutes(target);
     final attempts = <String>[];
     for (final route in routes) {
       try {
-        final response = await client
-            .get(route.uri, headers: headers)
-            .timeout(timeout);
+        final request = http.Request('GET', route.uri)..headers.addAll(headers);
+        final response = await client.send(request).timeout(timeout);
         if (response.statusCode != 200) {
+          await response.stream.drain<void>();
           attempts.add('${route.id}: HTTP ${response.statusCode}');
           continue;
         }
-        if (response.bodyBytes.isEmpty) {
+        final total = response.contentLength;
+        final builder = BytesBuilder(copy: false);
+        var received = 0;
+        var lastFraction = -1.0;
+        var lastReportedBytes = 0;
+        await for (final chunk in response.stream.timeout(timeout)) {
+          builder.add(chunk);
+          received += chunk.length;
+          if (total != null && total > 0) {
+            final fraction = (received / total).clamp(0.0, 1.0);
+            if (fraction - lastFraction >= 0.01 || received == total) {
+              lastFraction = fraction;
+              onProgress?.call(fraction, received, total);
+            }
+          } else if (received - lastReportedBytes >= 512 * 1024) {
+            lastReportedBytes = received;
+            onProgress?.call(null, received, null);
+          }
+        }
+        if (received == 0) {
           attempts.add('${route.id}: empty response');
           continue;
         }
-        return response.bodyBytes;
+        if (total != null && total > 0 && lastFraction < 1) {
+          onProgress?.call(1, received, total);
+        }
+        return builder.takeBytes();
       } catch (error) {
         attempts.add('${route.id}: $error');
       }
@@ -594,36 +747,14 @@ class LocalRuntimeManager {
     required LocalInstancePaths paths,
     required LocalInstanceConfig config,
     required LocalDirectories directories,
-    required NetworkSettings network,
     required String venvPython,
     required Map<String, String> env,
-    required bool force,
-    void Function(String message)? onProgress,
+    required String uv,
   }) async {
     final markerFile = File(p.join(paths.venvDirectory, '.deps.json'));
     final requirement = buildSourceRequirement(
       config.sourceDir,
       isWindows: _isWindows,
-    );
-    if (!force && await markerFile.exists()) {
-      try {
-        final decoded = jsonDecode(await markerFile.readAsString());
-        if (decoded is Map &&
-            decoded['tag'] == config.tag &&
-            decoded['sourceDir'] == config.sourceDir &&
-            decoded['requirement'] == requirement) {
-          return;
-        }
-      } catch (_) {
-        // Invalid marker: reinstall below.
-      }
-    }
-    onProgress?.call('Installing OlivOS dependencies');
-    final uv = await _ensureUv(
-      directories: directories,
-      network: network,
-      env: env,
-      onProgress: null,
     );
     // setuptools/uv builds the project in place (egg-info/build), so install
     // from a temporary copy to keep the shared source snapshot pristine.
@@ -690,14 +821,13 @@ class LocalRuntimeManager {
     required LocalDirectories directories,
     required NetworkSettings network,
     required Map<String, String> env,
-    void Function(String message)? onProgress,
+    void Function(double? fraction, int received, int? total)? onProgress,
   }) async {
     if (uvExecutableOverride != null) return uvExecutableOverride!;
     final exeName = _isWindows ? 'uv.exe' : 'uv';
     final target = File(p.join(directories.runtimes.path, 'uv', exeName));
     if (await target.exists()) return target.path;
 
-    onProgress?.call('Downloading uv');
     final asset = uvAssetName(
       isWindows: _isWindows,
       isMacOS: _isMacOS,
@@ -706,25 +836,17 @@ class LocalRuntimeManager {
     final targetUri = Uri.parse('$_uvDownloadBase$asset');
     final client = await _clientProvider(network);
     try {
-      final routes = network.downloadRoutes(targetUri);
-      final attempts = <String>[];
-      for (final route in routes) {
-        try {
-          final response = await client
-              .get(route.uri)
-              .timeout(const Duration(minutes: 15));
-          if (response.statusCode != 200) {
-            throw LocalRuntimeException('HTTP ${response.statusCode}');
-          }
-          await _extractUv(response.bodyBytes, asset, target);
-          return target.path;
-        } catch (error) {
-          attempts.add('${route.id}: $error');
-        }
-      }
-      throw LocalRuntimeException(
-        'Failed to download uv. Attempts: ${attempts.join('; ')}',
+      final bytes = await _downloadBytes(
+        client: client,
+        target: targetUri,
+        network: network,
+        headers: const <String, String>{},
+        timeout: const Duration(minutes: 15),
+        failurePrefix: 'Failed to download uv',
+        onProgress: onProgress,
       );
+      await _extractUv(bytes, asset, target);
+      return target.path;
     } finally {
       client.close();
     }

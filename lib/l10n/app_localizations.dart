@@ -376,6 +376,26 @@ class AppLocalizations {
       _t('创建本地实例失败：$detail', 'Failed to create local instance: $detail');
   String get localStartingInstance =>
       _t('正在启动本地实例…', 'Starting local instance…');
+  String localDeployingTitle(String name) =>
+      _t('正在部署 $name', 'Deploying $name');
+  String get localDeployProgressOverall => _t('总体进度', 'Overall progress');
+  String get localDeployProgressCurrent => _t('当前步骤', 'Current step');
+  String localDeployProgressCount(int done, int total) =>
+      _t('已完成 $done/$total 步', '$done of $total steps done');
+  String get localDeployStepDownloadSource =>
+      _t('下载 OlivOS', 'Download OlivOS');
+  String get localDeployStepPrepareUv => _t('准备 uv', 'Prepare uv');
+  String get localDeployStepDownloadPython =>
+      _t('下载 Python', 'Download Python');
+  String get localDeployStepCreateVenv =>
+      _t('创建虚拟环境（pip）', 'Create virtual environment (pip)');
+  String get localDeployStepInstallDependencies =>
+      _t('安装依赖', 'Install dependencies');
+  String get localDeployStepStartInstance => _t('启动实例', 'Start instance');
+  String get localDeployStepPending => _t('等待中', 'Pending');
+  String get localDeployStepActive => _t('进行中', 'In progress');
+  String get localDeployStepDone => _t('已完成', 'Done');
+  String get localDeployStepFailed => _t('失败', 'Failed');
   String localStartFailed(String detail) =>
       _t('启动本地实例失败：$detail', 'Failed to start local instance: $detail');
   String localStopFailed(String detail) =>
