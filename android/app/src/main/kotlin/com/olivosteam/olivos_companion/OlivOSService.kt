@@ -47,21 +47,7 @@ class OlivOSService : Service() {
             started = true
             Thread({
                 try {
-                    val runner = Class.forName(
-                        "com.olivosteam.olivos_companion.AndroidPythonRunner",
-                    )
-                    val instance = runner.getField("INSTANCE").get(null)
-                    val method = runner.getMethod(
-                        "runInstance",
-                        Context::class.java,
-                        String::class.java,
-                        String::class.java,
-                        Integer.TYPE,
-                        String::class.java,
-                        String::class.java,
-                    )
-                    method.invoke(
-                        instance,
+                    AndroidPythonRunner.runInstance(
                         applicationContext,
                         sourceDir,
                         instanceDir,

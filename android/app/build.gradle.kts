@@ -39,6 +39,7 @@ android {
         getByName("main") {
             if (isLite) {
                 res.srcDir("src/lite/res")
+                kotlin.srcDir("src/lite/kotlin")
             } else {
                 kotlin.srcDir("src/olivos/kotlin")
             }

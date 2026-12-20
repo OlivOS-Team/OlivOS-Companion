@@ -1,0 +1,19 @@
+package com.olivosteam.olivos_companion
+
+import android.content.Context
+
+/** Lite-build stub: local OlivOS instances are not available without Chaquopy. */
+object AndroidPythonRunner {
+    fun runInstance(
+        context: Context,
+        sourceDir: String,
+        instanceDir: String,
+        port: Int,
+        password: String,
+        language: String,
+    ) {
+        throw IllegalStateException(
+            "Local OlivOS runtime is not available in the Lite build",
+        )
+    }
+}
