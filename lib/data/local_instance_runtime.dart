@@ -1,0 +1,455 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import '../core/local_instance_paths.dart';
+import '../core/local_paths.dart';
+import '../models/instance_profile.dart';
+import '../models/network_settings.dart';
+import 'local_bootstrap.dart';
+import 'local_environment.dart';
+import 'network_client.dart';
+
+enum LocalInstanceStateStatus {
+  stopped,
+  preparing,
+  starting,
+  running,
+  stopping,
+  error,
+}
+
+class LocalInstanceState {
+  const LocalInstanceState({
+    required this.status,
+    this.message,
+    this.error,
+    this.pid,
+    this.startedAt,
+  });
+
+  static const stopped = LocalInstanceState(
+    status: LocalInstanceStateStatus.stopped,
+  );
+
+  final LocalInstanceStateStatus status;
+  final String? message;
+  final String? error;
+  final int? pid;
+  final DateTime? startedAt;
+
+  bool get isRunning => status == LocalInstanceStateStatus.running;
+
+  bool get isTransitioning =>
+      status == LocalInstanceStateStatus.preparing ||
+      status == LocalInstanceStateStatus.starting ||
+      status == LocalInstanceStateStatus.stopping;
+
+  LocalInstanceState copyWith({
+    LocalInstanceStateStatus? status,
+    String? message,
+    String? error,
+    int? pid,
+    DateTime? startedAt,
+  }) {
+    return LocalInstanceState(
+      status: status ?? this.status,
+      message: message ?? this.message,
+      error: error ?? this.error,
+      pid: pid ?? this.pid,
+      startedAt: startedAt ?? this.startedAt,
+    );
+  }
+
+  @override
+  String toString() => 'LocalInstanceState(${status.name})';
+}
+
+class LocalInstanceException implements Exception {
+  const LocalInstanceException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'LocalInstanceException: $message';
+}
+
+abstract class InstanceHealthChecker {
+  Future<bool> isReady({required String baseUrl, required Duration timeout});
+}
+
+class HttpInstanceHealthChecker implements InstanceHealthChecker {
+  HttpInstanceHealthChecker({this.client});
+
+  final http.Client? client;
+
+  @override
+  Future<bool> isReady({
+    required String baseUrl,
+    required Duration timeout,
+  }) async {
+    final activeClient = client ?? http.Client();
+    try {
+      final response = await activeClient
+          .get(Uri.parse('$baseUrl/api/health'))
+          .timeout(timeout);
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    } finally {
+      if (client == null) activeClient.close();
+    }
+  }
+}
+
+typedef ProcessStarter = Future<Process> Function(
+  String executable,
+  List<String> arguments, {
+  String? workingDirectory,
+  Map<String, String>? environment,
+});
+
+typedef ProcessTreeStopper = Future<void> Function(
+  Process process,
+  bool isWindows,
+);
+
+Future<void> _defaultProcessTreeStopper(Process process, bool isWindows) async {
+  if (isWindows) {
+    try {
+      await Process.run('taskkill', [
+        '/PID',
+        '${process.pid}',
+        '/T',
+        '/F',
+      ]).timeout(const Duration(seconds: 10));
+    } catch (_) {
+      process.kill();
+    }
+    return;
+  }
+  // Try to signal children of the booter wrapper before the parent.
+  try {
+    await Process.run('pkill', [
+      '-TERM',
+      '-P',
+      '${process.pid}',
+    ]).timeout(const Duration(seconds: 5));
+  } catch (_) {
+    // pkill may be unavailable; continue with the parent process.
+  }
+  process.kill(ProcessSignal.sigterm);
+  try {
+    await process.exitCode.timeout(const Duration(seconds: 5));
+  } catch (_) {
+    process.kill(ProcessSignal.sigkill);
+  }
+}
+
+/// Starts, monitors and stops local OlivOS instances.
+class LocalInstanceRuntime {
+  LocalInstanceRuntime({
+    ProcessStarter? processStarter,
+    InstanceHealthChecker? healthChecker,
+    ProcessTreeStopper? processTreeStopper,
+    LocalBootstrap? bootstrap,
+    this.readyTimeout = const Duration(seconds: 120),
+    this.pollInterval = const Duration(milliseconds: 500),
+    bool? isWindows,
+  }) : _processStarter = processStarter ?? Process.start,
+       _healthChecker = healthChecker ?? HttpInstanceHealthChecker(),
+       _processTreeStopper = processTreeStopper ?? _defaultProcessTreeStopper,
+       _bootstrap = bootstrap ?? LocalBootstrap(),
+       _isWindows = isWindows ?? Platform.isWindows;
+
+  final ProcessStarter _processStarter;
+  final InstanceHealthChecker _healthChecker;
+  final ProcessTreeStopper _processTreeStopper;
+  final LocalBootstrap _bootstrap;
+  final Duration readyTimeout;
+  final Duration pollInterval;
+  final bool _isWindows;
+
+  final Map<String, LocalInstanceState> _states = {};
+  final Map<String, Process> _processes = {};
+  final Map<String, _LogCapture> _logCaptures = {};
+  final StreamController<Map<String, LocalInstanceState>> _stateController =
+      StreamController<Map<String, LocalInstanceState>>.broadcast();
+
+  Stream<Map<String, LocalInstanceState>> get stateStream =>
+      _stateController.stream;
+
+  LocalInstanceState stateOf(String instanceId) =>
+      _states[instanceId] ?? LocalInstanceState.stopped;
+
+  bool isRunning(String instanceId) => _states[instanceId]?.isRunning ?? false;
+
+  void _setState(String instanceId, LocalInstanceState state) {
+    _states[instanceId] = state;
+    if (!_stateController.isClosed) {
+      _stateController.add(
+        Map<String, LocalInstanceState>.unmodifiable(_states),
+      );
+    }
+  }
+
+  /// Bootstraps and starts a single local instance.
+  ///
+  /// Throws [LocalInstanceException] on failure after recording an error state.
+  Future<void> start({
+    required InstanceProfile profile,
+    required String pythonExecutable,
+    required LocalDirectories directories,
+    NetworkSettings network = const NetworkSettings(),
+    required String password,
+    String? language,
+  }) async {
+    final config = profile.local;
+    if (config == null) {
+      throw LocalInstanceException(
+        'Instance ${profile.id} has no local config',
+      );
+    }
+    if (_processes.containsKey(profile.id)) {
+      throw LocalInstanceException('Instance ${profile.id} is already running');
+    }
+    final paths = LocalInstancePaths(config);
+    try {
+      _setState(
+        profile.id,
+        const LocalInstanceState(
+          status: LocalInstanceStateStatus.preparing,
+          message: 'Preparing configuration',
+        ),
+      );
+      final proxyEndpoint = await resolveProxyEndpoint(network);
+      final env = buildLocalInstanceEnvironment(
+        directories: directories,
+        network: network,
+        proxyEndpoint: proxyEndpoint,
+      );
+      await _bootstrap.prepare(
+        paths: paths,
+        pythonExecutable: pythonExecutable,
+        sourceDir: config.sourceDir,
+        port: config.port,
+        password: password,
+        language: language,
+        environment: env,
+      );
+
+      _setState(
+        profile.id,
+        const LocalInstanceState(
+          status: LocalInstanceStateStatus.starting,
+          message: 'Starting OlivOS',
+        ),
+      );
+      await Directory(paths.logsDirectory).create(recursive: true);
+      final process = await _processStarter(
+        pythonExecutable,
+        buildOlivOSStartArguments(sourceDir: config.sourceDir, paths: paths),
+        workingDirectory: paths.dataDirectory,
+        environment: env,
+      );
+      _processes[profile.id] = process;
+      final capture = _LogCapture(
+        instanceId: profile.id,
+        logFile: File(paths.logFilePath),
+      );
+      _logCaptures[profile.id] = capture;
+      final stdoutSub = process.stdout
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .transform(const LineSplitter())
+          .listen(capture.addStdout);
+      final stderrSub = process.stderr
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .transform(const LineSplitter())
+          .listen(capture.addStderr);
+
+      final exitFuture = process.exitCode;
+      var exited = false;
+      int? exitCode;
+      unawaited(
+        exitFuture.then((code) {
+          exited = true;
+          exitCode = code;
+        }),
+      );
+
+      final baseUrl = 'http://127.0.0.1:${config.port}';
+      final deadline = DateTime.now().add(readyTimeout);
+      var ready = false;
+      while (!ready && DateTime.now().isBefore(deadline)) {
+        if (exited) break;
+        ready = await _healthChecker.isReady(
+          baseUrl: baseUrl,
+          timeout: const Duration(seconds: 3),
+        );
+        if (ready || exited) break;
+        final remaining = deadline.difference(DateTime.now());
+        if (remaining <= Duration.zero) break;
+        await Future<void>.delayed(
+          remaining < pollInterval ? remaining : pollInterval,
+        );
+      }
+
+      if (!ready) {
+        if (!exited) {
+          await _processTreeStopper(process, _isWindows);
+        }
+        await stdoutSub.cancel();
+        await stderrSub.cancel();
+        await capture.close();
+        _processes.remove(profile.id);
+        _logCaptures.remove(profile.id);
+        final detail = exited
+            ? 'OlivOS exited before becoming ready (exit $exitCode)'
+            : 'Timed out waiting for OlivOS WebUI';
+        final error = capture.tail.isEmpty
+            ? detail
+            : '$detail\n${capture.tail.join('\n')}';
+        _setState(
+          profile.id,
+          LocalInstanceState(
+            status: LocalInstanceStateStatus.error,
+            error: error,
+          ),
+        );
+        throw LocalInstanceException(detail);
+      }
+
+      _setState(
+        profile.id,
+        LocalInstanceState(
+          status: LocalInstanceStateStatus.running,
+          pid: process.pid,
+          startedAt: DateTime.now(),
+        ),
+      );
+
+      unawaited(
+        exitFuture.then((code) async {
+          await stdoutSub.cancel();
+          await stderrSub.cancel();
+          await capture.close();
+          if (_processes[profile.id] != process) return;
+          _processes.remove(profile.id);
+          _logCaptures.remove(profile.id);
+          final current = stateOf(profile.id);
+          if (current.status == LocalInstanceStateStatus.stopping ||
+              current.status == LocalInstanceStateStatus.stopped) {
+            _setState(profile.id, LocalInstanceState.stopped);
+            return;
+          }
+          final detail = capture.tail.isEmpty
+              ? 'OlivOS exited (exit $code)'
+              : 'OlivOS exited (exit $code)\n${capture.tail.join('\n')}';
+          _setState(
+            profile.id,
+            LocalInstanceState(
+              status: LocalInstanceStateStatus.error,
+              error: detail,
+            ),
+          );
+        }),
+      );
+    } on LocalInstanceException {
+      rethrow;
+    } catch (error) {
+      _setState(
+        profile.id,
+        LocalInstanceState(
+          status: LocalInstanceStateStatus.error,
+          error: '$error',
+        ),
+      );
+      throw LocalInstanceException('Failed to start instance: $error');
+    }
+  }
+
+  Future<void> stop(String instanceId) async {
+    final process = _processes[instanceId];
+    if (process == null) {
+      _setState(instanceId, LocalInstanceState.stopped);
+      return;
+    }
+    _setState(
+      instanceId,
+      const LocalInstanceState(
+        status: LocalInstanceStateStatus.stopping,
+        message: 'Stopping OlivOS',
+      ),
+    );
+    try {
+      await _processTreeStopper(process, _isWindows);
+    } catch (_) {
+      process.kill();
+    }
+    _processes.remove(instanceId);
+    final capture = _logCaptures.remove(instanceId);
+    if (capture != null) await capture.close();
+    _setState(instanceId, LocalInstanceState.stopped);
+  }
+
+  Future<void> stopAll() async {
+    for (final id in _processes.keys.toList()) {
+      await stop(id);
+    }
+  }
+
+  Future<void> dispose() async {
+    await stopAll();
+    await _stateController.close();
+  }
+}
+
+class _LogCapture {
+  _LogCapture({required this.instanceId, required this.logFile});
+
+  static const _tailLimit = 60;
+
+  final String instanceId;
+  final File logFile;
+  final List<String> tail = [];
+  Future<IOSink>? _sinkFuture;
+  bool _closed = false;
+
+  Future<IOSink> _sink() {
+    return _sinkFuture ??= () async {
+      await logFile.parent.create(recursive: true);
+      return logFile.openWrite(mode: FileMode.append);
+    }();
+  }
+
+  void addStdout(String line) {
+    tail.add(line);
+    if (tail.length > _tailLimit) tail.removeAt(0);
+    _write('$line\n');
+  }
+
+  void addStderr(String line) {
+    tail.add(line);
+    if (tail.length > _tailLimit) tail.removeAt(0);
+    _write('[stderr] $line\n');
+  }
+
+  void _write(String text) {
+    if (_closed) return;
+    unawaited(_sink().then((sink) => sink.write(text)).catchError((_) {}));
+  }
+
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    try {
+      final sink = await _sinkFuture;
+      await sink?.flush();
+      await sink?.close();
+    } catch (_) {
+      // Best-effort log close.
+    }
+  }
+}
