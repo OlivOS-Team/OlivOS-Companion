@@ -88,6 +88,34 @@ class MainActivity : FlutterActivity() {
             "olivos_companion/system_files",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "installApk" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null || path.isEmpty()) {
+                        result.error("invalid_arguments", "Missing file path", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val file = java.io.File(path)
+                        if (!file.exists()) {
+                            result.error("file_missing", "File does not exist", null)
+                            return@setMethodCallHandler
+                        }
+                        val uri = FileProvider.getUriForFile(
+                            applicationContext,
+                            "$packageName.fileprovider",
+                            file,
+                        )
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (error: Exception) {
+                        result.error("install_failed", error.message, null)
+                    }
+                }
                 "openFile", "shareFile" -> {
                     val path = call.argument<String>("path")
                     val mimeType = call.argument<String>("mimeType") ?: "*/*"

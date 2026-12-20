@@ -176,6 +176,7 @@ class AppMenuIconButton extends StatelessWidget {
     this.alignmentOffset = Offset.zero,
     this.iconColor,
     this.iconSize,
+    this.showBadge = false,
   });
 
   final IconData icon;
@@ -185,16 +186,39 @@ class AppMenuIconButton extends StatelessWidget {
   final Offset alignmentOffset;
   final Color? iconColor;
   final double? iconSize;
+  final bool showBadge;
 
   @override
   Widget build(BuildContext context) {
+    final iconWidget = Icon(icon, color: iconColor, size: iconSize);
+    final badgeColor = Theme.of(context).colorScheme.error;
     return AppMenuAnchor(
       alignmentOffset: alignmentOffset,
       menuChildren: menuChildren,
       builder: (context, controller, child) => IconButton(
         key: buttonKey,
         tooltip: tooltip,
-        icon: Icon(icon, color: iconColor, size: iconSize),
+        icon: showBadge
+            ? Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  iconWidget,
+                  Positioned(
+                    right: -2,
+                    top: -2,
+                    child: Container(
+                      key: const Key('app-menu-badge'),
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: badgeColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : iconWidget,
         onPressed: () {
           if (controller.isOpen) {
             controller.close();

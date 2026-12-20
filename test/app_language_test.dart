@@ -73,13 +73,23 @@ void main() {
 
     expect(find.byKey(const Key('general-settings')), findsOneWidget);
     expect(find.byKey(const Key('language-submenu')), findsOneWidget);
+    expect(find.byKey(const Key('download-settings')), findsOneWidget);
     expect(find.byKey(const Key('local-settings')), findsOneWidget);
     expect(find.text('通用'), findsOneWidget);
+    expect(find.text('下载'), findsOneWidget);
     expect(find.text('本地实例'), findsOneWidget);
     expect(find.text('本地实例设置'), findsNothing);
     expect(
       tester.getTopLeft(find.text('通用')).dy,
       lessThan(tester.getTopLeft(find.text('语言')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('语言')).dy,
+      lessThan(tester.getTopLeft(find.text('下载')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('下载')).dy,
+      lessThan(tester.getTopLeft(find.text('本地实例')).dy),
     );
   });
 

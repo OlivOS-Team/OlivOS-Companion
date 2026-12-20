@@ -110,6 +110,19 @@ class SystemFileLauncher {
     }
   }
 
+  Future<void> installAndroidPackage({required String path}) async {
+    if (!Platform.isAndroid) {
+      throw const SystemFileException('当前平台不支持安装 APK');
+    }
+    final result = await _invokeAndroid('installApk', <String, Object?>{
+      'path': path,
+      'mimeType': 'application/vnd.android.package-archive',
+    });
+    if (result == false) {
+      throw const SystemFileException('无法启动系统安装器');
+    }
+  }
+
   Future<void> shareFile({
     required String path,
     required String mimeType,

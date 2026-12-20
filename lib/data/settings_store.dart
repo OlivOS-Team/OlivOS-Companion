@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/app_paths.dart';
 import '../models/app_language.dart';
+import '../models/app_update_settings.dart';
 import '../models/general_settings.dart';
 import '../models/local_storage_settings.dart';
 import '../models/network_settings.dart';
@@ -19,6 +20,7 @@ class SettingsStore {
   static const _generalKey = 'general';
   static const _localStorageKey = 'localStorage';
   static const _networkKey = 'network';
+  static const _appUpdateKey = 'appUpdate';
 
   final Directory? dataDirectory;
 
@@ -131,4 +133,16 @@ class SettingsStore {
 
   Future<void> saveNetworkSettings(NetworkSettings settings) =>
       _writeRawSetting(_networkKey, settings.toJson());
+
+  Future<AppUpdateSettings> loadAppUpdateSettings() async {
+    final settings = await _readSettings();
+    final raw = settings[_appUpdateKey];
+    if (raw is Map) {
+      return AppUpdateSettings.fromJson(Map<String, dynamic>.from(raw));
+    }
+    return const AppUpdateSettings();
+  }
+
+  Future<void> saveAppUpdateSettings(AppUpdateSettings settings) =>
+      _writeRawSetting(_appUpdateKey, settings.toJson());
 }

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/models/app_language.dart';
+import 'package:olivos_companion/models/app_update_settings.dart';
 import 'package:olivos_companion/models/general_settings.dart';
 import 'package:olivos_companion/models/local_storage_settings.dart';
 import 'package:olivos_companion/models/network_settings.dart';
@@ -163,5 +164,50 @@ void main() {
     expect(network.proxyUrl, 'http://127.0.0.1:7890');
     expect(network.downloadSourceId, 'gh-proxy-com');
     expect(await store.loadThemeMode(), ThemeMode.light);
+  });
+
+  test('应用更新设置独立持久化且与本地实例更新渠道互不影响', () async {
+    final directory = await Directory.systemTemp.createTemp('olivos-settings-');
+    addTearDown(() => directory.delete(recursive: true));
+    final store = SettingsStore(dataDirectory: directory);
+
+    final defaults = await store.loadAppUpdateSettings();
+    expect(defaults.autoCheckOnStartup, isTrue);
+    expect(defaults.channel, AppUpdateChannel.stable);
+
+    await store.saveLocalStorageSettings(
+      const LocalStorageSettings(sourceChannel: SourceChannel.stable),
+    );
+    await store.saveAppUpdateSettings(
+      const AppUpdateSettings(
+        autoCheckOnStartup: false,
+        channel: AppUpdateChannel.beta,
+      ),
+    );
+    final loaded = await store.loadAppUpdateSettings();
+    expect(loaded.autoCheckOnStartup, isFalse);
+    expect(loaded.channel, AppUpdateChannel.beta);
+    expect(
+      (await store.loadLocalStorageSettings()).sourceChannel,
+      SourceChannel.stable,
+    );
+
+    await store.saveLocalStorageSettings(
+      const LocalStorageSettings(sourceChannel: SourceChannel.beta),
+    );
+    expect(
+      (await store.loadAppUpdateSettings()).channel,
+      AppUpdateChannel.beta,
+    );
+    await store.saveAppUpdateSettings(
+      const AppUpdateSettings(
+        autoCheckOnStartup: true,
+        channel: AppUpdateChannel.stable,
+      ),
+    );
+    expect(
+      (await store.loadLocalStorageSettings()).sourceChannel,
+      SourceChannel.beta,
+    );
   });
 }

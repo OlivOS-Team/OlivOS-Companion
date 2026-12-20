@@ -5,12 +5,14 @@ import 'package:olivos_companion/app/theme.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/features/settings/general_settings_dialog.dart';
 import 'package:olivos_companion/l10n/app_localizations.dart';
+import 'package:olivos_companion/models/app_update_settings.dart';
 import 'package:olivos_companion/models/general_settings.dart';
 import 'package:olivos_companion/state/general_settings_provider.dart';
 import 'package:olivos_companion/state/theme_mode_provider.dart';
 
 class _MemorySettingsStore extends SettingsStore {
   GeneralSettings? savedGeneralSettings;
+  AppUpdateSettings? savedAppUpdateSettings;
 
   @override
   Future<GeneralSettings> loadGeneralSettings() async {
@@ -20,6 +22,16 @@ class _MemorySettingsStore extends SettingsStore {
   @override
   Future<void> saveGeneralSettings(GeneralSettings settings) async {
     savedGeneralSettings = settings;
+  }
+
+  @override
+  Future<AppUpdateSettings> loadAppUpdateSettings() async {
+    return const AppUpdateSettings();
+  }
+
+  @override
+  Future<void> saveAppUpdateSettings(AppUpdateSettings settings) async {
+    savedAppUpdateSettings = settings;
   }
 }
 
@@ -73,6 +85,7 @@ void main() {
     expect(find.text('关闭行为'), findsOneWidget);
     expect(find.text('关闭最后一个窗口时询问'), findsOneWidget);
     expect(find.text('不询问时的操作'), findsOneWidget);
+    expect(find.text('启动时自动检查软件更新'), findsOneWidget);
 
     await tester.tap(find.text('开机自启动'));
     await tester.pump();
@@ -81,6 +94,9 @@ void main() {
     await tester.pump();
     await tester.ensureVisible(find.text('关闭最后一个窗口时询问'));
     await tester.tap(find.text('关闭最后一个窗口时询问'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('启动时自动检查软件更新'));
+    await tester.tap(find.text('启动时自动检查软件更新'));
     await tester.pump();
     final actionDropdown = find.byKey(
       const Key('close-last-window-action-dropdown'),
@@ -102,6 +118,8 @@ void main() {
       store.savedGeneralSettings?.closeLastWindowAction,
       CloseLastWindowAction.exit,
     );
+    expect(store.savedAppUpdateSettings?.autoCheckOnStartup, isFalse);
+    expect(store.savedAppUpdateSettings?.channel, AppUpdateChannel.stable);
     expect(autostartCalls, [true]);
     expect(find.text('通用设置'), findsNothing);
   });

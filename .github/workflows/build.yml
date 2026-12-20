@@ -550,6 +550,7 @@ jobs:
           tag: ${{ github.ref_name }}
           name: OlivOS Companion ${{ github.ref_name }}
           draft: true
+          prerelease: ${{ contains(steps.release_version.outputs.version, '-') }}
           allowUpdates: true
           removeArtifacts: true
           artifacts: release-assets/**/*

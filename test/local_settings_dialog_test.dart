@@ -25,14 +25,27 @@ class _FakePathProvider extends PathProviderPlatform {
 }
 
 class _MemorySettingsStore extends SettingsStore {
+  LocalStorageSettings? savedLocalSettings;
+  NetworkSettings? savedNetworkSettings;
+
   @override
   Future<LocalStorageSettings> loadLocalStorageSettings() async {
     return const LocalStorageSettings();
   }
 
   @override
+  Future<void> saveLocalStorageSettings(LocalStorageSettings settings) async {
+    savedLocalSettings = settings;
+  }
+
+  @override
   Future<NetworkSettings> loadNetworkSettings() async {
     return const NetworkSettings();
+  }
+
+  @override
+  Future<void> saveNetworkSettings(NetworkSettings settings) async {
+    savedNetworkSettings = settings;
   }
 }
 
@@ -114,6 +127,31 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('本地实例设置'), findsOneWidget);
     expect(find.text('开机自启动'), findsNothing);
+    expect(find.text('代理设置'), findsNothing);
+    expect(find.text('Python 相关下载'), findsNothing);
+    expect(find.text('GitHub 相关下载'), findsNothing);
+    expect(find.text('自动检查版本更新'), findsOneWidget);
+  });
+
+  testWidgets('本地实例设置保存只写入本地设置而不覆盖网络设置', (tester) async {
+    await initAppPaths(tester);
+    final store = _MemorySettingsStore();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [settingsStoreProvider.overrideWithValue(store)],
+        child: _app(),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-settings')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.ensureVisible(find.text('自动检查版本更新'));
+    await tester.tap(find.text('自动检查版本更新'));
+    await tester.pump();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(store.savedLocalSettings?.autoCheckUpdates, isFalse);
+    expect(store.savedNetworkSettings, isNull);
   });
 
   testWidgets('本地目录字段显示当前值并支持目录选择器', (tester) async {

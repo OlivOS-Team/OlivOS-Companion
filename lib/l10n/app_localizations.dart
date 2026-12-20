@@ -665,7 +665,9 @@ class AppLocalizations {
   );
   String speedTestUnavailable(String detail) =>
       _t('不可用：$detail', 'Unavailable: $detail');
-  String get proxySettingsSection => _t('代理配置', 'Proxy');
+  String get proxySettingsSection => _t('代理设置', 'Proxy settings');
+  String get downloadSettingsTitle => _t('下载设置', 'Download settings');
+  String get downloadSettingsMenuLabel => _t('下载', 'Downloads');
   String get sourceUpdateSection => _t('更新', 'Updates');
   String get sourceChannelLabel => _t('更新渠道', 'Update channel');
   String get sourceChannelStable => _t('稳定版（正式 tag）', 'Stable (formal tags)');
@@ -751,6 +753,66 @@ class AppLocalizations {
   );
   String get exitStopAndQuit => _t('停止并退出', 'Stop and quit');
   String get exitKeepRunning => _t('保留运行并退出', 'Keep running and quit');
+  String get generalUpdateSection => _t('更新', 'Updates');
+  String get autoCheckAppUpdatesLabel =>
+      _t('启动时自动检查软件更新', 'Check for app updates on startup');
+  String get autoCheckAppUpdatesSubtitle => _t(
+    '在后台静默查询新版本，有新版本时通过角标提示',
+    'Check silently in the background and show a badge when an update is '
+        'available',
+  );
+  String get appUpdateMenuLabel => _t('更新', 'Updates');
+  String get appUpdateDialogTitle => _t('软件更新', 'Software update');
+  String appUpdateCurrentVersion(String version) =>
+      _t('当前版本：$version', 'Current version: $version');
+  String get appUpdateLatestVersionLabel => _t('远端最新版本', 'Latest version');
+  String get appUpdateChannelLabel => _t('更新渠道', 'Update channel');
+  String get appUpdateChannelStable => _t('正式版', 'Stable');
+  String get appUpdateChannelBeta => _t('测试版', 'Beta');
+  String get appUpdateChecking => _t('正在检查更新…', 'Checking for updates…');
+  String get appUpdateCheckAction => _t('检查更新', 'Check for updates');
+  String get appUpdateUpToDate =>
+      _t('当前已是最新版本', 'You are using the latest version');
+  String appUpdateAvailable(String version) =>
+      _t('发现新版本 $version', 'New version $version is available');
+  String get appUpdateNoRelease =>
+      _t('当前渠道暂无可用的发布版本', 'No releases available for this channel');
+  String appUpdateCheckFailed(String detail) =>
+      _t('检查更新失败：$detail', 'Failed to check for updates: $detail');
+  String get appUpdateReleaseNotes => _t('更新说明', 'Release notes');
+  String get appUpdateOpenReleases => _t('前往 Releases', 'Open Releases');
+  String appUpdateDownloadPortablePrompt(String version) => _t(
+    '发现新版本 $version，是否下载新版本？',
+    'New version $version is available. Download it now?',
+  );
+  String get appUpdateDownloadAction => _t('下载新版本', 'Download');
+  String get appUpdateDownloading => _t('正在下载更新…', 'Downloading update…');
+  String appUpdateDownloadFailed(String detail) =>
+      _t('下载更新失败：$detail', 'Failed to download update: $detail');
+  String get appUpdateInstallerReady =>
+      _t('安装包已下载并校验完成', 'Installer downloaded and verified');
+  String get appUpdateOpenInstaller => _t('打开安装向导', 'Open installer');
+  String get appUpdateInstallerOpened => _t(
+    '已打开安装向导，请按向导提示完成安装',
+    'Installer opened. Follow the installer steps to finish.',
+  );
+  String appUpdateInstallerFailed(String detail) =>
+      _t('无法打开安装向导：$detail', 'Unable to open installer: $detail');
+  String get appUpdateInstallApk => _t('安装更新', 'Install update');
+  String get appUpdateInstallApkOpened =>
+      _t('已打开系统安装器，请确认安装', 'System installer opened. Confirm to install.');
+  String appUpdateInstallFailed(String detail) =>
+      _t('无法启动系统安装器：$detail', 'Unable to start system installer: $detail');
+  String get appUpdateMissingAsset => _t(
+    '该版本缺少适用于当前平台的安装包',
+    'This version has no package for the current platform',
+  );
+  String get appUpdateOnlyNotice => _t(
+    '请前往 GitHub Releases 下载并安装新版本',
+    'Download and install the new version from GitHub Releases',
+  );
+  String appUpdateExternalOpenFailed(String detail) =>
+      _t('无法打开外部链接：$detail', 'Unable to open external link: $detail');
   String get generalClosingSection => _t('关闭行为', 'Closing behavior');
   String get closeLastWindowAskLabel =>
       _t('关闭最后一个窗口时询问', 'Ask when closing the last window');

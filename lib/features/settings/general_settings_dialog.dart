@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../models/app_update_settings.dart';
 import '../../models/general_settings.dart';
+import '../../state/app_update_provider.dart';
 import '../../state/general_settings_provider.dart';
 
 class GeneralSettingsDialog extends ConsumerStatefulWidget {
@@ -23,6 +25,8 @@ class _GeneralSettingsDialogState extends ConsumerState<GeneralSettingsDialog> {
   bool _askOnLastWindowClose = true;
   CloseLastWindowAction _closeLastWindowAction =
       CloseLastWindowAction.minimizeToTray;
+  AppUpdateSettings _appUpdateSettings = const AppUpdateSettings();
+  bool _autoCheckAppUpdates = true;
   String? _error;
 
   bool get _supportsAutostart =>
@@ -40,6 +44,7 @@ class _GeneralSettingsDialogState extends ConsumerState<GeneralSettingsDialog> {
   Future<void> _load() async {
     try {
       final settings = await ref.read(generalSettingsProvider.future);
+      final updateSettings = await ref.read(appUpdateSettingsProvider.future);
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -47,6 +52,8 @@ class _GeneralSettingsDialogState extends ConsumerState<GeneralSettingsDialog> {
         _showInstanceAddress = settings.showInstanceAddress;
         _askOnLastWindowClose = settings.askOnLastWindowClose;
         _closeLastWindowAction = settings.closeLastWindowAction;
+        _appUpdateSettings = updateSettings;
+        _autoCheckAppUpdates = updateSettings.autoCheckOnStartup;
       });
     } catch (error) {
       if (!mounted) return;
@@ -76,6 +83,13 @@ class _GeneralSettingsDialogState extends ConsumerState<GeneralSettingsDialog> {
               showInstanceAddress: _showInstanceAddress,
               askOnLastWindowClose: _askOnLastWindowClose,
               closeLastWindowAction: _closeLastWindowAction,
+            ),
+          );
+      await ref
+          .read(appUpdateSettingsProvider.notifier)
+          .save(
+            _appUpdateSettings.copyWith(
+              autoCheckOnStartup: _autoCheckAppUpdates,
             ),
           );
       if (mounted) Navigator.of(context).pop(true);
@@ -148,6 +162,30 @@ class _GeneralSettingsDialogState extends ConsumerState<GeneralSettingsDialog> {
                               ? null
                               : (value) => setState(
                                   () => _showInstanceAddress = value,
+                                ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _section(
+                      theme: theme,
+                      title: l10n.generalUpdateSection,
+                      children: [
+                        SwitchListTile(
+                          key: const Key('auto-check-app-updates'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          minTileHeight: 44,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          title: Text(l10n.autoCheckAppUpdatesLabel),
+                          subtitle: Text(l10n.autoCheckAppUpdatesSubtitle),
+                          value: _autoCheckAppUpdates,
+                          onChanged: _saving
+                              ? null
+                              : (value) => setState(
+                                  () => _autoCheckAppUpdates = value,
                                 ),
                         ),
                       ],

@@ -10,10 +10,12 @@ import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/data/source_repository.dart';
 import 'package:olivos_companion/features/instances/instance_list_page.dart';
 import 'package:olivos_companion/l10n/app_localizations.dart';
+import 'package:olivos_companion/models/app_update_settings.dart';
 import 'package:olivos_companion/models/general_settings.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
 import 'package:olivos_companion/models/local_storage_settings.dart';
 import 'package:olivos_companion/models/network_settings.dart';
+import 'package:olivos_companion/state/app_update_provider.dart';
 import 'package:olivos_companion/state/instances_provider.dart';
 import 'package:olivos_companion/state/local_instances_provider.dart';
 import 'package:olivos_companion/state/theme_mode_provider.dart';
@@ -40,9 +42,19 @@ class _MemorySettingsStore extends SettingsStore {
   }
 }
 
+class _FakeAppUpdateNotifier extends AppUpdateNotifier {
+  _FakeAppUpdateNotifier(this.initialState);
+
+  final AppUpdateState initialState;
+
+  @override
+  AppUpdateState build() => initialState;
+}
+
 Widget _app(
   MemoryInstanceStore store, {
   GeneralSettings generalSettings = const GeneralSettings(),
+  AppUpdateState? appUpdateState,
 }) {
   return ProviderScope(
     overrides: [
@@ -56,6 +68,10 @@ Widget _app(
               MockClient((request) async => http.Response('[]', 200)),
         ),
       ),
+      if (appUpdateState != null)
+        appUpdateProvider.overrideWith(
+          () => _FakeAppUpdateNotifier(appUpdateState),
+        ),
     ],
     child: MaterialApp(
       locale: const Locale('zh', 'CN'),
@@ -335,6 +351,80 @@ void main() {
     expect(find.byKey(const Key('userdata-file-manager')), findsOneWidget);
     expect(find.text('文件管理器'), findsOneWidget);
     expect(find.byKey(const Key('settings-submenu')), findsOneWidget);
+  });
+
+  testWidgets('更多菜单的更新入口位于文件管理器之上并可打开更新弹窗', (tester) async {
+    final store = MemoryInstanceStore();
+    await tester.pumpWidget(
+      _app(
+        store,
+        appUpdateState: const AppUpdateState(
+          checked: true,
+          currentVersion: '0.9.0+17',
+          channel: AppUpdateChannel.stable,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('more-menu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('app-update-entry')), findsOneWidget);
+    expect(find.text('更新'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('app-update-entry'))).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const Key('userdata-file-manager'))).dy,
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('app-update-entry')));
+    await tester.pumpAndSettle();
+    expect(find.text('软件更新'), findsOneWidget);
+    expect(find.byKey(const Key('update-open-releases')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('update-close')));
+    await tester.pumpAndSettle();
+    expect(find.text('软件更新'), findsNothing);
+  });
+
+  testWidgets('有新版本时更多菜单图标显示角标', (tester) async {
+    final store = MemoryInstanceStore();
+    await tester.pumpWidget(
+      _app(
+        store,
+        appUpdateState: const AppUpdateState(
+          checked: true,
+          currentVersion: '0.9.0+17',
+          channel: AppUpdateChannel.stable,
+          hasUpdate: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('app-menu-badge')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('more-menu')),
+        matching: find.byKey(const Key('app-menu-badge')),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('无更新时更多菜单图标不显示角标', (tester) async {
+    final store = MemoryInstanceStore();
+    await tester.pumpWidget(
+      _app(
+        store,
+        appUpdateState: const AppUpdateState(
+          checked: true,
+          currentVersion: '0.9.0+17',
+          channel: AppUpdateChannel.stable,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('app-menu-badge')), findsNothing);
   });
 
   testWidgets('批量模式导出只包含选中实例', (tester) async {

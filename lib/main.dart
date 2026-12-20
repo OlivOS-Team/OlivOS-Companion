@@ -25,6 +25,7 @@ import 'l10n/app_localizations.dart';
 import 'models/app_language.dart';
 import 'models/general_settings.dart';
 import 'models/instance_profile.dart';
+import 'state/app_update_provider.dart';
 import 'state/general_settings_provider.dart';
 import 'state/instances_provider.dart';
 import 'state/language_mode_provider.dart';
@@ -104,7 +105,21 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
       hideWindow: TrayService.hideWindow,
       exitApp: _forceExit,
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) => _setupTray());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _setupTray();
+      unawaited(_maybeCheckAppUpdate());
+    });
+  }
+
+  Future<void> _maybeCheckAppUpdate() async {
+    try {
+      final settings = await ref.read(appUpdateSettingsProvider.future);
+      if (!settings.autoCheckOnStartup) return;
+      if (!mounted) return;
+      await ref.read(appUpdateProvider.notifier).check(silent: true);
+    } catch (_) {
+      // Background update checks are best-effort.
+    }
   }
 
   @override

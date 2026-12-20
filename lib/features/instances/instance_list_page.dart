@@ -19,6 +19,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/app_language.dart';
 import '../../models/instance_profile.dart';
 import '../../models/local_deployment_progress.dart';
+import '../../state/app_update_provider.dart';
 import '../../state/general_settings_provider.dart';
 import '../../state/instances_provider.dart';
 import '../../state/language_mode_provider.dart';
@@ -37,7 +38,9 @@ import '../local/local_source_update_dialog.dart';
 import '../qr/qr_code_dialog.dart';
 import '../qr/qr_image_decoder.dart';
 import '../qr/qr_scanner_page.dart';
+import '../settings/download_settings_dialog.dart';
 import '../settings/general_settings_dialog.dart';
+import '../update/app_update_dialog.dart';
 import '../webview/instance_webview_page.dart';
 
 bool get _supportsQrScanning =>
@@ -139,6 +142,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     final appLanguage = ref.watch(appLanguageProvider);
     final showInstanceAddress =
         ref.watch(generalSettingsProvider).value?.showInstanceAddress ?? false;
+    final hasAppUpdate = ref.watch(appUpdateProvider).hasUpdate;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(
@@ -192,8 +196,16 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
               buttonKey: const Key('more-menu'),
               tooltip: l10n.more,
               icon: Icons.more_vert,
+              showBadge: hasAppUpdate,
               alignmentOffset: const Offset(48 - AppMenu.width, 0),
               menuChildren: [
+                AppMenuItemButton(
+                  key: const Key('app-update-entry'),
+                  icon: Icons.system_update_outlined,
+                  label: l10n.appUpdateMenuLabel,
+                  onPressed: () => _showAppUpdateDialog(context),
+                ),
+                AppMenu.divider(context),
                 if (localInstancesSupported) ...[
                   AppMenuItemButton(
                     key: const Key('userdata-file-manager'),
@@ -247,6 +259,12 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                               .setLanguage(AppLanguage.english),
                         ),
                       ],
+                    ),
+                    AppMenuItemButton(
+                      key: const Key('download-settings'),
+                      icon: Icons.download_outlined,
+                      label: l10n.downloadSettingsMenuLabel,
+                      onPressed: () => _showDownloadSettingsDialog(context),
                     ),
                     if (localInstancesSupported)
                       AppMenuItemButton(
@@ -787,6 +805,20 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     await showDialog<bool>(
       context: context,
       builder: (_) => const GeneralSettingsDialog(),
+    );
+  }
+
+  Future<void> _showDownloadSettingsDialog(BuildContext context) async {
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => const DownloadSettingsDialog(),
+    );
+  }
+
+  Future<void> _showAppUpdateDialog(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const AppUpdateDialog(),
     );
   }
 
