@@ -10,6 +10,18 @@ import 'package:olivos_companion/state/instances_provider.dart';
 import 'support/memory_instance_store.dart';
 import 'support/test_fixtures.dart';
 
+Future<void> _deleteDirectory(Directory directory) async {
+  for (var attempt = 0; attempt < 10; attempt++) {
+    try {
+      if (await directory.exists()) await directory.delete(recursive: true);
+      return;
+    } catch (_) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+  if (await directory.exists()) await directory.delete(recursive: true);
+}
+
 Future<void> _waitFor(bool Function() condition) async {
   final deadline = DateTime.now().add(const Duration(seconds: 3));
   while (!condition()) {
@@ -49,7 +61,7 @@ void main() {
     final directory = await Directory.systemTemp.createTemp(
       'olivos-instance-sync-',
     );
-    addTearDown(() => directory.delete(recursive: true));
+    addTearDown(() => _deleteDirectory(directory));
     const interval = Duration(milliseconds: 20);
     final storeA = _TestInstanceStore(
       dataDirectory: directory,

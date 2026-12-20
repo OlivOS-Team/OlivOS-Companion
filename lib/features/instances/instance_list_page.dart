@@ -38,6 +38,20 @@ bool get _supportsQrScanning =>
     defaultTargetPlatform == TargetPlatform.android ||
     defaultTargetPlatform == TargetPlatform.iOS;
 
+enum _TagTone { primary, danger, warning }
+
+_TagTone _localStatusTone(LocalInstanceStateStatus? status) {
+  return switch (status) {
+    LocalInstanceStateStatus.running => _TagTone.primary,
+    LocalInstanceStateStatus.preparing ||
+    LocalInstanceStateStatus.starting ||
+    LocalInstanceStateStatus.stopping => _TagTone.warning,
+    LocalInstanceStateStatus.stopped ||
+    LocalInstanceStateStatus.error ||
+    null => _TagTone.danger,
+  };
+}
+
 String _localStatusLabel(
   AppLocalizations l10n,
   LocalInstanceStateStatus? status,
@@ -1726,6 +1740,7 @@ class _InstanceCard extends StatelessWidget {
                           _Tag(label: l10n.localTag),
                           _Tag(
                             label: _localStatusLabel(l10n, localState?.status),
+                            tone: _localStatusTone(localState?.status),
                           ),
                         ],
                       ),
@@ -1832,24 +1847,53 @@ class _InstanceCard extends StatelessWidget {
 }
 
 class _Tag extends StatelessWidget {
-  const _Tag({required this.label});
+  const _Tag({required this.label, this.tone = _TagTone.primary});
 
   final String label;
+  final _TagTone tone;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final (foreground, background, border) = switch (tone) {
+      _TagTone.primary => (
+        scheme.primary,
+        scheme.primaryContainer,
+        scheme.primary.withValues(alpha: 0.25),
+      ),
+      _TagTone.danger => (
+        scheme.error,
+        scheme.errorContainer,
+        scheme.error.withValues(alpha: 0.3),
+      ),
+      _TagTone.warning =>
+        dark
+            ? (
+                const Color(0xFFFFD166),
+                const Color(0xFF3D3218),
+                const Color(0xFF806A30),
+              )
+            : (
+                const Color(0xFF8A5A00),
+                const Color(0xFFFFF4D6),
+                const Color(0xFFE0BE6A),
+              ),
+    };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: scheme.primaryContainer,
+        color: background,
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
+        border: Border.all(color: border),
       ),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelSmall
-            ?.copyWith(color: scheme.primary, fontSize: 11),
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: foreground,
+          fontSize: 11,
+        ),
       ),
     );
   }

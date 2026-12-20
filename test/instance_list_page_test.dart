@@ -124,6 +124,9 @@ void main() {
     await tester.pumpWidget(_app(store));
     await tester.pumpAndSettle();
 
+    final scheme = Theme.of(tester.element(find.text('已停止'))).colorScheme;
+    expect(tester.widget<Text>(find.text('已停止')).style?.color, scheme.error);
+
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pumpAndSettle();
     expect(find.text('启动'), findsOneWidget);
