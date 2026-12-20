@@ -502,6 +502,11 @@ class AppLocalizations {
     'No formal stable tag is available. Switch the channel or pick a beta tag.',
   );
   String get localUpdateNoTags => _t('没有可用的 tag', 'No tags available');
+  String get localUpdateTagsHint => _t(
+    '列表同时包含正式版与测试版（beta）tag，可自由选择。',
+    'Stable and beta tags are both listed and selectable.',
+  );
+  String get localBetaTagBadge => _t('测试版', 'Beta');
   String localUpdateAvailable(String tag) =>
       _t('有可用的 OlivOS 源码更新：$tag', 'OlivOS source update available: $tag');
   String get localUpdateView => _t('查看', 'View');

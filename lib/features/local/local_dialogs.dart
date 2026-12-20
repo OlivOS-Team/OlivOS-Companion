@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/platform_capabilities.dart';
+import '../../core/source_channel.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/local_instances_provider.dart';
@@ -58,6 +59,7 @@ class _LocalInstanceCreateDialogState
     try {
       final store = ref.read(settingsStoreProvider);
       final network = await store.loadNetworkSettings();
+      final localStorage = await store.loadLocalStorageSettings();
       var tags = await ref
           .read(sourceRepositoryProvider)
           .listTags(network: network);
@@ -67,15 +69,17 @@ class _LocalInstanceCreateDialogState
             .toList();
       }
       if (!mounted) return;
-      final stable = tags.where((tag) => !tag.isPrerelease).toList();
+      final preferred = preferredTagForChannel(
+        tags,
+        localStorage.sourceChannel,
+      );
       setState(() {
         _tags = tags;
         _loadingTags = false;
         _selectedTag =
             _selectedTag ??
-            (stable.isNotEmpty
-                ? stable.first.name
-                : (tags.isNotEmpty ? tags.first.name : null));
+            preferred?.name ??
+            (tags.isNotEmpty ? tags.first.name : null);
       });
     } catch (error) {
       if (!mounted) return;
@@ -319,7 +323,14 @@ class _LocalInstanceCreateDialogState
       decoration: InputDecoration(labelText: l10n.localTagLabel),
       items: [
         for (final tag in _tags)
-          DropdownMenuItem(value: tag.name, child: Text(tag.name)),
+          DropdownMenuItem(
+            value: tag.name,
+            child: Text(
+              tag.isPrerelease
+                  ? '${tag.name} · ${l10n.localBetaTagBadge}'
+                  : tag.name,
+            ),
+          ),
       ],
       onChanged: _creating
           ? null

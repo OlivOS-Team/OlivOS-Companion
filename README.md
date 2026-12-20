@@ -43,7 +43,7 @@ OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端与本地实例管�
 
 - **多实例管理**：为每个 OlivOS 实例保存名称、WebUI 地址和登录信息，在列表中快速切换。
 - **本地 OlivOS 实例**（桌面三平台与 Android 完整版）：
-  - 创建时从 GitHub 仅下载选定 tag 的源码归档，并用 GitHub 树 SHA 逐文件校验内容；可在设置中切换 stable / beta 渠道或手动选择历史 tag。
+  - 创建时从 GitHub 仅下载选定 tag 的源码归档，并用 GitHub 树 SHA 逐文件校验内容；创建与切换源码版本时列表同时包含正式版与 beta（预发布）tag，可直接选择；设置中的 stable / beta 渠道仅决定默认推荐和自动检查更新的优先项（没有正式 tag 时会回退到最新 beta tag）。
   - 桌面端每个实例使用独立 venv，默认自动下载 python-build-standalone 的 Python 3.11（也可选择 3.12 / 3.13 或系统 Python，不再使用 uv 的托管 Python 版本链接/junction）；Android 完整版使用 Chaquopy 内置 Python 3.10 与固定依赖环境。
   - 支持实例启动、停止、状态显示、日志查看、源码版本切换与系统托盘。
   - 桌面端提供包管理：查看包列表、安装/卸载/升级、换源、重建环境、导出 requirements 和查看 venv 占用。

@@ -49,10 +49,6 @@ class _LocalSourceUpdateDialogState
           .read(sourceRepositoryProvider)
           .listTags(network: network);
       if (!mounted) return;
-      final filtered = filterTagsForChannel(
-        allTags,
-        localSettings.sourceChannel,
-      );
       final preferred = preferredTagForChannel(
         allTags,
         localSettings.sourceChannel,
@@ -60,15 +56,10 @@ class _LocalSourceUpdateDialogState
       setState(() {
         _loading = false;
         _channel = localSettings.sourceChannel;
-        _tags = filtered;
+        _tags = allTags;
         _selectedTag =
-            preferred?.name ??
-            (filtered.isNotEmpty ? filtered.first.name : null);
+            preferred?.name ?? (allTags.isNotEmpty ? allTags.first.name : null);
       });
-      if (_selectedTag == null &&
-          localSettings.sourceChannel == SourceChannel.stable) {
-        setState(() => _error = l10n.localUpdateNoStableTag);
-      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -142,6 +133,11 @@ class _LocalSourceUpdateDialogState
                           : l10n.sourceChannelStable,
                       style: theme.textTheme.labelSmall,
                     ),
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.localUpdateTagsHint,
+                      style: theme.textTheme.bodySmall,
+                    ),
                     const SizedBox(height: 12),
                     if (_tags.isEmpty && _error == null)
                       Text(l10n.localUpdateNoTags)
@@ -155,7 +151,11 @@ class _LocalSourceUpdateDialogState
                           for (final tag in _tags)
                             DropdownMenuItem(
                               value: tag.name,
-                              child: Text(tag.name),
+                              child: Text(
+                                tag.isPrerelease
+                                    ? '${tag.name} · ${l10n.localBetaTagBadge}'
+                                    : tag.name,
+                              ),
                             ),
                         ],
                         onChanged: _updating

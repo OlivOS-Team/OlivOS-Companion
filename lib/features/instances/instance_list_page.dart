@@ -78,7 +78,9 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
       final tags = await ref
           .read(sourceRepositoryProvider)
           .listTags(network: network);
-      final preferred = preferredTagForChannel(tags, settings.sourceChannel);
+      final preferred =
+          preferredTagForChannel(tags, settings.sourceChannel) ??
+          (tags.isNotEmpty ? tags.first : null);
       if (preferred == null || !mounted) return;
       final outdated = locals
           .where((profile) => profile.local?.tag != preferred.name)
