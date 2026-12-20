@@ -409,7 +409,17 @@ class AppLocalizations {
   String get localStopped => _t('已停止本地实例', 'Local instance stopped');
   String get localExportUnsupported =>
       _t('本地实例不支持导出为配置', 'Local instances cannot be exported');
+  String get generalSettings => _t('通用', 'General');
+  String get generalSettingsTitle => _t('通用设置', 'General settings');
+  String get generalStartupSection => _t('启动', 'Startup');
+  String get generalNoSettings => _t(
+    '当前平台暂无可配置的通用设置',
+    'No general settings are available on this platform',
+  );
+  String generalSettingsLoadFailed(String detail) =>
+      _t('读取通用设置失败：$detail', 'Failed to load general settings: $detail');
   String get localSettingsTitle => _t('本地实例设置', 'Local instance settings');
+  String get localInstancesMenuLabel => _t('本地实例', 'Local instances');
   String get localPathsSection => _t('目录', 'Directories');
   String get localSourcesDirLabel => _t('源码目录', 'Sources directory');
   String get localInstancesDirLabel => _t('实例数据目录', 'Instances directory');
@@ -555,6 +565,8 @@ class AppLocalizations {
   String get exitStopAndQuit => _t('停止并退出', 'Stop and quit');
   String get exitKeepRunning => _t('保留运行并退出', 'Keep running and quit');
   String get launchAtStartupLabel => _t('开机自启动', 'Launch at startup');
+  String get launchAtStartupSubtitle =>
+      _t('随系统登录自动启动 OlivOS 托盘', 'Launch OlivOS Companion when you sign in');
   String get trayMenuUnavailable =>
       _t('当前环境不支持系统托盘', 'System tray is unavailable');
 

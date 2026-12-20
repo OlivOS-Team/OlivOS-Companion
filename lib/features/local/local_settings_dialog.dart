@@ -1,11 +1,8 @@
-import 'dart:io';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_paths.dart';
-import '../../core/autostart_service.dart';
 import '../../data/source_speed_test.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/local_storage_settings.dart';
@@ -42,7 +39,6 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
   String _pypiMirrorId = 'pypi';
   SourceChannel _sourceChannel = SourceChannel.stable;
   bool _autoCheckUpdates = true;
-  bool _launchAtStartup = false;
   bool _speedTesting = false;
   bool _pickingDirectory = false;
   List<SourceSpeedTestResult>? _speedResults;
@@ -119,7 +115,6 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
       _pypiCustomController.text = pypiCustom;
       _sourceChannel = localStorage.sourceChannel;
       _autoCheckUpdates = localStorage.autoCheckUpdates;
-      _launchAtStartup = localStorage.launchAtStartup;
     });
   }
 
@@ -322,12 +317,8 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
           cacheDir: _storedDirectory(_cacheController, 'cache'),
           sourceChannel: _sourceChannel,
           autoCheckUpdates: _autoCheckUpdates,
-          launchAtStartup: _launchAtStartup,
         ),
       );
-      if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
-        await AutostartService.setEnabled(_launchAtStartup);
-      }
       await store.saveNetworkSettings(
         NetworkSettings(
           proxyMode: _proxyMode,
@@ -421,20 +412,6 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                             ? null
                             : l10n.localDefaultRootHint(_defaultRoot!),
                         children: [
-                          if (Platform.isWindows ||
-                              Platform.isMacOS ||
-                              Platform.isLinux) ...[
-                            _switchTile(
-                              title: l10n.launchAtStartupLabel,
-                              value: _launchAtStartup,
-                              onChanged: _saving
-                                  ? null
-                                  : (value) => setState(
-                                      () => _launchAtStartup = value,
-                                    ),
-                            ),
-                            const SizedBox(height: 8),
-                          ],
                           _pathField(
                             fieldKey: 'local-sources-dir',
                             controller: _sourcesController,

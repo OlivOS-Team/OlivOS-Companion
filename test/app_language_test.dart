@@ -55,6 +55,28 @@ Widget _app(MemoryInstanceStore instances, SettingsStore settings) {
 }
 
 void main() {
+  testWidgets('设置子菜单包含通用、语言与本地实例入口', (tester) async {
+    final settings = _MemorySettingsStore();
+    await tester.pumpWidget(_app(MemoryInstanceStore(), settings));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('more-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-submenu')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('general-settings')), findsOneWidget);
+    expect(find.byKey(const Key('language-submenu')), findsOneWidget);
+    expect(find.byKey(const Key('local-settings')), findsOneWidget);
+    expect(find.text('通用'), findsOneWidget);
+    expect(find.text('本地实例'), findsOneWidget);
+    expect(find.text('本地实例设置'), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('通用')).dy,
+      lessThan(tester.getTopLeft(find.text('语言')).dy),
+    );
+  });
+
   testWidgets('更多菜单的语言选项切换界面语言并持久化', (tester) async {
     final settings = _MemorySettingsStore();
     await tester.pumpWidget(_app(MemoryInstanceStore(), settings));

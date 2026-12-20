@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/app_paths.dart';
 import '../models/app_language.dart';
+import '../models/general_settings.dart';
 import '../models/local_storage_settings.dart';
 import '../models/network_settings.dart';
 
@@ -15,6 +16,7 @@ class SettingsStore {
   static const _fileName = 'settings.json';
   static const _themeModeKey = 'themeMode';
   static const _languageKey = 'language';
+  static const _generalKey = 'general';
   static const _localStorageKey = 'localStorage';
   static const _networkKey = 'network';
 
@@ -73,6 +75,26 @@ class SettingsStore {
   Future<void> saveAppLanguage(AppLanguage language) =>
       _writeSetting(_languageKey, language.name);
 
+  Future<GeneralSettings> loadGeneralSettings() async {
+    final settings = await _readSettings();
+    final raw = settings[_generalKey];
+    if (raw is Map) {
+      return GeneralSettings.fromJson(Map<String, dynamic>.from(raw));
+    }
+    // Migrate the launch-at-startup preference previously stored together
+    // with local instance settings.
+    final legacy = settings[_localStorageKey];
+    if (legacy is Map && legacy['launchAtStartup'] is bool) {
+      return GeneralSettings(
+        launchAtStartup: legacy['launchAtStartup'] as bool,
+      );
+    }
+    return const GeneralSettings();
+  }
+
+  Future<void> saveGeneralSettings(GeneralSettings settings) =>
+      _writeRawSetting(_generalKey, settings.toJson());
+
   Future<LocalStorageSettings> loadLocalStorageSettings() async {
     final settings = await _readSettings();
     final raw = settings[_localStorageKey];
@@ -82,8 +104,21 @@ class SettingsStore {
     return const LocalStorageSettings();
   }
 
-  Future<void> saveLocalStorageSettings(LocalStorageSettings settings) =>
-      _writeRawSetting(_localStorageKey, settings.toJson());
+  Future<void> saveLocalStorageSettings(LocalStorageSettings settings) async {
+    final file = await _settingsFile();
+    final data = await _readSettings();
+    if (data[_generalKey] is! Map) {
+      final legacy = data[_localStorageKey];
+      if (legacy is Map && legacy['launchAtStartup'] is bool) {
+        data[_generalKey] = GeneralSettings(
+          launchAtStartup: legacy['launchAtStartup'] as bool,
+        ).toJson();
+      }
+    }
+    data[_localStorageKey] = settings.toJson();
+    await file.parent.create(recursive: true);
+    await file.writeAsString(jsonEncode(data), flush: true);
+  }
 
   Future<NetworkSettings> loadNetworkSettings() async {
     final settings = await _readSettings();

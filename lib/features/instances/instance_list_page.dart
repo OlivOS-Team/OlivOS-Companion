@@ -30,6 +30,7 @@ import '../local/local_source_update_dialog.dart';
 import '../qr/qr_code_dialog.dart';
 import '../qr/qr_image_decoder.dart';
 import '../qr/qr_scanner_page.dart';
+import '../settings/general_settings_dialog.dart';
 import '../webview/instance_webview_page.dart';
 
 bool get _supportsQrScanning =>
@@ -175,6 +176,12 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                   icon: Icons.settings_outlined,
                   label: l10n.settings,
                   menuChildren: [
+                    AppMenuItemButton(
+                      key: const Key('general-settings'),
+                      icon: Icons.settings_suggest_outlined,
+                      label: l10n.generalSettings,
+                      onPressed: () => _showGeneralSettingsDialog(context),
+                    ),
                     AppMenuSubmenuButton(
                       key: const Key('language-submenu'),
                       icon: Icons.translate,
@@ -213,7 +220,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                       AppMenuItemButton(
                         key: const Key('local-settings'),
                         icon: Icons.tune,
-                        label: l10n.localSettingsTitle,
+                        label: l10n.localInstancesMenuLabel,
                         onPressed: () => _showLocalSettingsDialog(context),
                       ),
                   ],
@@ -691,6 +698,13 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     );
     if (profile == null || !context.mounted) return;
     await _startLocal(context, ref, profile, openAfterStart: true);
+  }
+
+  Future<void> _showGeneralSettingsDialog(BuildContext context) async {
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => const GeneralSettingsDialog(),
+    );
   }
 
   Future<void> _showLocalSettingsDialog(BuildContext context) async {

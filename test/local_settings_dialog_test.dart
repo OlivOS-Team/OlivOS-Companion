@@ -113,6 +113,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.takeException(), isNull);
     expect(find.text('本地实例设置'), findsOneWidget);
+    expect(find.text('开机自启动'), findsNothing);
   });
 
   testWidgets('本地目录字段显示当前值并支持目录选择器', (tester) async {

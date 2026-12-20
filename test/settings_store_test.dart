@@ -1,11 +1,14 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/models/app_language.dart';
+import 'package:olivos_companion/models/general_settings.dart';
 import 'package:olivos_companion/models/local_storage_settings.dart';
 import 'package:olivos_companion/models/network_settings.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   test('默认主题为跟随系统', () async {
@@ -50,6 +53,39 @@ void main() {
     await store.saveAppLanguage(AppLanguage.chinese);
     expect(await store.loadAppLanguage(), AppLanguage.chinese);
     expect(await store.loadThemeMode(), ThemeMode.dark);
+  });
+
+  test('通用设置可持久化并迁移旧版开机自启动设置', () async {
+    final directory = await Directory.systemTemp.createTemp('olivos-settings-');
+    addTearDown(() => directory.delete(recursive: true));
+
+    final store = SettingsStore(dataDirectory: directory);
+    expect((await store.loadGeneralSettings()).launchAtStartup, isFalse);
+
+    await File(p.join(directory.path, 'settings.json')).writeAsString(
+      jsonEncode({
+        'localStorage': {'launchAtStartup': true},
+      }),
+    );
+    expect((await store.loadGeneralSettings()).launchAtStartup, isTrue);
+
+    await store.saveThemeMode(ThemeMode.dark);
+    await store.saveGeneralSettings(
+      const GeneralSettings(launchAtStartup: false),
+    );
+    expect((await store.loadGeneralSettings()).launchAtStartup, isFalse);
+    expect(await store.loadThemeMode(), ThemeMode.dark);
+
+    await File(p.join(directory.path, 'settings.json')).writeAsString(
+      jsonEncode({
+        'localStorage': {'launchAtStartup': true},
+      }),
+    );
+    final legacyStore = SettingsStore(dataDirectory: directory);
+    await legacyStore.saveLocalStorageSettings(
+      const LocalStorageSettings(sourcesDir: r'D:\OlivOS\sources'),
+    );
+    expect((await legacyStore.loadGeneralSettings()).launchAtStartup, isTrue);
   });
 
   test('本地实例目录设置可持久化且不影响主题和语言', () async {
