@@ -41,7 +41,9 @@ class _LocalPackageDialogState extends ConsumerState<LocalPackageDialog> {
   @override
   void initState() {
     super.initState();
-    _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
   }
 
   @override
@@ -51,7 +53,6 @@ class _LocalPackageDialogState extends ConsumerState<LocalPackageDialog> {
   }
 
   Future<void> _load() async {
-    final l10n = AppLocalizations.of(context);
     setState(() {
       _loading = true;
       _error = null;
@@ -68,6 +69,7 @@ class _LocalPackageDialogState extends ConsumerState<LocalPackageDialog> {
       });
     } catch (error) {
       if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
       setState(() {
         _loading = false;
         _error = l10n.localPackagesLoadFailed('$error');
