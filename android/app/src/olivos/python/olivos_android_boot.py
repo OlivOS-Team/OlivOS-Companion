@@ -14,6 +14,7 @@ import queue
 import sys
 import tempfile
 import threading
+import time
 import traceback
 import types
 from pathlib import Path
@@ -149,8 +150,33 @@ def _configure_android_tempdir():
         tempfile.tempdir = '/proc/self/cwd'
 
 
+def _patch_psutil():
+    # Android's procfs restrictions deny reading /proc/<pid>/stat even for
+    # the current app process (psutil raises AccessDenied). OlivOS calls
+    # psutil.Process().create_time() while starting WebUI, so provide a stable
+    # per-process fallback for self.
+    import psutil
+
+    original = psutil.Process.create_time
+    if getattr(original, '_olivos_android_patched', False):
+        return
+    started_at = time.time()
+
+    def create_time(self):
+        try:
+            return original(self)
+        except psutil.Error:
+            if self.pid == os.getpid():
+                return started_at
+            raise
+
+    create_time._olivos_android_patched = True
+    psutil.Process.create_time = create_time
+
+
 def _install_compat():
     _configure_android_tempdir()
+    _patch_psutil()
     import multiprocessing as mp
 
     _install_pyjson5_shim()
