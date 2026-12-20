@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform_capabilities.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/local_instances_provider.dart';
@@ -57,9 +58,14 @@ class _LocalInstanceCreateDialogState
     try {
       final store = ref.read(settingsStoreProvider);
       final network = await store.loadNetworkSettings();
-      final tags = await ref
+      var tags = await ref
           .read(sourceRepositoryProvider)
           .listTags(network: network);
+      if (usesAndroidLocalRuntime) {
+        tags = tags
+            .where((tag) => androidVerifiedTags.contains(tag.name))
+            .toList();
+      }
       if (!mounted) return;
       final stable = tags.where((tag) => !tag.isPrerelease).toList();
       setState(() {

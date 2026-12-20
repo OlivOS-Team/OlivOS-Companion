@@ -1,9 +1,15 @@
+import com.chaquo.python.ChaquopyExtension
 import java.util.Properties
 
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val isLite = project.hasProperty("olivosLite")
+if (!isLite) {
+    apply(plugin = "com.chaquo.python")
 }
 
 // Release signing material is provided locally via android/key.properties.
@@ -24,13 +30,29 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    sourceSets {
+        getByName("main") {
+            if (isLite) {
+                res.srcDir("src/lite/res")
+            } else {
+                kotlin.srcDir("src/olivos/kotlin")
+            }
+        }
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.olivosteam.olivos_companion"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
+        manifestPlaceholders["appLabel"] =
+            if (isLite) {
+                "@string/app_name_lite"
+            } else {
+                "@string/app_name"
+            }
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
@@ -68,6 +90,50 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+if (!isLite) {
+    configure<ChaquopyExtension>("chaquopy") {
+        defaultConfig {
+            version = "3.10"
+            pip {
+                // Mirrors OlivOS PyInstaller CI extras filtered to packages
+                // with Chaquopy Android wheels (see docs/plan).
+                install("Flask")
+                install("Werkzeug==2.2.2")
+                install("gevent==23.9.1")
+                install("Pillow==11.0.0")
+                install("psutil")
+                install("requests")
+                install("requests-toolbelt")
+                install("rsa")
+                install("cryptography==42.0.8")
+                install("websocket-client")
+                install("websockets")
+                install("aiohttp==3.8.5")
+                install("qrcode")
+                install("brotli")
+                install("pyjson5")
+                install("filetype")
+                install("protobuf")
+                install("APScheduler==3.10.4")
+                install("pytz")
+                install("tzlocal")
+                install("tzdata")
+                install("setuptools<82")
+                install("grpcio==1.59.3")
+                install("lxml==5.3.0")
+                install("regex==2023.10.3")
+                install("openpyxl")
+                install("PyYAML")
+                install("httpx")
+                install("js2py")
+                install("prompt-toolkit")
+                install("rich")
+            }
+        }
+        sourceSets.getByName("main").srcDir("src/olivos/python")
     }
 }
 

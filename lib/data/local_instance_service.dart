@@ -5,9 +5,11 @@ import 'package:uuid/uuid.dart';
 
 import '../core/local_instance_paths.dart';
 import '../core/local_paths.dart';
+import '../core/platform_capabilities.dart';
 import '../models/instance_profile.dart';
 import '../models/local_storage_settings.dart';
 import '../models/network_settings.dart';
+import 'android_local_instance_runtime.dart';
 import 'local_bootstrap.dart';
 import 'local_instance_runtime.dart';
 import 'local_runtime.dart';
@@ -63,7 +65,7 @@ class LocalInstanceService {
   final SettingsStore _settingsStore;
   final SourceRepository _sourceRepository;
   final LocalRuntimeManager _runtimeManager;
-  final LocalInstanceRuntime? instanceRuntime;
+  final LocalInstanceRuntimeContract? instanceRuntime;
   final LocalBootstrap _bootstrap;
   final Future<LocalDirectories> Function(LocalStorageSettings settings)
   _directoriesResolver;
@@ -71,13 +73,12 @@ class LocalInstanceService {
   final String Function() _idGenerator;
   final bool _isWindows;
 
-  LocalInstanceRuntime get _runtime =>
+  LocalInstanceRuntimeContract get _runtime =>
       instanceRuntime ??
-      (_lazyInstanceRuntime ??= LocalInstanceRuntime(
-        bootstrap: _bootstrap,
-        isWindows: _isWindows,
-      ));
-  LocalInstanceRuntime? _lazyInstanceRuntime;
+      (_lazyInstanceRuntime ??= usesAndroidLocalRuntime
+          ? AndroidLocalInstanceRuntime()
+          : LocalInstanceRuntime(bootstrap: _bootstrap, isWindows: _isWindows));
+  LocalInstanceRuntimeContract? _lazyInstanceRuntime;
 
   Future<LocalInstanceCreation> createInstance({
     required String name,
@@ -90,6 +91,11 @@ class LocalInstanceService {
     final localStorage = await _settingsStore.loadLocalStorageSettings();
     final network = await _settingsStore.loadNetworkSettings();
     final directories = await _directoriesResolver(localStorage);
+    if (usesAndroidLocalRuntime && !androidVerifiedTags.contains(tag.trim())) {
+      throw LocalInstanceException(
+        'Android 完整版仅支持已验证的源码 tag：${androidVerifiedTags.join(', ')}',
+      );
+    }
     final snapshot = await _sourceRepository.ensureSnapshot(
       tag: tag,
       directories: directories,
@@ -140,6 +146,17 @@ class LocalInstanceService {
     final localStorage = await _settingsStore.loadLocalStorageSettings();
     final network = await _settingsStore.loadNetworkSettings();
     final directories = await _directoriesResolver(localStorage);
+    if (usesAndroidLocalRuntime) {
+      await _runtime.start(
+        profile: profile,
+        pythonExecutable: '',
+        directories: directories,
+        network: network,
+        password: password,
+        language: language,
+      );
+      return;
+    }
     final paths = LocalInstancePaths(config);
     final pythonExecutable = await _runtimeManager.prepareEnvironment(
       paths: paths,
@@ -182,7 +199,16 @@ class LocalInstanceService {
     );
   }
 
+  void _ensureDesktopEnvironment() {
+    if (usesAndroidLocalRuntime) {
+      throw const LocalInstanceException(
+        'Android 本地实例使用内置固定依赖环境，不支持修改 Python 环境',
+      );
+    }
+  }
+
   Future<List<LocalPackageInfo>> listPackages(InstanceProfile profile) async {
+    _ensureDesktopEnvironment();
     final context = await _localContext(profile);
     return _runtimeManager.listPackages(
       paths: context.paths,
@@ -192,6 +218,7 @@ class LocalInstanceService {
   }
 
   Future<String> exportRequirements(InstanceProfile profile) async {
+    _ensureDesktopEnvironment();
     final context = await _localContext(profile);
     return _runtimeManager.exportRequirements(
       paths: context.paths,
@@ -201,6 +228,7 @@ class LocalInstanceService {
   }
 
   Future<void> installPackage(InstanceProfile profile, String specifier) async {
+    _ensureDesktopEnvironment();
     final context = await _localContext(profile);
     await _runtimeManager.installPackage(
       paths: context.paths,
@@ -211,6 +239,7 @@ class LocalInstanceService {
   }
 
   Future<void> upgradePackage(InstanceProfile profile, String specifier) async {
+    _ensureDesktopEnvironment();
     final context = await _localContext(profile);
     await _runtimeManager.upgradePackage(
       paths: context.paths,
@@ -221,6 +250,7 @@ class LocalInstanceService {
   }
 
   Future<void> uninstallPackage(InstanceProfile profile, String package) async {
+    _ensureDesktopEnvironment();
     final context = await _localContext(profile);
     await _runtimeManager.uninstallPackage(
       paths: context.paths,
@@ -231,6 +261,7 @@ class LocalInstanceService {
   }
 
   Future<int> venvSizeBytes(InstanceProfile profile) async {
+    _ensureDesktopEnvironment();
     final context = await _localContext(profile);
     return directorySizeBytes(Directory(context.paths.venvDirectory));
   }
@@ -239,6 +270,7 @@ class LocalInstanceService {
     InstanceProfile profile, {
     void Function(String message)? onProgress,
   }) async {
+    _ensureDesktopEnvironment();
     final context = await _localContext(profile);
     final venvDirectory = Directory(context.paths.venvDirectory);
     if (await venvDirectory.exists()) {
@@ -259,6 +291,7 @@ class LocalInstanceService {
     required String tag,
     void Function(String message)? onProgress,
   }) async {
+    _ensureDesktopEnvironment();
     final context = await _localContext(profile);
     final state = _runtime.stateOf(profile.id);
     final wasRunning = state.isRunning;

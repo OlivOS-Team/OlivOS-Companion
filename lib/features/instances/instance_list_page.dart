@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
 import '../../core/url_utils.dart';
 import '../../data/config_transfer.dart';
@@ -65,6 +66,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
   }
 
   Future<void> _maybeCheckLocalUpdates() async {
+    if (!localInstancesSupported || usesAndroidLocalRuntime) return;
     try {
       final profiles = await ref.read(instancesProvider.future);
       final locals = profiles.where((profile) => profile.isLocal).toList();
@@ -195,12 +197,13 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                   ],
                 ),
                 AppMenu.divider(context),
-                AppMenuItemButton(
-                  key: const Key('local-settings'),
-                  icon: Icons.tune,
-                  label: l10n.localSettingsTitle,
-                  onPressed: () => _showLocalSettingsDialog(context),
-                ),
+                if (localInstancesSupported)
+                  AppMenuItemButton(
+                    key: const Key('local-settings'),
+                    icon: Icons.tune,
+                    label: l10n.localSettingsTitle,
+                    onPressed: () => _showLocalSettingsDialog(context),
+                  ),
                 AppMenuItemButton(
                   icon: Icons.info_outline,
                   label: l10n.about,
@@ -224,7 +227,9 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           onToggleSelected: _toggleSelected,
           onDeleteSelected: () => _deleteSelected(context, ref),
           onAdd: () => _showAddDialog(context),
-          onAddLocal: () => _showLocalCreateDialog(context, ref),
+          onAddLocal: localInstancesSupported
+              ? () => _showLocalCreateDialog(context, ref)
+              : null,
           onImport: () => _importFromClipboard(context, ref),
           onPickQrImage: () => _importQrFromGallery(context, ref),
           onScanQr: _supportsQrScanning ? () => _scanQr(context, ref) : null,
@@ -876,7 +881,7 @@ class _InstanceListBody extends StatefulWidget {
   final ValueChanged<String> onToggleSelected;
   final VoidCallback onDeleteSelected;
   final VoidCallback onAdd;
-  final VoidCallback onAddLocal;
+  final VoidCallback? onAddLocal;
   final VoidCallback onImport;
   final VoidCallback onPickQrImage;
   final VoidCallback? onScanQr;
@@ -1061,7 +1066,7 @@ class _SectionHeader extends StatelessWidget {
   final VoidCallback onToggleBatchMode;
   final VoidCallback onDeleteSelected;
   final VoidCallback onAdd;
-  final VoidCallback onAddLocal;
+  final VoidCallback? onAddLocal;
   final VoidCallback onImport;
   final VoidCallback onPickQrImage;
   final VoidCallback? onScanQr;
@@ -1407,7 +1412,7 @@ class _EmptyState extends StatelessWidget {
   });
 
   final VoidCallback onAdd;
-  final VoidCallback onAddLocal;
+  final VoidCallback? onAddLocal;
   final VoidCallback onImport;
   final VoidCallback onPickQrImage;
   final VoidCallback? onScanQr;
@@ -1614,16 +1619,18 @@ class _InstanceCard extends StatelessWidget {
                           label: l10n.startLocal,
                           onPressed: onStartLocal,
                         ),
-                      AppMenuItemButton(
-                        icon: Icons.inventory_2_outlined,
-                        label: l10n.localPackagesAction,
-                        onPressed: onManagePackages,
-                      ),
-                      AppMenuItemButton(
-                        icon: Icons.swap_horiz,
-                        label: l10n.localUpdateSourceAction,
-                        onPressed: onUpdateSource,
-                      ),
+                      if (localInstancesSupported) ...[
+                        AppMenuItemButton(
+                          icon: Icons.inventory_2_outlined,
+                          label: l10n.localPackagesAction,
+                          onPressed: onManagePackages,
+                        ),
+                        AppMenuItemButton(
+                          icon: Icons.swap_horiz,
+                          label: l10n.localUpdateSourceAction,
+                          onPressed: onUpdateSource,
+                        ),
+                      ],
                       AppMenuItemButton(
                         icon: Icons.article_outlined,
                         label: l10n.localLogsAction,

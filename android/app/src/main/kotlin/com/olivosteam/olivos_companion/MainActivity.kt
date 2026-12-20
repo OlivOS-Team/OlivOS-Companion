@@ -41,6 +41,46 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "olivos_companion/local_runtime",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startInstance" -> {
+                    val sourceDir = call.argument<String>("sourceDir")
+                    val instanceDir = call.argument<String>("instanceDir")
+                    val port = call.argument<Int>("port")
+                    val password = call.argument<String>("password") ?: ""
+                    val language = call.argument<String>("language") ?: ""
+                    if (sourceDir == null || instanceDir == null || port == null) {
+                        result.error("invalid_arguments", "Missing instance arguments", null)
+                    } else {
+                        try {
+                            OlivOSService.start(
+                                applicationContext,
+                                sourceDir,
+                                instanceDir,
+                                port,
+                                password,
+                                language,
+                            )
+                            result.success(true)
+                        } catch (error: Exception) {
+                            result.error("start_failed", error.message, null)
+                        }
+                    }
+                }
+                "stopInstance" -> {
+                    try {
+                        OlivOSService.stop(applicationContext)
+                        result.success(true)
+                    } catch (error: Exception) {
+                        result.error("stop_failed", error.message, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     private fun currentDisplay(): Display? {

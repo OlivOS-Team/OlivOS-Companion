@@ -148,8 +148,30 @@ Future<void> _defaultProcessTreeStopper(Process process, bool isWindows) async {
   }
 }
 
+/// Platform-independent contract for local instance process management.
+abstract class LocalInstanceRuntimeContract {
+  Stream<Map<String, LocalInstanceState>> get stateStream;
+
+  LocalInstanceState stateOf(String instanceId);
+
+  Future<void> start({
+    required InstanceProfile profile,
+    required String pythonExecutable,
+    required LocalDirectories directories,
+    NetworkSettings network = const NetworkSettings(),
+    required String password,
+    String? language,
+  });
+
+  Future<void> stop(String instanceId);
+
+  Future<void> stopAll();
+
+  Future<void> dispose();
+}
+
 /// Starts, monitors and stops local OlivOS instances.
-class LocalInstanceRuntime {
+class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
   LocalInstanceRuntime({
     ProcessStarter? processStarter,
     InstanceHealthChecker? healthChecker,
@@ -178,9 +200,11 @@ class LocalInstanceRuntime {
   final StreamController<Map<String, LocalInstanceState>> _stateController =
       StreamController<Map<String, LocalInstanceState>>.broadcast();
 
+  @override
   Stream<Map<String, LocalInstanceState>> get stateStream =>
       _stateController.stream;
 
+  @override
   LocalInstanceState stateOf(String instanceId) =>
       _states[instanceId] ?? LocalInstanceState.stopped;
 
@@ -198,6 +222,7 @@ class LocalInstanceRuntime {
   /// Bootstraps and starts a single local instance.
   ///
   /// Throws [LocalInstanceException] on failure after recording an error state.
+  @override
   Future<void> start({
     required InstanceProfile profile,
     required String pythonExecutable,
@@ -370,6 +395,7 @@ class LocalInstanceRuntime {
     }
   }
 
+  @override
   Future<void> stop(String instanceId) async {
     final process = _processes[instanceId];
     if (process == null) {
@@ -394,12 +420,14 @@ class LocalInstanceRuntime {
     _setState(instanceId, LocalInstanceState.stopped);
   }
 
+  @override
   Future<void> stopAll() async {
     for (final id in _processes.keys.toList()) {
       await stop(id);
     }
   }
 
+  @override
   Future<void> dispose() async {
     await stopAll();
     await _stateController.close();
