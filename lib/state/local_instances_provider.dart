@@ -1,0 +1,90 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/local_instance_runtime.dart';
+import '../data/local_instance_service.dart';
+import '../models/instance_profile.dart';
+import 'instances_provider.dart';
+import 'theme_mode_provider.dart';
+
+final localInstanceServiceProvider = Provider<LocalInstanceService>((ref) {
+  return LocalInstanceService(settingsStore: ref.watch(settingsStoreProvider));
+});
+
+final localInstanceStatesProvider =
+    NotifierProvider<
+      LocalInstanceStatesNotifier,
+      Map<String, LocalInstanceState>
+    >(LocalInstanceStatesNotifier.new);
+
+class LocalInstanceStatesNotifier
+    extends Notifier<Map<String, LocalInstanceState>> {
+  StreamSubscription<Map<String, LocalInstanceState>>? _subscription;
+
+  @override
+  Map<String, LocalInstanceState> build() {
+    final service = ref.read(localInstanceServiceProvider);
+    _subscription?.cancel();
+    _subscription = service.stateStream.listen((states) {
+      state = Map<String, LocalInstanceState>.unmodifiable(states);
+    });
+    ref.onDispose(() => _subscription?.cancel());
+    return const <String, LocalInstanceState>{};
+  }
+
+  LocalInstanceState stateOf(String instanceId) =>
+      state[instanceId] ?? LocalInstanceState.stopped;
+
+  /// Creates, downloads and saves a new local instance profile.
+  Future<LocalInstanceCreation> createAndSave({
+    required String name,
+    required String tag,
+    required String pythonSelection,
+    int? port,
+    String? instanceDir,
+    void Function(String message)? onProgress,
+  }) async {
+    final service = ref.read(localInstanceServiceProvider);
+    final creation = await service.createInstance(
+      name: name,
+      tag: tag,
+      pythonSelection: pythonSelection,
+      port: port,
+      instanceDir: instanceDir,
+      onProgress: onProgress,
+    );
+    await ref
+        .read(instancesProvider.notifier)
+        .addPreparedProfile(
+          profile: creation.profile,
+          password: creation.password,
+        );
+    return creation;
+  }
+
+  Future<void> start({
+    required InstanceProfile profile,
+    String? language,
+    void Function(String message)? onProgress,
+  }) async {
+    final store = ref.read(instanceStoreProvider);
+    final password = await store.readPassword(profile.id) ?? '';
+    if (password.isEmpty) {
+      throw const LocalInstanceException('缺少本地实例的 WebUI 密码');
+    }
+    await ref
+        .read(localInstanceServiceProvider)
+        .startInstance(
+          profile: profile,
+          password: password,
+          language: language,
+          onProgress: onProgress,
+        );
+  }
+
+  Future<void> stop(String instanceId) =>
+      ref.read(localInstanceServiceProvider).stopInstance(instanceId);
+
+  Future<void> stopAll() => ref.read(localInstanceServiceProvider).stopAll();
+}

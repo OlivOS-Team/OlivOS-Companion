@@ -183,4 +183,101 @@ void main() {
     expect(store.passwords, {'b': 'b-password'});
     expect(store.saveCount, 1);
   });
+
+  test('addPreparedProfile 保存本地实例配置与密码', () async {
+    final store = MemoryInstanceStore();
+    final container = _createContainer(store);
+    await container.read(instancesProvider.future);
+
+    const localProfile = InstanceProfile(
+      id: 'local-1',
+      name: '本地实例',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: '1.0.8-beta.10',
+        sourceDir: r'D:\OlivOS\sources\1.0.8-beta.10',
+        instanceDir: r'D:\OlivOS\instances\local-1',
+        port: 20480,
+      ),
+    );
+    await container
+        .read(instancesProvider.notifier)
+        .addPreparedProfile(profile: localProfile, password: 'local-password');
+
+    final profiles = container.read(instancesProvider).value!;
+    expect(profiles, hasLength(1));
+    expect(profiles.single.isLocal, isTrue);
+    expect(profiles.single.local?.tag, '1.0.8-beta.10');
+    expect(store.passwords['local-1'], 'local-password');
+  });
+
+  test('updateProfile 保留本地实例类型与本地配置', () async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '旧名称',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: r'D:\OlivOS\sources\1.0.8-beta.10',
+            instanceDir: r'D:\OlivOS\instances\local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final container = _createContainer(store);
+    await container.read(instancesProvider.future);
+
+    await container
+        .read(instancesProvider.notifier)
+        .updateProfile(
+          id: 'local-1',
+          name: '新名称',
+          baseUrl: 'http://127.0.0.1:20480',
+          autoLogin: true,
+        );
+
+    final profile = container.read(instancesProvider).value!.single;
+    expect(profile.name, '新名称');
+    expect(profile.isLocal, isTrue);
+    expect(profile.local?.tag, '1.0.8-beta.10');
+  });
+
+  test('importConfig 不匹配本地实例', () async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: testBaseUrl,
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: r'D:\OlivOS\sources\1.0.8-beta.10',
+            instanceDir: r'D:\OlivOS\instances\local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final container = _createContainer(store);
+    await container.read(instancesProvider.future);
+
+    await container.read(instancesProvider.notifier).importConfig([
+      const InstanceConfigEntry(
+        name: '导入的远端',
+        baseUrl: testBaseUrl,
+        autoLogin: true,
+      ),
+    ]);
+
+    final profiles = container.read(instancesProvider).value!;
+    expect(profiles, hasLength(2));
+    expect(profiles.where((profile) => profile.isLocal), hasLength(1));
+    expect(profiles.where((profile) => !profile.isLocal).single.name, '导入的远端');
+  });
 }

@@ -63,6 +63,8 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
       // Cached version data belongs to the previous server.
       version: baseUrlChanged ? null : existing.version,
       versionSlogan: baseUrlChanged ? null : existing.versionSlogan,
+      kind: existing.kind,
+      local: existing.local,
     );
 
     await store.saveProfiles(updated);
@@ -74,6 +76,26 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
     state = AsyncData(updated);
   }
 
+  Future<void> addPreparedProfile({
+    required InstanceProfile profile,
+    String? password,
+  }) async {
+    final store = ref.read(instanceStoreProvider);
+    final current = state.value ?? await store.loadProfiles();
+    final updated = [...current];
+    final index = updated.indexWhere((item) => item.id == profile.id);
+    if (index >= 0) {
+      updated[index] = profile;
+    } else {
+      updated.add(profile);
+    }
+    await store.saveProfiles(updated);
+    if (profile.autoLogin && password != null && password.isNotEmpty) {
+      await store.savePassword(profile.id, password);
+    }
+    state = AsyncData(updated);
+  }
+
   Future<int> importConfig(List<InstanceConfigEntry> entries) async {
     final store = ref.read(instanceStoreProvider);
     final current = state.value ?? await store.loadProfiles();
@@ -81,7 +103,7 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
 
     for (final entry in entries) {
       final index = updated.indexWhere(
-        (profile) => profile.baseUrl == entry.baseUrl,
+        (profile) => !profile.isLocal && profile.baseUrl == entry.baseUrl,
       );
       if (index >= 0) {
         final existing = updated[index];
