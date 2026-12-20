@@ -595,4 +595,61 @@ void main() {
     expect(store.profiles.map((profile) => profile.id), ['two', 'one']);
     expect(find.text('已选择 0 个'), findsOneWidget);
   });
+
+  testWidgets('拖动卡片使用透明代理与对称悬浮阴影而非整行背景条', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(id: 'one', name: '实例一', baseUrl: testBaseUrl),
+        InstanceProfile(id: 'two', name: '实例二', baseUrl: testBaseUrl2),
+      ],
+    );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.checklist));
+    await tester.pumpAndSettle();
+
+    final handle = find.byKey(const Key('instance-drag-handle-one'));
+    final gesture = await tester.startGesture(tester.getCenter(handle));
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.moveBy(const Offset(0, 20));
+    await tester.pump();
+
+    final proxy = find.byKey(const Key('instance-drag-proxy'));
+    expect(proxy, findsOneWidget);
+    expect(tester.widget<Material>(proxy).type, MaterialType.transparency);
+    final shadowContainer = find.descendant(
+      of: proxy,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is AnimatedContainer &&
+            widget.decoration is BoxDecoration &&
+            ((widget.decoration! as BoxDecoration).boxShadow?.isNotEmpty ??
+                false),
+      ),
+    );
+    expect(shadowContainer, findsOneWidget);
+    final decoration =
+        tester.widget<AnimatedContainer>(shadowContainer).decoration
+            as BoxDecoration;
+    final shadow = decoration.boxShadow!.single;
+    expect(shadow.offset, Offset.zero);
+    expect(shadow.color.a, greaterThan(0));
+    expect(shadow.blurRadius, greaterThan(0));
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('instance-drag-proxy')), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is AnimatedContainer &&
+            widget.decoration is BoxDecoration &&
+            ((widget.decoration! as BoxDecoration).boxShadow ?? const []).any(
+              (shadow) => shadow.color.a > 0,
+            ),
+      ),
+      findsNothing,
+    );
+  });
 }

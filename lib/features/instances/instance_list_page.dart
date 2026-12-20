@@ -1352,9 +1352,26 @@ class _InstanceListBody extends StatefulWidget {
 
 class _InstanceListBodyState extends State<_InstanceListBody> {
   final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<String?> _draggingProfileId = ValueNotifier<String?>(
+    null,
+  );
+
+  @override
+  void didUpdateWidget(covariant _InstanceListBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((!widget.batchMode || widget.items.length <= 1) &&
+        _draggingProfileId.value != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && (!widget.batchMode || widget.items.length <= 1)) {
+          _draggingProfileId.value = null;
+        }
+      });
+    }
+  }
 
   @override
   void dispose() {
+    _draggingProfileId.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -1438,6 +1455,21 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                     buildDefaultDragHandles: false,
                                     itemCount: widget.items.length,
                                     onReorderItem: widget.onReorder,
+                                    onReorderStart: (index) {
+                                      if (index >= 0 &&
+                                          index < widget.items.length) {
+                                        _draggingProfileId.value =
+                                            widget.items[index].id;
+                                      }
+                                    },
+                                    onReorderEnd: (_) {
+                                      _draggingProfileId.value = null;
+                                    },
+                                    proxyDecorator: (child, _, _) => Material(
+                                      key: const Key('instance-drag-proxy'),
+                                      type: MaterialType.transparency,
+                                      child: child,
+                                    ),
                                     itemBuilder: (context, index) {
                                       final profile = widget.items[index];
                                       return KeyedSubtree(
@@ -1449,44 +1481,54 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                             24,
                                             12,
                                           ),
-                                          child: _InstanceCard(
-                                            profile: profile,
-                                            localState:
-                                                widget.localStates[profile.id],
-                                            showAddress:
-                                                widget.showInstanceAddress,
-                                            batchMode: widget.batchMode,
-                                            selected: widget.selectedIds
-                                                .contains(profile.id),
-                                            reorderIndex: canReorder
-                                                ? index
-                                                : null,
-                                            onToggleSelected: () => widget
-                                                .onToggleSelected(profile.id),
-                                            onOpen: () =>
-                                                widget.onOpen(profile),
-                                            onEdit: () =>
-                                                widget.onEdit(profile),
-                                            onExport: () =>
-                                                widget.onExport(profile),
-                                            onExportQr: () =>
-                                                widget.onExportQr(profile),
-                                            onStartLocal: () =>
-                                                widget.onStartLocal(profile),
-                                            onStopLocal: () =>
-                                                widget.onStopLocal(profile),
-                                            onRenameLocal: () =>
-                                                widget.onRenameLocal(profile),
-                                            onManagePackages: () => widget
-                                                .onManagePackages(profile),
-                                            onUpdateSource: () =>
-                                                widget.onUpdateSource(profile),
-                                            onExportRunData: () =>
-                                                widget.onExportRunData(profile),
-                                            onViewLogs: () =>
-                                                widget.onViewLogs(profile),
-                                            onDelete: () =>
-                                                widget.onDelete(profile),
+                                          child: ValueListenableBuilder<String?>(
+                                            valueListenable: _draggingProfileId,
+                                            builder: (context, draggingId, _) =>
+                                                _InstanceCard(
+                                                  profile: profile,
+                                                  localState: widget
+                                                      .localStates[profile.id],
+                                                  showAddress: widget
+                                                      .showInstanceAddress,
+                                                  batchMode: widget.batchMode,
+                                                  selected: widget.selectedIds
+                                                      .contains(profile.id),
+                                                  dragging:
+                                                      draggingId == profile.id,
+                                                  reorderIndex: canReorder
+                                                      ? index
+                                                      : null,
+                                                  onToggleSelected: () =>
+                                                      widget.onToggleSelected(
+                                                        profile.id,
+                                                      ),
+                                                  onOpen: () =>
+                                                      widget.onOpen(profile),
+                                                  onEdit: () =>
+                                                      widget.onEdit(profile),
+                                                  onExport: () =>
+                                                      widget.onExport(profile),
+                                                  onExportQr: () => widget
+                                                      .onExportQr(profile),
+                                                  onStartLocal: () => widget
+                                                      .onStartLocal(profile),
+                                                  onStopLocal: () => widget
+                                                      .onStopLocal(profile),
+                                                  onRenameLocal: () => widget
+                                                      .onRenameLocal(profile),
+                                                  onManagePackages: () =>
+                                                      widget.onManagePackages(
+                                                        profile,
+                                                      ),
+                                                  onUpdateSource: () => widget
+                                                      .onUpdateSource(profile),
+                                                  onExportRunData: () => widget
+                                                      .onExportRunData(profile),
+                                                  onViewLogs: () => widget
+                                                      .onViewLogs(profile),
+                                                  onDelete: () =>
+                                                      widget.onDelete(profile),
+                                                ),
                                           ),
                                         ),
                                       );
@@ -2059,6 +2101,7 @@ class _InstanceCard extends StatelessWidget {
     required this.showAddress,
     required this.batchMode,
     required this.selected,
+    this.dragging = false,
     this.reorderIndex,
     required this.onToggleSelected,
     required this.onOpen,
@@ -2080,6 +2123,7 @@ class _InstanceCard extends StatelessWidget {
   final bool showAddress;
   final bool batchMode;
   final bool selected;
+  final bool dragging;
   final int? reorderIndex;
   final VoidCallback onToggleSelected;
   final VoidCallback onOpen;
@@ -2102,211 +2146,243 @@ class _InstanceCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     const anchorWidth = 48.0;
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      color: selected ? scheme.primaryContainer.withValues(alpha: 0.75) : null,
-      shape: selected
-          ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(6),
-              side: BorderSide(color: scheme.primary),
-            )
-          : null,
-      child: InkWell(
-        onTap: batchMode ? onToggleSelected : onOpen,
-        hoverColor: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: Builder(
-                  builder: (context) {
-                    final content = Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          clipBehavior: Clip.antiAlias,
-                          decoration: BoxDecoration(
-                            color: scheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Image.asset(
-                            'assets/branding/olivos.png',
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                profile.displayName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleSmall,
+    final isDark = theme.brightness == Brightness.dark;
+
+    return AnimatedScale(
+      scale: dragging ? 1.008 : 1.0,
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOutCubic,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          boxShadow: [
+            BoxShadow(
+              color: dragging
+                  ? scheme.shadow.withValues(alpha: isDark ? 0.55 : 0.2)
+                  : Colors.transparent,
+              blurRadius: dragging ? 20 : 0,
+              spreadRadius: dragging ? 1 : 0,
+            ),
+          ],
+        ),
+        child: Card(
+          clipBehavior: Clip.antiAlias,
+          color: selected
+              ? scheme.primaryContainer.withValues(alpha: 0.75)
+              : null,
+          shape: selected
+              ? RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                  side: BorderSide(color: scheme.primary),
+                )
+              : null,
+          child: InkWell(
+            onTap: batchMode ? onToggleSelected : onOpen,
+            hoverColor: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Builder(
+                      builder: (context) {
+                        final content = Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                color: scheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(8),
                               ),
-                              if (showAddress) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  profile.baseUrl,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              ],
-                              if (profile.isLocal) ...[
-                                const SizedBox(height: 6),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  children: [
-                                    _Tag(label: l10n.localTag),
-                                    _Tag(
-                                      label: _localStatusLabel(
-                                        l10n,
-                                        localState?.status,
-                                      ),
-                                      tone: _localStatusTone(
-                                        localState?.status,
-                                      ),
+                              child: Image.asset(
+                                'assets/branding/olivos.png',
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    profile.displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleSmall,
+                                  ),
+                                  if (showAddress) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      profile.baseUrl,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall,
                                     ),
                                   ],
-                                ),
-                              ] else ...[
-                                const SizedBox(height: 6),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  children: [
-                                    _Tag(label: l10n.remoteTag),
-                                    if (profile.autoLogin)
-                                      _Tag(label: l10n.autoLoginTag),
+                                  if (profile.isLocal) ...[
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      children: [
+                                        _Tag(label: l10n.localTag),
+                                        _Tag(
+                                          label: _localStatusLabel(
+                                            l10n,
+                                            localState?.status,
+                                          ),
+                                          tone: _localStatusTone(
+                                            localState?.status,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ] else ...[
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      children: [
+                                        _Tag(label: l10n.remoteTag),
+                                        if (profile.autoLogin)
+                                          _Tag(label: l10n.autoLoginTag),
+                                      ],
+                                    ),
                                   ],
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    );
-                    final index = reorderIndex;
-                    if (index == null) return content;
-                    return ReorderableDelayedDragStartListener(
-                      index: index,
-                      child: content,
-                    );
-                  },
-                ),
-              ),
-              if (batchMode) ...[
-                if (reorderIndex != null)
-                  ReorderableDragStartListener(
-                    key: Key('instance-drag-handle-${profile.id}'),
-                    index: reorderIndex!,
-                    child: Tooltip(
-                      message: l10n.reorderInstanceTooltip,
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Icon(
-                          Icons.drag_indicator,
-                          size: 20,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                        final index = reorderIndex;
+                        if (index == null) return content;
+                        return ReorderableDelayedDragStartListener(
+                          index: index,
+                          child: content,
+                        );
+                      },
                     ),
                   ),
-                const SizedBox(width: 2),
-                Checkbox(value: selected, onChanged: (_) => onToggleSelected()),
-              ] else
-                AppMenuIconButton(
-                  icon: Icons.more_vert,
-                  tooltip: l10n.moreActions,
-                  alignmentOffset: const Offset(anchorWidth - AppMenu.width, 0),
-                  menuChildren: [
-                    if (profile.isLocal) ...[
-                      if (localState?.status ==
-                          LocalInstanceStateStatus.running)
-                        AppMenuItemButton(
-                          icon: Icons.stop_circle_outlined,
-                          label: l10n.stopLocal,
-                          onPressed: onStopLocal,
-                        ),
-                      if (localState == null ||
-                          localState?.status ==
-                              LocalInstanceStateStatus.stopped ||
-                          localState?.status == LocalInstanceStateStatus.error)
-                        AppMenuItemButton(
-                          icon: Icons.play_arrow_outlined,
-                          label: l10n.startLocal,
-                          onPressed: onStartLocal,
-                        ),
-                      AppMenuItemButton(
-                        icon: Icons.drive_file_rename_outline,
-                        label: l10n.localRenameAction,
-                        onPressed: onRenameLocal,
-                      ),
-                      if (localInstancesSupported) ...[
-                        AppMenuItemButton(
-                          icon: Icons.swap_horiz,
-                          label: l10n.localUpdateSourceAction,
-                          onPressed: onUpdateSource,
-                        ),
-                        if (localPackageManagementAvailable(
-                          isRelease: profile.local?.isRelease == true,
-                        ))
-                          AppMenuItemButton(
-                            icon: Icons.inventory_2_outlined,
-                            label: l10n.localPackagesAction,
-                            onPressed: onManagePackages,
+                  if (batchMode) ...[
+                    if (reorderIndex != null)
+                      ReorderableDragStartListener(
+                        key: Key('instance-drag-handle-${profile.id}'),
+                        index: reorderIndex!,
+                        child: Tooltip(
+                          message: l10n.reorderInstanceTooltip,
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Icon(
+                              Icons.drag_indicator,
+                              size: 20,
+                              color: scheme.onSurfaceVariant,
+                            ),
                           ),
-                      ],
-                      AppMenuItemButton(
-                        key: const Key('export-run-data-action'),
-                        icon: Icons.archive_outlined,
-                        label: l10n.exportRunDataAction,
-                        onPressed: onExportRunData,
+                        ),
                       ),
-                      AppMenuItemButton(
-                        icon: Icons.article_outlined,
-                        label: l10n.localLogsAction,
-                        onPressed: onViewLogs,
-                      ),
-                      AppMenu.divider(context),
-                    ] else ...[
-                      AppMenuItemButton(
-                        icon: Icons.edit_outlined,
-                        label: l10n.editAction,
-                        onPressed: onEdit,
-                      ),
-                      AppMenuSubmenuButton(
-                        icon: Icons.file_upload_outlined,
-                        label: l10n.exportLabel,
-                        menuChildren: [
-                          AppMenuItemButton(
-                            icon: Icons.content_copy,
-                            label: l10n.exportToClipboard,
-                            onPressed: onExport,
-                          ),
-                          AppMenuItemButton(
-                            icon: Icons.qr_code_2,
-                            label: l10n.exportAsQrCode,
-                            onPressed: onExportQr,
-                          ),
-                        ],
-                      ),
-                      AppMenu.divider(context),
-                    ],
-                    AppMenuItemButton(
-                      icon: Icons.delete_outline,
-                      label: l10n.delete,
-                      onPressed: onDelete,
-                      color: scheme.error,
+                    const SizedBox(width: 2),
+                    Checkbox(
+                      value: selected,
+                      onChanged: (_) => onToggleSelected(),
                     ),
-                  ],
-                ),
-            ],
+                  ] else
+                    AppMenuIconButton(
+                      icon: Icons.more_vert,
+                      tooltip: l10n.moreActions,
+                      alignmentOffset: const Offset(
+                        anchorWidth - AppMenu.width,
+                        0,
+                      ),
+                      menuChildren: [
+                        if (profile.isLocal) ...[
+                          if (localState?.status ==
+                              LocalInstanceStateStatus.running)
+                            AppMenuItemButton(
+                              icon: Icons.stop_circle_outlined,
+                              label: l10n.stopLocal,
+                              onPressed: onStopLocal,
+                            ),
+                          if (localState == null ||
+                              localState?.status ==
+                                  LocalInstanceStateStatus.stopped ||
+                              localState?.status ==
+                                  LocalInstanceStateStatus.error)
+                            AppMenuItemButton(
+                              icon: Icons.play_arrow_outlined,
+                              label: l10n.startLocal,
+                              onPressed: onStartLocal,
+                            ),
+                          AppMenuItemButton(
+                            icon: Icons.drive_file_rename_outline,
+                            label: l10n.localRenameAction,
+                            onPressed: onRenameLocal,
+                          ),
+                          if (localInstancesSupported) ...[
+                            AppMenuItemButton(
+                              icon: Icons.swap_horiz,
+                              label: l10n.localUpdateSourceAction,
+                              onPressed: onUpdateSource,
+                            ),
+                            if (localPackageManagementAvailable(
+                              isRelease: profile.local?.isRelease == true,
+                            ))
+                              AppMenuItemButton(
+                                icon: Icons.inventory_2_outlined,
+                                label: l10n.localPackagesAction,
+                                onPressed: onManagePackages,
+                              ),
+                          ],
+                          AppMenuItemButton(
+                            key: const Key('export-run-data-action'),
+                            icon: Icons.archive_outlined,
+                            label: l10n.exportRunDataAction,
+                            onPressed: onExportRunData,
+                          ),
+                          AppMenuItemButton(
+                            icon: Icons.article_outlined,
+                            label: l10n.localLogsAction,
+                            onPressed: onViewLogs,
+                          ),
+                          AppMenu.divider(context),
+                        ] else ...[
+                          AppMenuItemButton(
+                            icon: Icons.edit_outlined,
+                            label: l10n.editAction,
+                            onPressed: onEdit,
+                          ),
+                          AppMenuSubmenuButton(
+                            icon: Icons.file_upload_outlined,
+                            label: l10n.exportLabel,
+                            menuChildren: [
+                              AppMenuItemButton(
+                                icon: Icons.content_copy,
+                                label: l10n.exportToClipboard,
+                                onPressed: onExport,
+                              ),
+                              AppMenuItemButton(
+                                icon: Icons.qr_code_2,
+                                label: l10n.exportAsQrCode,
+                                onPressed: onExportQr,
+                              ),
+                            ],
+                          ),
+                          AppMenu.divider(context),
+                        ],
+                        AppMenuItemButton(
+                          icon: Icons.delete_outline,
+                          label: l10n.delete,
+                          onPressed: onDelete,
+                          color: scheme.error,
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
