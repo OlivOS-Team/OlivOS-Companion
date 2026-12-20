@@ -3,9 +3,6 @@ import 'dart:io';
 /// Set via --dart-define=OLIVOS_REMOTE=true for the Android Remote build.
 const bool kOlivOSRemoteBuild = bool.fromEnvironment('OLIVOS_REMOTE');
 
-/// Verified OlivOS source tags bundled with the Android full build.
-const androidVerifiedTags = <String>['1.0.8-beta.10'];
-
 /// Whether this build exposes locally deployed OlivOS instances.
 bool get localInstancesSupported {
   if (Platform.isIOS) return false;

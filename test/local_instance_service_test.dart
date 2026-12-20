@@ -28,11 +28,11 @@ String _blobSha(List<int> bytes) {
   return sha1.convert(<int>[...header, ...bytes]).toString();
 }
 
-MockClient _fakeGitHub({required List<Uri> requests}) {
+MockClient _fakeGitHub({required List<Uri> requests, String tag = _tag}) {
   const files = <String, String>{'OlivOS/core.py': 'ok'};
   final archive = Archive();
   files.forEach((path, content) {
-    archive.add(ArchiveFile.bytes('OlivOS-$_tag/$path', utf8.encode(content)));
+    archive.add(ArchiveFile.bytes('OlivOS-$tag/$path', utf8.encode(content)));
   });
   final zip = ZipEncoder().encodeBytes(archive);
   final tree = <String, dynamic>{
@@ -51,7 +51,7 @@ MockClient _fakeGitHub({required List<Uri> requests}) {
     requests.add(request.url);
     final url = request.url;
     if (url.host == 'api.github.com') {
-      if (url.path == '/repos/OlivOS-Team/OlivOS/git/ref/tags/$_tag') {
+      if (url.path == '/repos/OlivOS-Team/OlivOS/git/ref/tags/$tag') {
         return http.Response(
           jsonEncode({
             'object': {'type': 'commit', 'sha': 'commit-sha'},
@@ -72,7 +72,7 @@ MockClient _fakeGitHub({required List<Uri> requests}) {
       }
       return http.Response('not found', 404);
     }
-    if (url.toString().endsWith('/archive/refs/tags/$_tag.zip')) {
+    if (url.toString().endsWith('/archive/refs/tags/$tag.zip')) {
       return http.Response.bytes(zip, 200);
     }
     return http.Response('not found', 404);
@@ -895,7 +895,8 @@ void main() {
     );
   });
 
-  test('Android 完整版允许切换已验证版本且保持内置 Python 环境', () async {
+  test('Android 完整版允许切换任意版本且保持内置 Python 环境', () async {
+    const androidTag = '1.0.8-beta.11';
     final temp = await Directory.systemTemp.createTemp('olivos-service-');
     addTearDown(() => temp.delete(recursive: true));
     final settingsStore = SettingsStore(dataDirectory: temp);
@@ -911,7 +912,9 @@ void main() {
     addTearDown(runtime.dispose);
     final service = LocalInstanceService(
       settingsStore: settingsStore,
-      sourceRepository: SourceRepository(client: _fakeGitHub(requests: [])),
+      sourceRepository: SourceRepository(
+        client: _fakeGitHub(requests: [], tag: androidTag),
+      ),
       runtimeManager: runtimeManager,
       instanceRuntime: runtime,
       directoriesResolver: (_) async => directories,
@@ -940,17 +943,20 @@ void main() {
 
     final result = await service.updateInstanceSource(
       profile: profile,
-      tag: _tag,
+      tag: androidTag,
       pythonSelection: 'managed:3.10',
       runtimeMode: LocalRuntimeMode.source,
       onProgress: progress.add,
     );
 
-    expect(result.profile.local?.tag, _tag);
-    expect(result.profile.local?.sourceDir, p.join(temp.path, 'sources', _tag));
+    expect(result.profile.local?.tag, androidTag);
+    expect(
+      result.profile.local?.sourceDir,
+      p.join(temp.path, 'sources', androidTag),
+    );
     expect(result.profile.local?.python, 'managed:3.11');
     expect(result.profile.local?.runtimeMode, LocalRuntimeMode.source);
-    expect(result.snapshot?.tag, _tag);
+    expect(result.snapshot?.tag, androidTag);
     expect(result.wasRunning, isTrue);
     expect(runtime.stops, ['android-1']);
     expect(runtimeManager.calls, isEmpty);
@@ -959,20 +965,6 @@ void main() {
       LocalDeploymentStep.downloadSource,
     ]);
 
-    await expectLater(
-      service.updateInstanceSource(
-        profile: profile,
-        tag: '9.9.9-not-verified',
-        runtimeMode: LocalRuntimeMode.source,
-      ),
-      throwsA(
-        isA<LocalInstanceException>().having(
-          (error) => error.message,
-          'message',
-          contains('已验证'),
-        ),
-      ),
-    );
     await expectLater(
       service.updateInstanceSource(
         profile: profile,

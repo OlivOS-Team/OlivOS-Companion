@@ -70,14 +70,9 @@ class _LocalSourceUpdateDialogState
       final store = ref.read(settingsStoreProvider);
       final localSettings = await store.loadLocalStorageSettings();
       final network = await store.loadNetworkSettings();
-      var allTags = await ref
+      final allTags = await ref
           .read(sourceRepositoryProvider)
           .listTags(network: network);
-      if (usesAndroidLocalRuntime) {
-        allTags = allTags
-            .where((tag) => androidVerifiedTags.contains(tag.name))
-            .toList();
-      }
       if (!mounted) return;
       final preferred = preferredTagForChannel(
         allTags,

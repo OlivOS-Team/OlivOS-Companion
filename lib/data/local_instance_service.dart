@@ -176,12 +176,6 @@ class LocalInstanceService {
           releaseExecutable: executable,
         );
       }
-      if (_usesAndroidLocalRuntime &&
-          !androidVerifiedTags.contains(tag.trim())) {
-        throw LocalInstanceException(
-          'Android 完整版仅支持已验证的版本 tag：${androidVerifiedTags.join(', ')}',
-        );
-      }
       final snapshot = await _sourceRepository.ensureSnapshot(
         tag: tag,
         directories: directories,
@@ -519,11 +513,6 @@ class LocalInstanceService {
         !localReleaseAssetsSupported) {
       throw const LocalInstanceException('当前平台不支持发布成品运行方式');
     }
-    if (isAndroidRuntime && !androidVerifiedTags.contains(trimmedTag)) {
-      throw LocalInstanceException(
-        'Android 完整版仅支持已验证的版本 tag：${androidVerifiedTags.join(', ')}',
-      );
-    }
     final requestedPython = pythonSelection?.trim();
     final newPython = isAndroidRuntime
         ? context.config.python
@@ -750,15 +739,8 @@ class LocalInstanceService {
     if (chosenTag.isEmpty) {
       throw const LocalInstanceException('请选择 OlivOS 版本 tag');
     }
-    if (_usesAndroidLocalRuntime) {
-      if (targetMode == LocalRuntimeMode.release) {
-        throw const LocalInstanceException('Android 完整版仅支持源码方式运行本地实例');
-      }
-      if (!androidVerifiedTags.contains(chosenTag)) {
-        throw LocalInstanceException(
-          'Android 完整版仅支持已验证的版本 tag：${androidVerifiedTags.join(', ')}',
-        );
-      }
+    if (_usesAndroidLocalRuntime && targetMode == LocalRuntimeMode.release) {
+      throw const LocalInstanceException('Android 完整版仅支持源码方式运行本地实例');
     }
     if (port != null && (port <= 0 || port > 65535)) {
       throw const LocalInstanceException('端口必须在 1 到 65535 之间');

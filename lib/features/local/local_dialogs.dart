@@ -207,14 +207,9 @@ class _LocalInstanceCreateDialogState
       final store = ref.read(settingsStoreProvider);
       final network = await store.loadNetworkSettings();
       final localStorage = await store.loadLocalStorageSettings();
-      var tags = await ref
+      final tags = await ref
           .read(sourceRepositoryProvider)
           .listTags(network: network);
-      if (usesAndroidLocalRuntime) {
-        tags = tags
-            .where((tag) => androidVerifiedTags.contains(tag.name))
-            .toList();
-      }
       if (!mounted) return;
       final preferred = preferredTagForChannel(
         tags,
