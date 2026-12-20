@@ -155,6 +155,34 @@ const builtinProxyStations = <ProxyStation>[
     url: 'https://ghfast.top/',
     priority: 20,
   ),
+  ProxyStation(
+    id: 'gh-proxy-org',
+    name: 'GH-Proxy (gh-proxy.org)',
+    type: ProxyStationType.prefix,
+    url: 'https://gh-proxy.org/',
+    priority: 30,
+  ),
+  ProxyStation(
+    id: 'ghproxy-net',
+    name: 'GHProxy (ghproxy.net)',
+    type: ProxyStationType.prefix,
+    url: 'https://ghproxy.net/',
+    priority: 40,
+  ),
+  ProxyStation(
+    id: 'githubproxy-cc',
+    name: 'GitHubProxy (githubproxy.cc)',
+    type: ProxyStationType.prefix,
+    url: 'https://githubproxy.cc/',
+    priority: 50,
+  ),
+  ProxyStation(
+    id: 'fastgit-cc',
+    name: 'FastGit (fastgit.cc)',
+    type: ProxyStationType.prefix,
+    url: 'https://fastgit.cc/',
+    priority: 60,
+  ),
 ];
 
 /// A PyPI index mirror preset.
@@ -354,6 +382,16 @@ class NetworkSettings {
           } on FormatException {
             // Skip malformed entries instead of discarding all settings.
           }
+        }
+      }
+      // Existing installations persisted the old built-in station list.
+      // Append built-in stations added in newer versions while preserving
+      // the user's saved settings for existing entries.
+      final builtinIds = builtinProxyStations.map((s) => s.id).toSet();
+      if (stations.any((s) => builtinIds.contains(s.id))) {
+        final existingIds = stations.map((s) => s.id).toSet();
+        for (final station in builtinProxyStations) {
+          if (!existingIds.contains(station.id)) stations.add(station);
         }
       }
     }

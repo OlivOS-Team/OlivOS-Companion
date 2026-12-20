@@ -12,13 +12,17 @@ void main() {
     expect(settings.proxyMode, ProxyMode.system);
     expect(settings.downloadSourceId, NetworkSettings.directSourceId);
     expect(settings.proxyBypass, contains('127.0.0.1'));
-    expect(settings.proxyStations, hasLength(2));
+    expect(settings.proxyStations, hasLength(6));
 
     final routes = settings.downloadRoutes(githubArchive);
     expect(routes.map((r) => r.id).toList(), [
       'direct',
       'gh-proxy-com',
       'ghfast-top',
+      'gh-proxy-org',
+      'ghproxy-net',
+      'githubproxy-cc',
+      'fastgit-cc',
     ]);
     expect(routes.first.uri, githubArchive);
     expect(
@@ -34,8 +38,46 @@ void main() {
     expect(routes.map((r) => r.id).toList(), [
       'ghfast-top',
       'gh-proxy-com',
+      'gh-proxy-org',
+      'ghproxy-net',
+      'githubproxy-cc',
+      'fastgit-cc',
       'direct',
     ]);
+  });
+
+  test('旧版内置代理站设置会补充新增内置站点', () {
+    final restored = NetworkSettings.fromJson({
+      'proxyStations': [
+        {
+          'id': 'gh-proxy-com',
+          'name': 'GH-Proxy (gh-proxy.com)',
+          'type': 'prefix',
+          'url': 'https://gh-proxy.com/',
+          'priority': 10,
+          'enabled': false,
+        },
+        {
+          'id': 'ghfast-top',
+          'name': 'GHFast (ghfast.top)',
+          'type': 'prefix',
+          'url': 'https://ghfast.top/',
+          'priority': 20,
+          'enabled': true,
+        },
+      ],
+    });
+
+    expect(restored.proxyStations.map((station) => station.id).toList(), [
+      'gh-proxy-com',
+      'ghfast-top',
+      'gh-proxy-org',
+      'ghproxy-net',
+      'githubproxy-cc',
+      'fastgit-cc',
+    ]);
+    expect(restored.proxyStations.first.enabled, isFalse);
+    expect(restored.proxyStations[2].url, 'https://gh-proxy.org/');
   });
 
   test('关闭自动回退时只保留选中的路线', () {
