@@ -6,6 +6,7 @@ import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/features/instances/instance_list_page.dart';
 import 'package:olivos_companion/l10n/app_localizations.dart';
 import 'package:olivos_companion/models/app_language.dart';
+import 'package:olivos_companion/models/general_settings.dart';
 import 'package:olivos_companion/state/instances_provider.dart';
 import 'package:olivos_companion/state/language_mode_provider.dart';
 import 'package:olivos_companion/state/theme_mode_provider.dart';
@@ -14,6 +15,11 @@ import 'support/memory_instance_store.dart';
 
 class _MemorySettingsStore extends SettingsStore {
   AppLanguage? savedLanguage;
+
+  @override
+  Future<GeneralSettings> loadGeneralSettings() async {
+    return const GeneralSettings();
+  }
 
   @override
   Future<void> saveAppLanguage(AppLanguage language) async {

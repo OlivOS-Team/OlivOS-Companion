@@ -4,17 +4,37 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:olivos_companion/app/theme.dart';
 import 'package:olivos_companion/data/config_transfer.dart';
+import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/features/instances/instance_list_page.dart';
 import 'package:olivos_companion/l10n/app_localizations.dart';
+import 'package:olivos_companion/models/general_settings.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
 import 'package:olivos_companion/state/instances_provider.dart';
+import 'package:olivos_companion/state/theme_mode_provider.dart';
 
 import 'support/memory_instance_store.dart';
 import 'support/test_fixtures.dart';
 
-Widget _app(MemoryInstanceStore store) {
+class _MemorySettingsStore extends SettingsStore {
+  _MemorySettingsStore(this.generalSettings);
+
+  final GeneralSettings generalSettings;
+
+  @override
+  Future<GeneralSettings> loadGeneralSettings() async => generalSettings;
+}
+
+Widget _app(
+  MemoryInstanceStore store, {
+  GeneralSettings generalSettings = const GeneralSettings(),
+}) {
   return ProviderScope(
-    overrides: [instanceStoreProvider.overrideWithValue(store)],
+    overrides: [
+      instanceStoreProvider.overrideWithValue(store),
+      settingsStoreProvider.overrideWithValue(
+        _MemorySettingsStore(generalSettings),
+      ),
+    ],
     child: MaterialApp(
       locale: const Locale('zh', 'CN'),
       supportedLocales: AppLocalizations.supportedLocales,
@@ -31,6 +51,37 @@ Widget _app(MemoryInstanceStore store) {
 }
 
 void main() {
+  testWidgets('通用设置可以隐藏实例卡片上的地址', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(id: 'one', name: '实例一', baseUrl: testBaseUrl),
+      ],
+    );
+    await tester.pumpWidget(
+      _app(
+        store,
+        generalSettings: const GeneralSettings(showInstanceAddress: false),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('实例一'), findsOneWidget);
+    expect(find.text(testBaseUrl), findsNothing);
+  });
+
+  testWidgets('默认显示实例卡片上的地址', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(id: 'one', name: '实例一', baseUrl: testBaseUrl),
+      ],
+    );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    expect(find.text('实例一'), findsOneWidget);
+    expect(find.text(testBaseUrl), findsOneWidget);
+  });
+
   testWidgets('远程实例显示远程与自动登录标签', (tester) async {
     final store = MemoryInstanceStore(
       initialProfiles: const [

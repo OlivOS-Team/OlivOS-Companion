@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/general_settings.dart';
 import '../../state/general_settings_provider.dart';
-import '../../state/theme_mode_provider.dart';
 
 class GeneralSettingsDialog extends ConsumerStatefulWidget {
   const GeneralSettingsDialog({super.key});
@@ -20,6 +19,7 @@ class _GeneralSettingsDialogState extends ConsumerState<GeneralSettingsDialog> {
   bool _loading = true;
   bool _saving = false;
   bool _launchAtStartup = false;
+  bool _showInstanceAddress = true;
   String? _error;
 
   bool get _supportsAutostart =>
@@ -33,13 +33,12 @@ class _GeneralSettingsDialogState extends ConsumerState<GeneralSettingsDialog> {
 
   Future<void> _load() async {
     try {
-      final settings = await ref
-          .read(settingsStoreProvider)
-          .loadGeneralSettings();
+      final settings = await ref.read(generalSettingsProvider.future);
       if (!mounted) return;
       setState(() {
         _loading = false;
         _launchAtStartup = settings.launchAtStartup;
+        _showInstanceAddress = settings.showInstanceAddress;
       });
     } catch (error) {
       if (!mounted) return;
@@ -62,9 +61,12 @@ class _GeneralSettingsDialogState extends ConsumerState<GeneralSettingsDialog> {
         await ref.read(autostartSetterProvider)(_launchAtStartup);
       }
       await ref
-          .read(settingsStoreProvider)
-          .saveGeneralSettings(
-            GeneralSettings(launchAtStartup: _launchAtStartup),
+          .read(generalSettingsProvider.notifier)
+          .save(
+            GeneralSettings(
+              launchAtStartup: _launchAtStartup,
+              showInstanceAddress: _showInstanceAddress,
+            ),
           );
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
@@ -93,7 +95,7 @@ class _GeneralSettingsDialogState extends ConsumerState<GeneralSettingsDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_supportsAutostart)
+                  if (_supportsAutostart) ...[
                     _section(
                       theme: theme,
                       title: l10n.generalStartupSection,
@@ -114,12 +116,29 @@ class _GeneralSettingsDialogState extends ConsumerState<GeneralSettingsDialog> {
                                     setState(() => _launchAtStartup = value),
                         ),
                       ],
-                    )
-                  else
-                    Text(
-                      l10n.generalNoSettings,
-                      style: theme.textTheme.bodyMedium,
                     ),
+                    const SizedBox(height: 12),
+                  ],
+                  _section(
+                    theme: theme,
+                    title: l10n.generalDisplaySection,
+                    children: [
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        minTileHeight: 44,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        title: Text(l10n.showInstanceAddressLabel),
+                        subtitle: Text(l10n.showInstanceAddressSubtitle),
+                        value: _showInstanceAddress,
+                        onChanged: _saving
+                            ? null
+                            : (value) =>
+                                  setState(() => _showInstanceAddress = value),
+                      ),
+                    ],
+                  ),
                   if (_error != null) ...[
                     const SizedBox(height: 10),
                     Text(
@@ -135,19 +154,18 @@ class _GeneralSettingsDialogState extends ConsumerState<GeneralSettingsDialog> {
       actions: [
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-          child: Text(_supportsAutostart ? l10n.cancel : l10n.close),
+          child: Text(l10n.cancel),
         ),
-        if (_supportsAutostart)
-          FilledButton(
-            onPressed: _loading || _saving ? null : _save,
-            child: _saving
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(l10n.save),
-          ),
+        FilledButton(
+          onPressed: _loading || _saving ? null : _save,
+          child: _saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(l10n.save),
+        ),
       ],
     );
   }

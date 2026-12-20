@@ -24,7 +24,7 @@ class _MemorySettingsStore extends SettingsStore {
 }
 
 void main() {
-  testWidgets('通用设置可切换并保存开机自启动', (tester) async {
+  testWidgets('通用设置可切换并保存开机自启动与显示实例地址', (tester) async {
     final store = _MemorySettingsStore();
     final autostartCalls = <bool>[];
     await tester.pumpWidget(
@@ -68,13 +68,19 @@ void main() {
     expect(find.text('通用设置'), findsOneWidget);
     expect(find.text('开机自启动'), findsOneWidget);
     expect(find.text('随系统登录自动启动 OlivOS 托盘'), findsOneWidget);
+    expect(find.text('显示实例地址'), findsOneWidget);
+    expect(find.text('在主页的实例卡片上显示 WebUI 地址'), findsOneWidget);
 
     await tester.tap(find.text('开机自启动'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('显示实例地址'));
+    await tester.tap(find.text('显示实例地址'));
     await tester.pump();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
     expect(store.savedGeneralSettings?.launchAtStartup, isTrue);
+    expect(store.savedGeneralSettings?.showInstanceAddress, isFalse);
     expect(autostartCalls, [true]);
     expect(find.text('通用设置'), findsNothing);
   });

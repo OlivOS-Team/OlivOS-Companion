@@ -16,6 +16,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/app_language.dart';
 import '../../models/instance_profile.dart';
 import '../../models/local_deployment_progress.dart';
+import '../../state/general_settings_provider.dart';
 import '../../state/instances_provider.dart';
 import '../../state/language_mode_provider.dart';
 import '../../state/local_instances_provider.dart';
@@ -116,6 +117,8 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     final instances = ref.watch(instancesProvider);
     final localStates = ref.watch(localInstanceStatesProvider);
     final appLanguage = ref.watch(appLanguageProvider);
+    final showInstanceAddress =
+        ref.watch(generalSettingsProvider).value?.showInstanceAddress ?? true;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(
@@ -245,6 +248,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           batchMode: _batchMode,
           selectedIds: _selectedIds,
           localStates: localStates,
+          showInstanceAddress: showInstanceAddress,
           onToggleBatchMode: _toggleBatchMode,
           onToggleSelected: _toggleSelected,
           onDeleteSelected: () => _deleteSelected(context, ref),
@@ -946,6 +950,7 @@ class _InstanceListBody extends StatefulWidget {
     required this.batchMode,
     required this.selectedIds,
     required this.localStates,
+    required this.showInstanceAddress,
     required this.onToggleBatchMode,
     required this.onToggleSelected,
     required this.onDeleteSelected,
@@ -973,6 +978,7 @@ class _InstanceListBody extends StatefulWidget {
   final bool batchMode;
   final Set<String> selectedIds;
   final Map<String, LocalInstanceState> localStates;
+  final bool showInstanceAddress;
   final VoidCallback onToggleBatchMode;
   final ValueChanged<String> onToggleSelected;
   final VoidCallback onDeleteSelected;
@@ -1085,6 +1091,7 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                   child: _InstanceCard(
                                     profile: profile,
                                     localState: widget.localStates[profile.id],
+                                    showAddress: widget.showInstanceAddress,
                                     batchMode: widget.batchMode,
                                     selected: widget.selectedIds.contains(
                                       profile.id,
@@ -1589,6 +1596,7 @@ class _InstanceCard extends StatelessWidget {
   const _InstanceCard({
     required this.profile,
     this.localState,
+    required this.showAddress,
     required this.batchMode,
     required this.selected,
     required this.onToggleSelected,
@@ -1606,6 +1614,7 @@ class _InstanceCard extends StatelessWidget {
 
   final InstanceProfile profile;
   final LocalInstanceState? localState;
+  final bool showAddress;
   final bool batchMode;
   final bool selected;
   final VoidCallback onToggleSelected;
@@ -1667,13 +1676,15 @@ class _InstanceCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      profile.baseUrl,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall,
-                    ),
+                    if (showAddress) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        profile.baseUrl,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
                     if (profile.isLocal) ...[
                       const SizedBox(height: 6),
                       Wrap(

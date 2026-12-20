@@ -412,10 +412,10 @@ class AppLocalizations {
   String get generalSettings => _t('通用', 'General');
   String get generalSettingsTitle => _t('通用设置', 'General settings');
   String get generalStartupSection => _t('启动', 'Startup');
-  String get generalNoSettings => _t(
-    '当前平台暂无可配置的通用设置',
-    'No general settings are available on this platform',
-  );
+  String get generalDisplaySection => _t('显示', 'Display');
+  String get showInstanceAddressLabel => _t('显示实例地址', 'Show instance address');
+  String get showInstanceAddressSubtitle =>
+      _t('在主页的实例卡片上显示 WebUI 地址', 'Show the WebUI address on instance cards');
   String generalSettingsLoadFailed(String detail) =>
       _t('读取通用设置失败：$detail', 'Failed to load general settings: $detail');
   String get localSettingsTitle => _t('本地实例设置', 'Local instance settings');

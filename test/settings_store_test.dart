@@ -60,20 +60,26 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
 
     final store = SettingsStore(dataDirectory: directory);
-    expect((await store.loadGeneralSettings()).launchAtStartup, isFalse);
+    final defaults = await store.loadGeneralSettings();
+    expect(defaults.launchAtStartup, isFalse);
+    expect(defaults.showInstanceAddress, isTrue);
 
     await File(p.join(directory.path, 'settings.json')).writeAsString(
       jsonEncode({
         'localStorage': {'launchAtStartup': true},
       }),
     );
-    expect((await store.loadGeneralSettings()).launchAtStartup, isTrue);
+    final migrated = await store.loadGeneralSettings();
+    expect(migrated.launchAtStartup, isTrue);
+    expect(migrated.showInstanceAddress, isTrue);
 
     await store.saveThemeMode(ThemeMode.dark);
     await store.saveGeneralSettings(
-      const GeneralSettings(launchAtStartup: false),
+      const GeneralSettings(launchAtStartup: false, showInstanceAddress: false),
     );
-    expect((await store.loadGeneralSettings()).launchAtStartup, isFalse);
+    final saved = await store.loadGeneralSettings();
+    expect(saved.launchAtStartup, isFalse);
+    expect(saved.showInstanceAddress, isFalse);
     expect(await store.loadThemeMode(), ThemeMode.dark);
 
     await File(p.join(directory.path, 'settings.json')).writeAsString(
