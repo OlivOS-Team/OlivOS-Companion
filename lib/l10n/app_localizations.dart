@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../core/platform_capabilities.dart';
+
 class AppLocalizations {
   const AppLocalizations(this.locale);
 
@@ -68,7 +70,10 @@ class AppLocalizations {
   );
 
   // About dialog.
-  String get aboutTitle => _t('关于 OlivOS Companion', 'About OlivOS Companion');
+  String get liteAppName => _t('OlivOS 托盘 轻量版', 'OlivOS-Companion-Lite');
+  String get aboutTitle => kOlivOSLiteBuild
+      ? _t('关于 OlivOS 托盘 轻量版', 'About OlivOS-Companion-Lite')
+      : _t('关于 OlivOS Companion', 'About OlivOS Companion');
   String get aboutSubtitle =>
       _t('OlivOS 多实例托盘 客户端', 'OlivOS multi-instance tray client');
   String get aboutAttributionTitle => _t('归属', 'Attribution');

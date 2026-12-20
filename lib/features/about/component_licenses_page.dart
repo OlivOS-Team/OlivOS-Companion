@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform_capabilities.dart';
 import '../../l10n/app_localizations.dart';
 import 'component_versions.dart';
 
@@ -62,9 +63,12 @@ class _ComponentLicensesPageState extends State<ComponentLicensesPage> {
                 itemBuilder: (context, index) {
                   if (index == 0) {
                     final version = widget.applicationVersion;
+                    final appName = kOlivOSLiteBuild
+                        ? l10n.liteAppName
+                        : 'OlivOS Companion';
                     final title = version == null
-                        ? 'OlivOS Companion'
-                        : 'OlivOS Companion $version';
+                        ? appName
+                        : '$appName $version';
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 20),
                       child: Text(

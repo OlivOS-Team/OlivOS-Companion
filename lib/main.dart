@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import 'app/theme.dart';
 import 'core/app_paths.dart';
+import 'core/platform_capabilities.dart';
 import 'core/system_ui_service.dart';
 import 'core/tray_service.dart';
 import 'core/window_theme_service.dart';
@@ -222,7 +223,7 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncTrayMenu());
     return MaterialApp(
       navigatorKey: _navigatorKey,
-      title: 'OlivOS Companion',
+      title: kOlivOSLiteBuild ? 'OlivOS-Companion-Lite' : 'OlivOS Companion',
       debugShowCheckedModeBanner: false,
       locale: switch (appLanguage) {
         AppLanguage.system => null,
