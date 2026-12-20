@@ -110,9 +110,40 @@ class _MainProcess:
         return os.getpid()
 
 
+def _install_pyjson5_shim():
+    """Provide pyjson5 for hook imports when no Android wheel is available.
+
+    pyjson5 is a compiled extension without Chaquopy wheels. OlivOS only
+    imports it from hook modules at startup; API-compatible pure-Python json5
+    covers plugins that call loads/dumps.
+    """
+    try:
+        import pyjson5  # noqa: F401
+        return
+    except Exception:
+        pass
+    import json
+
+    module = types.ModuleType('pyjson5')
+    try:
+        import json5 as _json5
+
+        module.loads = _json5.loads
+        module.load = _json5.load
+        module.dumps = _json5.dumps
+        module.dump = _json5.dump
+    except Exception:
+        module.loads = json.loads
+        module.load = json.load
+        module.dumps = json.dumps
+        module.dump = json.dump
+    sys.modules['pyjson5'] = module
+
+
 def _install_compat():
     import multiprocessing as mp
 
+    _install_pyjson5_shim()
     mp.Queue = _ThreadQueue
     mp.Value = _ThreadValue
     mp.Array = _ThreadArray

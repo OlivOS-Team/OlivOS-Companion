@@ -88,6 +88,9 @@ class LocalInstanceService {
     String? instanceDir,
     void Function(String message)? onProgress,
   }) async {
+    if (!localInstancesSupported) {
+      throw const LocalInstanceException('当前版本或平台不支持本地 OlivOS 实例');
+    }
     final localStorage = await _settingsStore.loadLocalStorageSettings();
     final network = await _settingsStore.loadNetworkSettings();
     final directories = await _directoriesResolver(localStorage);

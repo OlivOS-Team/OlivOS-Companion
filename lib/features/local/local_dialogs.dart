@@ -168,40 +168,47 @@ class _LocalInstanceCreateDialogState
               const SizedBox(height: 12),
               _buildTagField(l10n),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: _managedPython,
-                decoration: InputDecoration(labelText: l10n.localPythonLabel),
-                items: [
-                  for (final version in _managedPythonVersions)
-                    DropdownMenuItem(
-                      value: version,
-                      child: Text(l10n.localManagedPython(version)),
-                    ),
-                ],
-                onChanged: _creating || _useSystemPython
-                    ? null
-                    : (value) {
-                        if (value != null) {
-                          setState(() => _managedPython = value);
-                        }
-                      },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l10n.localUseSystemPython),
-                value: _useSystemPython,
-                onChanged: _creating
-                    ? null
-                    : (value) => setState(() => _useSystemPython = value),
-              ),
-              if (_useSystemPython) ...[
-                const SizedBox(height: 4),
-                TextField(
-                  controller: _systemPythonController,
-                  decoration: InputDecoration(
-                    labelText: l10n.localSystemPythonPath,
-                  ),
+              if (usesAndroidLocalRuntime)
+                Text(
+                  l10n.androidBuiltInPython,
+                  style: theme.textTheme.bodySmall,
+                )
+              else ...[
+                DropdownButtonFormField<String>(
+                  initialValue: _managedPython,
+                  decoration: InputDecoration(labelText: l10n.localPythonLabel),
+                  items: [
+                    for (final version in _managedPythonVersions)
+                      DropdownMenuItem(
+                        value: version,
+                        child: Text(l10n.localManagedPython(version)),
+                      ),
+                  ],
+                  onChanged: _creating || _useSystemPython
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setState(() => _managedPython = value);
+                          }
+                        },
                 ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l10n.localUseSystemPython),
+                  value: _useSystemPython,
+                  onChanged: _creating
+                      ? null
+                      : (value) => setState(() => _useSystemPython = value),
+                ),
+                if (_useSystemPython) ...[
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: _systemPythonController,
+                    decoration: InputDecoration(
+                      labelText: l10n.localSystemPythonPath,
+                    ),
+                  ),
+                ],
               ],
               const SizedBox(height: 12),
               TextField(

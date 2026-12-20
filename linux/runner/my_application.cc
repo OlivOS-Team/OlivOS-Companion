@@ -217,7 +217,7 @@ static void window_method_call_cb(FlMethodChannel* channel,
     if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
       FlValue* items = fl_value_lookup_string(args, "items");
       if (items != nullptr && fl_value_get_type(items) == FL_VALUE_TYPE_LIST) {
-        const size_t length = fl_value_get_list_length(items);
+        const size_t length = fl_value_get_length(items);
         for (size_t i = 0; i < length; i++) {
           FlValue* entry = fl_value_get_list_value(items, i);
           if (entry == nullptr || fl_value_get_type(entry) != FL_VALUE_TYPE_MAP) {

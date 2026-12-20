@@ -9,7 +9,7 @@
 | Job ID | 显示名称 | Runner | 内容 |
 | --- | --- | --- | --- |
 | `validate` | Validate, test and coverage | ubuntu-latest | `flutter pub get`、格式检查、`flutter analyze`、`flutter test --coverage`、覆盖率报告 |
-| `build-android` | Build Android | ubuntu-latest | 已配置签名时构建 release APK；未配置签名的非 tag 构建为 debug APK |
+| `build-android` | Build Android | ubuntu-latest | 已配置签名时分别构建完整版与轻量版（Lite）的 release APK；未配置签名的非 tag 构建为 debug APK。完整版通过 Chaquopy 打包 Python 3.10 及本地实例运行环境 |
 | `build-windows` | Build Windows | windows-latest | Windows Release 便携目录 + Inno Setup 安装包，分两个 artifact 上传 |
 | `build-macos` | Build macOS | macos-latest | macOS Release `.app` 打包 |
 | `build-ios` | Build iOS (unsigned) | macos-latest | `flutter build ios --no-codesign` 未签名包 |
@@ -32,6 +32,8 @@ Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。arti
 
 - `android-universal`：`olivos-companion-android-universal.apk`（配置签名后，包括所有 tag 构建）或 `olivos-companion-android-universal-debug.apk`（未配置签名的非 tag 构建）
 - `android-arm64-v8a` / `android-armeabi-v7a` / `android-x86_64`：按 ABI 拆分的 release APK；未配置签名的非 tag 构建不生成
+- `android-lite-universal`：`olivos-companion-lite-android-universal.apk` 或 `olivos-companion-lite-android-universal-debug.apk`（轻量版，不包含 Chaquopy/OlivOS 本体，应用名 OlivOS-Companion-Lite / OlivOS 托盘 轻量版）
+- `android-lite-arm64-v8a` / `android-lite-armeabi-v7a` / `android-lite-x86_64`：轻量版按 ABI 拆分的 release APK
 - `windows-portable`：未压缩的便携目录，包含 `portable.flag`；Release 阶段才压缩成 zip
 - `windows-installer`：`olivos-companion-windows-setup-x64.exe`
 - `macos`：`olivos-companion-macos.zip`
@@ -50,6 +52,10 @@ Release asset 文件名包含版本号（tag 去掉 `v` 前缀），Actions arti
 - `olivos-companion-<version>-android-arm64-v8a.apk`
 - `olivos-companion-<version>-android-armeabi-v7a.apk`
 - `olivos-companion-<version>-android-x86_64.apk`
+- `olivos-companion-lite-<version>-android-universal.apk`
+- `olivos-companion-lite-<version>-android-arm64-v8a.apk`
+- `olivos-companion-lite-<version>-android-armeabi-v7a.apk`
+- `olivos-companion-lite-<version>-android-x86_64.apk`
 - `olivos-companion-<version>-windows-portable-x64.zip`（在 Release 阶段由便携目录生成）
 - `olivos-companion-<version>-windows-setup-x64.exe`
 - `olivos-companion-<version>-macos.zip`
@@ -185,7 +191,8 @@ base64 -w0 android/app/olivos-release.jks > android-keystore.b64
 ### 3. CI 行为
 
 - 四项 Secrets 齐全时，CI 解码 keystore 并生成 `android/key.properties`，构建
-  `universal` 和按 ABI 拆分的 release APK；非 tag 构建和 tag 构建都使用同一签名。
+  `universal` 和按 ABI 拆分的 release APK（完整版与轻量版共 8 个 APK）；非 tag 构建和 tag 构建都使用同一签名。
+- Android Job 通过 `actions/setup-python` 安装 Python 3.10 并暴露为 `python3.10`，供 Chaquopy 构建完整版的 Python 依赖；轻量版通过 `ORG_GRADLE_PROJECT_olivosLite=true` 和 `--dart-define=OLIVOS_LITE=true` 关闭 Chaquopy 与本地实例入口。
 - tag 构建缺少签名 Secrets 会直接失败，避免发布无法升级的 APK。
 - 未配置签名的非 tag 构建（例如 PR）回退到 debug 签名并给出 warning，仅用于测试。
 

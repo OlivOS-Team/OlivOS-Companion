@@ -405,6 +405,10 @@ class AppLocalizations {
   String get pypiMirrorUrlLabel => _t('PyPI 镜像地址', 'PyPI index URL');
   String get pypiMirrorInvalid =>
       _t('PyPI 镜像地址必须以 https:// 开头', 'PyPI mirror must be an https:// URL');
+  String get androidBuiltInPython => _t(
+    'Android 完整版使用应用内置的 Python 3.10 与固定依赖环境',
+    'The Android full build uses its bundled Python 3.10 and fixed dependencies',
+  );
   String get githubDownloadsSection => _t('GitHub 相关下载', 'GitHub downloads');
   String get githubDownloadsHint => _t(
     'GitHub API 与源码归档使用同一组下载源和代理站。',
@@ -421,6 +425,16 @@ class AppLocalizations {
   String get proxyStationInvalid =>
       _t('请填写名称和 https:// 开头的地址', 'Enter a name and an https:// URL');
   String get autoFallbackLabel => _t('失败自动回退', 'Automatic fallback');
+  String get speedTestAction => _t('测速', 'Test speed');
+  String get speedTestRunning => _t('正在测速…', 'Testing speed…');
+  String get speedTestFastest => _t('最快', 'Fastest');
+  String get speedTestUse => _t('选用', 'Use');
+  String speedTestSummary(int milliseconds, double kilobytesPerSecond) => _t(
+    '$milliseconds ms · ${kilobytesPerSecond.toStringAsFixed(0)} KB/s',
+    '$milliseconds ms · ${kilobytesPerSecond.toStringAsFixed(0)} KB/s',
+  );
+  String speedTestUnavailable(String detail) =>
+      _t('不可用：$detail', 'Unavailable: $detail');
   String get proxySettingsSection => _t('代理配置', 'Proxy');
   String get sourceChannelLabel => _t('源码渠道', 'Source channel');
   String get sourceChannelStable => _t('稳定版（正式 tag）', 'Stable (formal tags)');

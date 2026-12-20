@@ -52,7 +52,7 @@ class OlivOSService : Service() {
                         Context::class.java,
                         String::class.java,
                         String::class.java,
-                        Int::class.javaPrimitiveType,
+                        Integer.TYPE,
                         String::class.java,
                         String::class.java,
                     )

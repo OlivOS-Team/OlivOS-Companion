@@ -13,7 +13,7 @@ bool get localInstancesSupported {
   return true;
 }
 
-bool get usesAndroidLocalRuntime => Platform.isAndroid;
+bool get usesAndroidLocalRuntime => Platform.isAndroid && !kOlivOSLiteBuild;
 
 bool get androidLiteBlocked =>
     Platform.isAndroid && (kOlivOSLiteBuild || !localInstancesSupported);

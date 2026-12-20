@@ -8,7 +8,7 @@
 
 # OlivOS Companion
 
-**OlivOS 多实例 WebUI 客户端**<br>
+**OlivOS 多实例 WebUI 客户端与本地实例管理器**<br>
 中文名称：**OlivOS 托盘**<br>
 **Witness Union / 见证联合**
 
@@ -37,11 +37,18 @@
 
 </div>
 
-OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端，用桌面或移动设备快速进入并切换多个 OlivOS 实例。它不包含 OlivOS 本体，也不修改 OlivOS 源代码，需要配合已经部署好的 OlivOS WebUI 使用。
+OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端与本地实例管理器，用桌面或移动设备快速进入、切换甚至在本机搭建多个 OlivOS 实例。它不修改 OlivOS 源代码：既可以连接已经部署好的远端 OlivOS WebUI，也可以在桌面三平台和 Android 完整版中拉取 OlivOS 官方 tag 源码并在本机运行。Android 轻量版（OlivOS-Companion-Lite / OlivOS 托盘 轻量版）不包含 OlivOS 本体，仅保留远端 WebUI 客户端功能。
 
 ## 功能
 
 - **多实例管理**：为每个 OlivOS 实例保存名称、WebUI 地址和登录信息，在列表中快速切换。
+- **本地 OlivOS 实例**（桌面三平台与 Android 完整版）：
+  - 创建时从 GitHub 仅下载选定 tag 的源码归档，并用 GitHub 树 SHA 逐文件校验内容；可在设置中切换 stable / beta 渠道或手动选择历史 tag。
+  - 桌面端每个实例使用独立 venv，默认通过 uv 下载并管理 Python 3.11（也可选择其它 3.10.8+ 托管版本或系统 Python）；Android 完整版使用 Chaquopy 内置 Python 3.10 与固定依赖环境。
+  - 支持实例启动、停止、状态显示、日志查看、源码版本切换与系统托盘。
+  - 桌面端提供包管理：查看包列表、安装/卸载/升级、换源、重建环境、导出 requirements 和查看 venv 占用。
+- **网络设置**：分为「Python 相关下载」「GitHub 相关下载」「代理配置」三块。可配置 PyPI 镜像站（内置 TUNA/Aliyun/Tencent/USTC 与自定义）；GitHub API 与源码下载共用下载源，支持代理站增删、启用、测速并选用最快站点，以及失败自动回退；代理支持跟随系统、直连或指定 HTTP/HTTPS 代理。
+- **桌面集成**：系统托盘菜单可显示/隐藏主窗口、退出及启停本地实例；关闭窗口可最小化到托盘；有本地实例运行时退出会询问停止还是保留运行；支持开机自启动。
 - **界面语言**：内置简体中文与 English，可跟随系统或手动切换。
 - **接近原生的 WebUI 体验**：在应用内直接打开 OlivOS WebUI，并显示已读取到的 OlivOS 版本。
 - **主题同步**：应用与 WebUI 内切换亮/暗模式时，标题栏、状态栏和 WebUI 主题保持一致。
@@ -56,7 +63,8 @@ OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端，用桌面或移�
 | --- | --- | --- |
 | Windows（推荐） | `olivos-companion-<version>-windows-setup-x64.exe` | 安装版，安装到 `Program Files`，创建开始菜单快捷方式，并检测/安装 VC++ 运行库。 |
 | Windows | `olivos-companion-<version>-windows-portable-x64.zip` | 便携版，解压即用；目标机器仍需 VC++ 2015-2022 x64 和 WebView2 Runtime。 |
-| Android | `olivos-companion-<version>-android-universal.apk`、`...-android-arm64-v8a.apk`、`...-android-armeabi-v7a.apk`、`...-android-x86_64.apk` | `universal` 兼容多架构；按 ABI 拆分的 APK 体积更小。支持覆盖升级；签名说明见开发文档。 |
+| Android（完整版） | `olivos-companion-<version>-android-universal.apk`、`...-android-arm64-v8a.apk`、`...-android-armeabi-v7a.apk`、`...-android-x86_64.apk` | 包含本地 OlivOS 实例能力；`universal` 兼容多架构，按 ABI 拆分的 APK 体积更小。支持覆盖升级；签名说明见开发文档。 |
+| Android 轻量版 | `olivos-companion-lite-<version>-android-universal.apk`、`...-android-arm64-v8a.apk`、`...-android-armeabi-v7a.apk`、`...-android-x86_64.apk` | 应用名 OlivOS-Companion-Lite（中文「OlivOS 托盘 轻量版」），不包含 OlivOS 本体，仅保留远端 WebUI 客户端功能；与完整版使用相同应用 ID，二者不能同时安装。 |
 | macOS | `olivos-companion-<version>-macos.zip` | 解压后运行 `.app`。 |
 | iOS | `olivos-companion-<version>-ios.zip` | 未签名构建，需要自行签名安装。 |
 | Linux（开发预览） | `olivos-companion_<version>_amd64.deb`、`olivos-companion-<version>-x86_64.AppImage`、`olivos-companion-<version>-linux-x64.tar.gz` | `.deb` 面向 Debian 13；AppImage 已包含 WPE WebKit/GTK 运行库；尚未完成真机验收。 |
@@ -72,10 +80,20 @@ Linux 目前为开发预览，已提供 `.deb`、AppImage 和通用 tar.gz；Fla
 
 ## 开始使用
 
+### 连接远端 OlivOS
+
 1. 启动 OlivOS，并确认它的 WebUI 可以在当前设备访问，例如 `http://192.168.1.10:20480`。
 2. 打开 OlivOS Companion，点击右上角“添加”，填写实例名称（可选）、WebUI 地址和密码；需要自动登录时打开“自动登录”。
 3. 保存后点击实例卡片即可进入 WebUI；返回实例列表即可切换到其他实例。
 4. 已有配置可以通过剪贴板导入，也可以导入二维码图片，或使用移动端相机扫码。
+
+### 在本机创建 OlivOS 实例
+
+1. 在实例列表右上角“添加”菜单中选择“创建本地实例”（桌面三平台与 Android 完整版可用；Android 轻量版不显示该入口，iOS 不支持）。
+2. 选择源码 tag（默认 stable 渠道；上游目前只有预发布 tag 时可选择 1.0.8-beta.10 等版本）、填写名称与可选端口。
+3. 桌面端默认自动下载 uv 与托管 Python 3.11 并创建独立 venv 安装依赖，也可改用其它托管版本或本机已安装的 Python；Android 完整版仅允许内置白名单中已验证的源码 tag，并使用应用内置的 Python 依赖环境。
+4. 创建完成后点击实例卡片上的启动按钮，就绪后即可进入该本地实例的 WebUI；在实例菜单中可查看日志、切换源码版本（桌面端）和进行包管理（桌面端）。
+5. 首次使用本地实例前，建议在“本地实例设置”中按所在网络选择 PyPI 镜像站、GitHub 下载源（可测速）以及代理模式。Windows 上本地实例数据默认保存在安装目录的 `userdata\olivos` 下，安装器已授予当前用户修改权限。
 
 ## 导入与导出
 
@@ -91,6 +109,12 @@ Linux 目前为开发预览，已提供 `.deb`、AppImage 和通用 tar.gz；Fla
   - 实例与版本缓存：`%APPDATA%\com.olivosteam\olivos_companion`
   - WebView2 数据：`%LOCALAPPDATA%\com.olivosteam\olivos_companion\WebView2`
 - **Windows 便携版**：数据保存在 exe 同目录的 `userdata` 中；目录里的 `portable.flag` 表示便携模式。
+- **本地 OlivOS 实例**：
+  - Windows：安装版 `<安装目录>\userdata\olivos\`，便携版 `<exe 目录>\userdata\olivos\`
+  - macOS：`~/Library/Application Support/com.olivosteam.olivos_companion/olivos/`
+  - Linux：`$XDG_DATA_HOME/com.olivosteam.olivos_companion/olivos/`（默认 `~/.local/share/...`）
+  - Android：应用私有数据目录下的 `olivos/`
+  - 以上目录均可在“本地实例设置”中覆盖，每个实例创建时也可单独指定实例目录。
 - **Android / iOS / macOS**：数据由系统应用沙盒管理。
 - 自动登录密码保存到系统安全存储；Windows 使用 DPAPI 并绑定当前用户，复制便携目录到其他用户或电脑后需要重新输入密码。
 - 更详细的目录和版本迁移说明见 [数据与运行目录](docs/data-layout.md)。
@@ -115,7 +139,7 @@ Linux 目前为开发预览，已提供 `.deb`、AppImage 和通用 tar.gz；Fla
 
 ## 声明
 
-OlivOS 名称、图标及相关品牌归 OlivOS 项目及其贡献者所有。
+OlivOS 名称、图标及相关品牌归 OlivOS 项目及其贡献者所有。OlivOS 本体以 AGPL-3.0 许可发布，由本应用下载的 OlivOS 源码遵循其自身许可证。
 
 > 世界是属于每一个人的。要创造一个充满逻辑并尊重每一个人的世界。
 >

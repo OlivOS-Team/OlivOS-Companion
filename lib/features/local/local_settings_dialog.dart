@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_paths.dart';
 import '../../core/autostart_service.dart';
+import '../../data/source_speed_test.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/local_storage_settings.dart';
 import '../../models/network_settings.dart';
@@ -39,6 +42,8 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
   SourceChannel _sourceChannel = SourceChannel.stable;
   bool _autoCheckUpdates = true;
   bool _launchAtStartup = false;
+  bool _speedTesting = false;
+  List<SourceSpeedTestResult>? _speedResults;
 
   @override
   void initState() {
@@ -120,6 +125,124 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
     return '';
   }
 
+  NetworkSettings _networkDraft() {
+    return NetworkSettings(
+      proxyMode: _proxyMode,
+      proxyUrl: _proxyUrlController.text.trim(),
+      proxyBypass: _bypassController.text.trim(),
+      downloadSourceId: _downloadSourceId,
+      proxyStations: _stations,
+      autoFallback: _autoFallback,
+      pypiIndexUrl: _selectedPypiUrl(),
+    );
+  }
+
+  Future<void> _runSpeedTest() async {
+    if (_speedTesting) return;
+    setState(() {
+      _speedTesting = true;
+      _speedResults = null;
+    });
+    final results = await SourceSpeedTester().testAll(_networkDraft());
+    if (!mounted) return;
+    setState(() {
+      _speedTesting = false;
+      _speedResults = results;
+    });
+  }
+
+  String? _fastestSourceId(List<SourceSpeedTestResult> results) {
+    SourceSpeedTestResult? best;
+    for (final result in results) {
+      if (!result.success) continue;
+      if (best == null) {
+        best = result;
+        continue;
+      }
+      final currentSpeed = result.bytesPerSecond ?? 0;
+      final bestSpeed = best.bytesPerSecond ?? 0;
+      if (currentSpeed > bestSpeed ||
+          (currentSpeed == bestSpeed &&
+              (result.latency ?? Duration.zero) <
+                  (best.latency ?? Duration.zero))) {
+        best = result;
+      }
+    }
+    return best?.sourceId;
+  }
+
+  Widget _buildSpeedResults(
+    AppLocalizations l10n,
+    ThemeData theme,
+    String? fastestId,
+  ) {
+    final results = _speedResults;
+    if (results == null || results.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 4),
+        for (final result in results)
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              result.success ? Icons.speed : Icons.error_outline,
+              size: 18,
+              color: result.success
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.error,
+            ),
+            title: Row(
+              children: [
+                Flexible(child: Text(result.sourceName)),
+                if (result.sourceId == fastestId) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    l10n.speedTestFastest,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            subtitle: Text(
+              result.success
+                  ? l10n.speedTestSummary(
+                      result.latency?.inMilliseconds ?? 0,
+                      (result.bytesPerSecond ?? 0) / 1024,
+                    )
+                  : l10n.speedTestUnavailable(result.error ?? ''),
+              style: result.success
+                  ? null
+                  : theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+            ),
+            trailing: result.success
+                ? (_downloadSourceId == result.sourceId
+                      ? Icon(
+                          Icons.check,
+                          size: 18,
+                          color: theme.colorScheme.primary,
+                        )
+                      : TextButton(
+                          onPressed: _saving || _speedTesting
+                              ? null
+                              : () => setState(
+                                  () => _downloadSourceId = result.sourceId,
+                                ),
+                          child: Text(l10n.speedTestUse),
+                        ))
+                : null,
+          ),
+      ],
+    );
+  }
+
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context);
     final pypiUrl = _selectedPypiUrl();
@@ -147,7 +270,9 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
           launchAtStartup: _launchAtStartup,
         ),
       );
-      await AutostartService.setEnabled(_launchAtStartup);
+      if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+        await AutostartService.setEnabled(_launchAtStartup);
+      }
       await store.saveNetworkSettings(
         NetworkSettings(
           proxyMode: _proxyMode,
@@ -180,6 +305,7 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
     setState(() {
       _stations = [..._stations, station];
       _downloadSourceId = station.id;
+      _speedResults = null;
     });
   }
 
@@ -189,6 +315,7 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
       if (_downloadSourceId == id) {
         _downloadSourceId = NetworkSettings.directSourceId;
       }
+      _speedResults = null;
     });
   }
 
@@ -203,6 +330,7 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
       if (!enabled && _downloadSourceId == id) {
         _downloadSourceId = NetworkSettings.directSourceId;
       }
+      _speedResults = null;
     });
   }
 
@@ -229,14 +357,18 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                   children: [
                     _sectionTitle(theme, l10n.localPathsSection),
                     const SizedBox(height: 8),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(l10n.launchAtStartupLabel),
-                      value: _launchAtStartup,
-                      onChanged: _saving
-                          ? null
-                          : (value) => setState(() => _launchAtStartup = value),
-                    ),
+                    if (Platform.isWindows ||
+                        Platform.isMacOS ||
+                        Platform.isLinux)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(l10n.launchAtStartupLabel),
+                        value: _launchAtStartup,
+                        onChanged: _saving
+                            ? null
+                            : (value) =>
+                                  setState(() => _launchAtStartup = value),
+                      ),
                     _pathField(
                       controller: _sourcesController,
                       label: l10n.localSourcesDirLabel,
@@ -332,6 +464,33 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                                 setState(() => _downloadSourceId = value);
                               }
                             },
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: _saving || _speedTesting || _loading
+                            ? null
+                            : _runSpeedTest,
+                        icon: _speedTesting
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.speed, size: 16),
+                        label: Text(
+                          _speedTesting
+                              ? l10n.speedTestRunning
+                              : l10n.speedTestAction,
+                        ),
+                      ),
+                    ),
+                    _buildSpeedResults(
+                      l10n,
+                      theme,
+                      _fastestSourceId(_speedResults ?? const []),
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,

@@ -22,6 +22,8 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
   final Duration pollInterval;
 
   final Map<String, LocalInstanceState> _states = {};
+  final Map<String, Timer> _monitorTimers = {};
+  final Map<String, int> _healthFailures = {};
   final StreamController<Map<String, LocalInstanceState>> _stateController =
       StreamController<Map<String, LocalInstanceState>>.broadcast();
 
@@ -54,6 +56,12 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
     final config = profile.local;
     if (config == null) {
       throw LocalInstanceException('实例缺少本地配置');
+    }
+    for (final entry in _states.entries) {
+      if (entry.key != profile.id &&
+          (entry.value.isRunning || entry.value.isTransitioning)) {
+        throw const LocalInstanceException('Android 完整版同一时间仅支持运行一个本地实例');
+      }
     }
     try {
       _setState(
@@ -105,6 +113,7 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
           startedAt: DateTime.now(),
         ),
       );
+      _startHealthMonitor(profile.id, baseUrl);
     } on LocalInstanceException {
       rethrow;
     } catch (error) {
@@ -119,8 +128,55 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
     }
   }
 
+  void _startHealthMonitor(String instanceId, String baseUrl) {
+    _monitorTimers.remove(instanceId)?.cancel();
+    _healthFailures[instanceId] = 0;
+    _monitorTimers[instanceId] = Timer.periodic(const Duration(seconds: 5), (
+      timer,
+    ) async {
+      if (_states[instanceId]?.isRunning != true) {
+        timer.cancel();
+        return;
+      }
+      final healthy = await _healthChecker.isReady(
+        baseUrl: baseUrl,
+        timeout: const Duration(seconds: 3),
+      );
+      if (_states[instanceId]?.isRunning != true) return;
+      if (healthy) {
+        _healthFailures[instanceId] = 0;
+        return;
+      }
+      final failures = (_healthFailures[instanceId] ?? 0) + 1;
+      _healthFailures[instanceId] = failures;
+      if (failures < 2) return;
+      timer.cancel();
+      _monitorTimers.remove(instanceId);
+      try {
+        await _channel.invokeMethod<bool>('stopInstance');
+      } catch (_) {
+        // Service may already be gone.
+      }
+      if (_states[instanceId]?.isRunning == true) {
+        _setState(
+          instanceId,
+          const LocalInstanceState(
+            status: LocalInstanceStateStatus.error,
+            error: 'OlivOS stopped running',
+          ),
+        );
+      }
+    });
+  }
+
+  void _stopHealthMonitor(String instanceId) {
+    _monitorTimers.remove(instanceId)?.cancel();
+    _healthFailures.remove(instanceId);
+  }
+
   @override
   Future<void> stop(String instanceId) async {
+    _stopHealthMonitor(instanceId);
     _setState(
       instanceId,
       const LocalInstanceState(
@@ -139,7 +195,7 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
   @override
   Future<void> stopAll() async {
     final running = _states.entries
-        .where((entry) => entry.value.isRunning)
+        .where((entry) => entry.value.isRunning || entry.value.isTransitioning)
         .map((entry) => entry.key)
         .toList();
     for (final id in running) {
@@ -149,6 +205,10 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
 
   @override
   Future<void> dispose() async {
+    for (final timer in _monitorTimers.values) {
+      timer.cancel();
+    }
+    _monitorTimers.clear();
     await stopAll();
     await _stateController.close();
   }

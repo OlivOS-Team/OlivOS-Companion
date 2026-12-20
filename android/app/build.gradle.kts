@@ -94,7 +94,7 @@ kotlin {
 }
 
 if (!isLite) {
-    configure<ChaquopyExtension>("chaquopy") {
+    extensions.configure<ChaquopyExtension>("chaquopy") {
         defaultConfig {
             version = "3.10"
             pip {
@@ -114,7 +114,7 @@ if (!isLite) {
                 install("aiohttp==3.8.5")
                 install("qrcode")
                 install("brotli")
-                install("pyjson5")
+                install("json5")
                 install("filetype")
                 install("protobuf")
                 install("APScheduler==3.10.4")
@@ -131,6 +131,7 @@ if (!isLite) {
                 install("js2py")
                 install("prompt-toolkit")
                 install("rich")
+                install("packaging")
             }
         }
         sourceSets.getByName("main").srcDir("src/olivos/python")
