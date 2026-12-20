@@ -444,44 +444,45 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                         title: l10n.githubDownloadsSection,
                         subtitle: l10n.githubDownloadsHint,
                         children: [
-                          IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Expanded(
-                                  child: DropdownButtonFormField<String>(
-                                    initialValue: selectedSourceValid
-                                        ? _downloadSourceId
-                                        : NetworkSettings.directSourceId,
-                                    isExpanded: true,
-                                    style: theme.textTheme.bodyLarge,
-                                    decoration: InputDecoration(
-                                      labelText: l10n.downloadSourceLabel,
-                                    ),
-                                    items: [
-                                      DropdownMenuItem(
-                                        value: NetworkSettings.directSourceId,
-                                        child: Text(l10n.downloadDirectLabel),
-                                      ),
-                                      for (final station in _stations)
-                                        DropdownMenuItem(
-                                          value: station.id,
-                                          child: Text(station.name),
-                                        ),
-                                    ],
-                                    onChanged: _saving
-                                        ? null
-                                        : (value) {
-                                            if (value != null) {
-                                              setState(
-                                                () => _downloadSourceId = value,
-                                              );
-                                            }
-                                          },
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: selectedSourceValid
+                                      ? _downloadSourceId
+                                      : NetworkSettings.directSourceId,
+                                  isExpanded: true,
+                                  style: theme.textTheme.bodyLarge,
+                                  decoration: InputDecoration(
+                                    labelText: l10n.downloadSourceLabel,
                                   ),
+                                  items: [
+                                    DropdownMenuItem(
+                                      value: NetworkSettings.directSourceId,
+                                      child: Text(l10n.downloadDirectLabel),
+                                    ),
+                                    for (final station in _stations)
+                                      DropdownMenuItem(
+                                        value: station.id,
+                                        child: Text(station.name),
+                                      ),
+                                  ],
+                                  onChanged: _saving
+                                      ? null
+                                      : (value) {
+                                          if (value != null) {
+                                            setState(
+                                              () => _downloadSourceId = value,
+                                            );
+                                          }
+                                        },
                                 ),
-                                const SizedBox(width: 10),
-                                OutlinedButton.icon(
+                              ),
+                              const SizedBox(width: 10),
+                              SizedBox(
+                                height: 44,
+                                child: OutlinedButton.icon(
                                   onPressed: _saving || _speedTesting
                                       ? null
                                       : _runSpeedTest,
@@ -500,8 +501,8 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                                         : l10n.speedTestAction,
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                           _buildSpeedResults(
                             l10n,
@@ -710,17 +711,20 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: theme.colorScheme.outlineVariant),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title, style: theme.textTheme.titleSmall),
-          if (subtitle != null && subtitle.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(subtitle, style: theme.textTheme.bodySmall),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title, style: theme.textTheme.titleSmall),
+            if (subtitle != null && subtitle.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(subtitle, style: theme.textTheme.bodySmall),
+            ],
+            const SizedBox(height: 10),
+            ...children,
           ],
-          const SizedBox(height: 10),
-          ...children,
-        ],
+        ),
       ),
     );
   }
