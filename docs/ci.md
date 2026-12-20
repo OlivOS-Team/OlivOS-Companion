@@ -193,6 +193,7 @@ base64 -w0 android/app/olivos-release.jks > android-keystore.b64
 - 四项 Secrets 齐全时，CI 解码 keystore 并生成 `android/key.properties`，构建
   `universal` 和按 ABI 拆分的 release APK（完整版与轻量版共 8 个 APK）；非 tag 构建和 tag 构建都使用同一签名。
 - Android Job 通过 `actions/setup-python` 安装 Python 3.10 并暴露为 `python3.10`，供 Chaquopy 构建完整版的 Python 依赖；轻量版通过 `ORG_GRADLE_PROJECT_olivosLite=true` 和 `--dart-define=OLIVOS_LITE=true` 关闭 Chaquopy 与本地实例入口。
+- 完整版不能使用 Flutter 的 `--split-per-abi`：AGP 不允许 ABI splits 与 `ndk.abiFilters` 同时启用，而 Chaquopy 要求 `ndk.abiFilters` 非空。因此单 ABI APK 通过 `ORG_GRADLE_PROJECT_olivosAbi=<abi>` 配合 `flutter build apk --target-platform <platform>` 构建，使 Dart/JNI 库、Chaquopy Python 运行时和原生 wheel 只包含目标 ABI；`universal` 仍包含 `armeabi-v7a`、`arm64-v8a`、`x86_64`。
 - tag 构建缺少签名 Secrets 会直接失败，避免发布无法升级的 APK。
 - 未配置签名的非 tag 构建（例如 PR）回退到 debug 签名并给出 warning，仅用于测试。
 
