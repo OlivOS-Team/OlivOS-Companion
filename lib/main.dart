@@ -14,6 +14,9 @@ import 'core/system_ui_service.dart';
 import 'core/tray_service.dart';
 import 'core/window_theme_service.dart';
 import 'data/local_instance_runtime.dart';
+import 'data/local_runtime_service_client.dart';
+import 'data/local_runtime_service_host.dart';
+import 'data/local_runtime_service_protocol.dart';
 import 'data/settings_store.dart';
 import 'features/instances/instance_list_page.dart';
 import 'features/startup/launch_gate.dart';
@@ -25,19 +28,31 @@ import 'state/language_mode_provider.dart';
 import 'state/local_instances_provider.dart';
 import 'state/theme_mode_provider.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppPaths.initialize();
+  if (Platform.environment[runtimeServiceEnvVar] == '1' ||
+      args.contains(runtimeServiceFlag)) {
+    await runLocalRuntimeService();
+    return;
+  }
 
   final settingsStore = SettingsStore();
   final initialThemeMode = await settingsStore.loadThemeMode();
   final initialAppLanguage = await settingsStore.loadAppLanguage();
+  final usesDesktopRuntimeService =
+      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+  final localInstanceService = usesDesktopRuntimeService
+      ? LocalInstanceServiceClient()
+      : null;
   runApp(
     ProviderScope(
       overrides: [
         settingsStoreProvider.overrideWithValue(settingsStore),
         initialThemeModeProvider.overrideWithValue(initialThemeMode),
         initialAppLanguageProvider.overrideWithValue(initialAppLanguage),
+        if (localInstanceService != null)
+          localInstanceServiceProvider.overrideWithValue(localInstanceService),
       ],
       child: const OlivOSCompanionApp(),
     ),

@@ -181,6 +181,11 @@ bool FlutterWindow::OnCreate() {
               static_cast<int32_t>(mode.dmDisplayFrequency)));
           return;
         }
+        if (call.method_name() == "acquireRuntimeServiceLock") {
+          result->Success(
+              flutter::EncodableValue(AcquireRuntimeServiceOwnership()));
+          return;
+        }
         if (call.method_name() == "initTray") {
           if (!EnsureTrayOwnership()) {
             result->Success(flutter::EncodableValue(false));
@@ -263,14 +268,16 @@ bool FlutterWindow::OnCreate() {
         result->NotImplemented();
       });
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
-  });
+  if (!headless_) {
+    flutter_controller_->engine()->SetNextFrameCallback([&]() {
+      this->Show();
+    });
 
-  // Flutter can complete the first frame before the "show window" callback is
-  // registered. The following call ensures a frame is pending to ensure the
-  // window is shown. It is a no-op if the first frame hasn't completed yet.
-  flutter_controller_->ForceRedraw();
+    // Flutter can complete the first frame before the "show window" callback is
+    // registered. The following call ensures a frame is pending to ensure the
+    // window is shown. It is a no-op if the first frame hasn't completed yet.
+    flutter_controller_->ForceRedraw();
+  }
 
   return true;
 }
@@ -278,6 +285,10 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   SetFullscreenHotkey(false);
   RemoveTrayIcon();
+  if (runtime_service_mutex_ != nullptr) {
+    CloseHandle(runtime_service_mutex_);
+    runtime_service_mutex_ = nullptr;
+  }
   window_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -464,6 +475,19 @@ void FlutterWindow::ReleaseTrayOwnership() {
     CloseHandle(tray_mutex_);
     tray_mutex_ = nullptr;
   }
+}
+
+bool FlutterWindow::AcquireRuntimeServiceOwnership() {
+  if (runtime_service_mutex_ != nullptr) return true;
+  HANDLE mutex = CreateMutexW(
+      nullptr, FALSE, L"Local\\OlivOSCompanionLocalRuntimeService");
+  if (mutex == nullptr) return false;
+  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    CloseHandle(mutex);
+    return false;
+  }
+  runtime_service_mutex_ = mutex;
+  return true;
 }
 
 void FlutterWindow::RemoveTrayIcon() {

@@ -35,6 +35,8 @@ struct _MyApplication {
   GtkStatusIcon* tray_icon;
   GPtrArray* tray_items;
   int tray_lock_fd;
+  int runtime_service_lock_fd;
+  gboolean headless;
   gboolean close_to_tray;
   gboolean allow_close;
 };
@@ -109,6 +111,24 @@ static void release_tray_ownership(MyApplication* self) {
     close(self->tray_lock_fd);
     self->tray_lock_fd = -1;
   }
+}
+
+static gboolean acquire_runtime_service_lock(MyApplication* self) {
+  if (self->runtime_service_lock_fd >= 0) return TRUE;
+  const gchar* runtime_dir = g_get_user_runtime_dir();
+  if (runtime_dir == nullptr || *runtime_dir == '\0') {
+    runtime_dir = g_get_tmp_dir();
+  }
+  g_autofree gchar* lock_path = g_build_filename(
+      runtime_dir, "olivos-companion-local-runtime-service.lock", nullptr);
+  int fd = open(lock_path, O_CREAT | O_RDWR, 0600);
+  if (fd < 0) return FALSE;
+  if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    close(fd);
+    return FALSE;
+  }
+  self->runtime_service_lock_fd = fd;
+  return TRUE;
 }
 
 static void show_main_window(MyApplication* self) {
@@ -212,6 +232,11 @@ static void window_method_call_cb(FlMethodChannel* channel,
   g_autoptr(FlMethodResponse) response = nullptr;
   if (g_strcmp0(method_name, "getRefreshRate") == 0) {
     response = get_refresh_rate(self);
+  } else if (g_strcmp0(method_name, "acquireRuntimeServiceLock") == 0) {
+    g_autoptr(FlValue) result_value =
+        fl_value_new_bool(acquire_runtime_service_lock(self));
+    response =
+        FL_METHOD_RESPONSE(fl_method_success_response_new(result_value));
   } else if (g_strcmp0(method_name, "initTray") == 0) {
     const gchar* icon_path = nullptr;
     const gchar* tooltip = "OlivOS Companion";
@@ -333,6 +358,7 @@ static void set_window_icon(GtkWindow* window) {
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
+  if (self->headless) return;
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
@@ -398,6 +424,13 @@ static gboolean my_application_local_command_line(GApplication* application,
   MyApplication* self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  for (gchar** arg = self->dart_entrypoint_arguments; arg != nullptr && *arg;
+       ++arg) {
+    if (g_strcmp0(*arg, "--local-runtime-service") == 0) {
+      self->headless = TRUE;
+      break;
+    }
+  }
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
@@ -439,6 +472,10 @@ static void my_application_dispose(GObject* object) {
     g_clear_object(&self->tray_icon);
   }
   release_tray_ownership(self);
+  if (self->runtime_service_lock_fd >= 0) {
+    close(self->runtime_service_lock_fd);
+    self->runtime_service_lock_fd = -1;
+  }
   g_clear_pointer(&self->tray_items, g_ptr_array_unref);
   g_clear_object(&self->window_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
@@ -455,6 +492,8 @@ static void my_application_class_init(MyApplicationClass* klass) {
 
 static void my_application_init(MyApplication* self) {
   self->tray_lock_fd = -1;
+  self->runtime_service_lock_fd = -1;
+  self->headless = FALSE;
   self->tray_items = g_ptr_array_new_with_free_func(tray_item_free);
 }
 

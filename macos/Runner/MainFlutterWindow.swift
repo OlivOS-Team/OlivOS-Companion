@@ -16,6 +16,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private var accentDark = false
   private var statusItem: NSStatusItem?
   private var trayLockDescriptor: Int32 = -1
+  private var runtimeServiceLockDescriptor: Int32 = -1
   private var trayEntries: [TrayEntry] = []
   private var closeToTray = false
   private var allowClose = false
@@ -104,6 +105,8 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
           return
         }
         result(screen.maximumFramesPerSecond)
+      case "acquireRuntimeServiceLock":
+        result(self?.acquireRuntimeServiceOwnership() ?? false)
       case "initTray":
         guard let self else {
           result(false)
@@ -184,6 +187,13 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       title += " v\(version)"
     }
     self.title = title
+    if ProcessInfo.processInfo.arguments.contains("--local-runtime-service") {
+      NSApp.setActivationPolicy(.accessory)
+      self.orderOut(nil)
+      DispatchQueue.main.async { [weak self] in
+        self?.orderOut(nil)
+      }
+    }
   }
 
   private func rebuildTrayMenu() {
@@ -250,6 +260,32 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       Darwin.close(trayLockDescriptor)
       trayLockDescriptor = -1
     }
+  }
+
+  private func acquireRuntimeServiceOwnership() -> Bool {
+    if runtimeServiceLockDescriptor >= 0 { return true }
+    let baseURL =
+      FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+      ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+    let directory = baseURL.appendingPathComponent(
+      "com.olivosteam.olivos_companion",
+      isDirectory: true
+    )
+    try? FileManager.default.createDirectory(
+      at: directory,
+      withIntermediateDirectories: true
+    )
+    let lockPath = directory.appendingPathComponent(
+      "local-runtime-service.lock"
+    ).path
+    let fd = open(lockPath, O_CREAT | O_RDWR, 0o600)
+    if fd < 0 { return false }
+    if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+      Darwin.close(fd)
+      return false
+    }
+    runtimeServiceLockDescriptor = fd
+    return true
   }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {

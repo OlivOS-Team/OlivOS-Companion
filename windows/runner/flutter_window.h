@@ -22,6 +22,8 @@ class FlutterWindow : public Win32Window {
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
 
+  void SetHeadless(bool headless) { headless_ = headless; }
+
  protected:
   // Win32Window:
   bool OnCreate() override;
@@ -36,6 +38,7 @@ class FlutterWindow : public Win32Window {
   void RemoveTrayIcon();
   bool EnsureTrayOwnership();
   void ReleaseTrayOwnership();
+  bool AcquireRuntimeServiceOwnership();
   void ShowTrayMenu();
   void InvokeDart(const std::string& method, flutter::EncodableValue args);
   void ShowMainWindow();
@@ -54,8 +57,10 @@ class FlutterWindow : public Win32Window {
   LONG_PTR saved_window_style_ = 0;
   LONG_PTR saved_window_ex_style_ = 0;
 
+  bool headless_ = false;
   NOTIFYICONDATAW tray_data_{};
   HANDLE tray_mutex_ = nullptr;
+  HANDLE runtime_service_mutex_ = nullptr;
   bool tray_created_ = false;
   bool close_to_tray_ = false;
   bool allow_close_ = false;
