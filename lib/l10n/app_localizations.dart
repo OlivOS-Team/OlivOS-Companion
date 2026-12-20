@@ -52,6 +52,7 @@ class AppLocalizations {
   String get add => _t('添加', 'Add');
   String get about => _t('关于', 'About');
   String get more => _t('更多', 'More');
+  String get settings => _t('设置', 'Settings');
 
   // Language settings.
   String get language => _t('语言', 'Language');
@@ -389,6 +390,10 @@ class AppLocalizations {
   String get localRuntimeDirLabel => _t('运行时目录', 'Runtime directory');
   String get localCacheDirLabel => _t('缓存目录', 'Cache directory');
   String localDefaultPathHint(String path) => _t('默认：$path', 'Default: $path');
+  String localDefaultRootHint(String path) => _t(
+    '默认根目录：$path（下方留空即使用默认目录）',
+    'Default root: $path (leave fields blank to use it)',
+  );
   String get networkSection => _t('网络', 'Network');
   String get proxyModeLabel => _t('代理模式', 'Proxy mode');
   String get proxyFollowSystem => _t('跟随系统', 'Follow system');
@@ -441,6 +446,7 @@ class AppLocalizations {
   String speedTestUnavailable(String detail) =>
       _t('不可用：$detail', 'Unavailable: $detail');
   String get proxySettingsSection => _t('代理配置', 'Proxy');
+  String get sourceUpdateSection => _t('源码更新', 'Source updates');
   String get sourceChannelLabel => _t('源码渠道', 'Source channel');
   String get sourceChannelStable => _t('稳定版（正式 tag）', 'Stable (formal tags)');
   String get sourceChannelBeta => _t('测试版（预发布 tag）', 'Beta (pre-release tags)');

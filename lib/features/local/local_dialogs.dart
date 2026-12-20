@@ -180,6 +180,8 @@ class _LocalInstanceCreateDialogState
               else ...[
                 DropdownButtonFormField<String>(
                   initialValue: _managedPython,
+                  isExpanded: true,
+                  style: theme.textTheme.bodyLarge,
                   decoration: InputDecoration(labelText: l10n.localPythonLabel),
                   items: [
                     for (final version in _managedPythonVersions)
@@ -320,6 +322,8 @@ class _LocalInstanceCreateDialogState
     }
     return DropdownButtonFormField<String>(
       initialValue: _selectedTag,
+      isExpanded: true,
+      style: Theme.of(context).textTheme.bodyLarge,
       decoration: InputDecoration(labelText: l10n.localTagLabel),
       items: [
         for (final tag in _tags)

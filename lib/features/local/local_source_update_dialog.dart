@@ -144,6 +144,8 @@ class _LocalSourceUpdateDialogState
                     else if (_tags.isNotEmpty)
                       DropdownButtonFormField<String>(
                         initialValue: _selectedTag,
+                        isExpanded: true,
+                        style: theme.textTheme.bodyLarge,
                         decoration: InputDecoration(
                           labelText: l10n.localTagLabel,
                         ),

@@ -165,47 +165,54 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
               alignmentOffset: const Offset(48 - AppMenu.width, 0),
               menuChildren: [
                 AppMenuSubmenuButton(
-                  key: const Key('language-submenu'),
-                  icon: Icons.translate,
-                  label: l10n.language,
+                  key: const Key('settings-submenu'),
+                  icon: Icons.settings_outlined,
+                  label: l10n.settings,
                   menuChildren: [
-                    AppMenuItemButton(
-                      key: const Key('language-system'),
-                      icon: null,
-                      label: l10n.followSystemLanguage,
-                      checked: appLanguage == AppLanguage.system,
-                      onPressed: () => ref
-                          .read(appLanguageProvider.notifier)
-                          .setLanguage(AppLanguage.system),
-                    ),
-                    AppMenuItemButton(
-                      key: const Key('language-chinese'),
-                      icon: null,
-                      label: l10n.simplifiedChinese,
-                      checked: appLanguage == AppLanguage.chinese,
-                      onPressed: () => ref
-                          .read(appLanguageProvider.notifier)
-                          .setLanguage(AppLanguage.chinese),
-                    ),
-                    AppMenuItemButton(
-                      key: const Key('language-english'),
-                      icon: null,
-                      label: l10n.english,
-                      checked: appLanguage == AppLanguage.english,
-                      onPressed: () => ref
-                          .read(appLanguageProvider.notifier)
-                          .setLanguage(AppLanguage.english),
+                    if (localInstancesSupported)
+                      AppMenuItemButton(
+                        key: const Key('local-settings'),
+                        icon: Icons.tune,
+                        label: l10n.localSettingsTitle,
+                        onPressed: () => _showLocalSettingsDialog(context),
+                      ),
+                    AppMenuSubmenuButton(
+                      key: const Key('language-submenu'),
+                      icon: Icons.translate,
+                      label: l10n.language,
+                      menuChildren: [
+                        AppMenuItemButton(
+                          key: const Key('language-system'),
+                          icon: null,
+                          label: l10n.followSystemLanguage,
+                          checked: appLanguage == AppLanguage.system,
+                          onPressed: () => ref
+                              .read(appLanguageProvider.notifier)
+                              .setLanguage(AppLanguage.system),
+                        ),
+                        AppMenuItemButton(
+                          key: const Key('language-chinese'),
+                          icon: null,
+                          label: l10n.simplifiedChinese,
+                          checked: appLanguage == AppLanguage.chinese,
+                          onPressed: () => ref
+                              .read(appLanguageProvider.notifier)
+                              .setLanguage(AppLanguage.chinese),
+                        ),
+                        AppMenuItemButton(
+                          key: const Key('language-english'),
+                          icon: null,
+                          label: l10n.english,
+                          checked: appLanguage == AppLanguage.english,
+                          onPressed: () => ref
+                              .read(appLanguageProvider.notifier)
+                              .setLanguage(AppLanguage.english),
+                        ),
+                      ],
                     ),
                   ],
                 ),
                 AppMenu.divider(context),
-                if (localInstancesSupported)
-                  AppMenuItemButton(
-                    key: const Key('local-settings'),
-                    icon: Icons.tune,
-                    label: l10n.localSettingsTitle,
-                    onPressed: () => _showLocalSettingsDialog(context),
-                  ),
                 AppMenuItemButton(
                   icon: Icons.info_outline,
                   label: l10n.about,

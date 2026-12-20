@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
 
 import '../../core/app_paths.dart';
 import '../../core/autostart_service.dart';
@@ -107,12 +106,6 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
       _autoCheckUpdates = localStorage.autoCheckUpdates;
       _launchAtStartup = localStorage.launchAtStartup;
     });
-  }
-
-  String _hint(String subdirectory) {
-    final root = _defaultRoot;
-    if (root == null) return '';
-    return p.join(root, subdirectory);
   }
 
   String _selectedPypiUrl() {
@@ -341,290 +334,342 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
     final selectedSourceValid =
         _stations.any((station) => station.id == _downloadSourceId) ||
         _downloadSourceId == NetworkSettings.directSourceId;
+    final maxContentHeight = MediaQuery.sizeOf(context).height * 0.72;
     return AlertDialog(
       title: Text(l10n.localSettingsTitle),
       content: SizedBox(
-        width: 540,
+        width: 580,
         child: _loading
             ? const SizedBox(
                 height: 120,
                 child: Center(child: CircularProgressIndicator()),
               )
-            : SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _sectionTitle(theme, l10n.localPathsSection),
-                    const SizedBox(height: 8),
-                    if (Platform.isWindows ||
-                        Platform.isMacOS ||
-                        Platform.isLinux)
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(l10n.launchAtStartupLabel),
-                        value: _launchAtStartup,
-                        onChanged: _saving
+            : ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxContentHeight),
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _section(
+                        theme: theme,
+                        title: l10n.localPathsSection,
+                        subtitle: _defaultRoot == null
                             ? null
-                            : (value) =>
-                                  setState(() => _launchAtStartup = value),
-                      ),
-                    _pathField(
-                      controller: _sourcesController,
-                      label: l10n.localSourcesDirLabel,
-                      hint: _hint('sources'),
-                    ),
-                    const SizedBox(height: 10),
-                    _pathField(
-                      controller: _instancesController,
-                      label: l10n.localInstancesDirLabel,
-                      hint: _hint('instances'),
-                    ),
-                    const SizedBox(height: 10),
-                    _pathField(
-                      controller: _runtimeController,
-                      label: l10n.localRuntimeDirLabel,
-                      hint: _hint('runtimes'),
-                    ),
-                    const SizedBox(height: 10),
-                    _pathField(
-                      controller: _cacheController,
-                      label: l10n.localCacheDirLabel,
-                      hint: _hint('cache'),
-                    ),
-                    const SizedBox(height: 20),
-                    _sectionTitle(theme, l10n.pythonDownloadsSection),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      initialValue: _pypiMirrorId,
-                      decoration: InputDecoration(
-                        labelText: l10n.pypiMirrorLabel,
-                        helperText: l10n.pypiMirrorHint,
-                        helperMaxLines: 2,
-                      ),
-                      items: [
-                        for (final mirror in builtinPyPiMirrors)
-                          DropdownMenuItem(
-                            value: mirror.id,
-                            child: Text(mirror.name),
+                            : l10n.localDefaultRootHint(_defaultRoot!),
+                        children: [
+                          if (Platform.isWindows ||
+                              Platform.isMacOS ||
+                              Platform.isLinux)
+                            _switchTile(
+                              title: l10n.launchAtStartupLabel,
+                              value: _launchAtStartup,
+                              onChanged: _saving
+                                  ? null
+                                  : (value) => setState(
+                                      () => _launchAtStartup = value,
+                                    ),
+                            ),
+                          _pathField(
+                            controller: _sourcesController,
+                            label: l10n.localSourcesDirLabel,
                           ),
-                        DropdownMenuItem(
-                          value: pypiCustomId,
-                          child: Text(l10n.pypiMirrorCustom),
-                        ),
-                      ],
-                      onChanged: _saving
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setState(() => _pypiMirrorId = value);
-                              }
-                            },
-                    ),
-                    if (_pypiMirrorId == pypiCustomId) ...[
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _pypiCustomController,
-                        decoration: InputDecoration(
-                          labelText: l10n.pypiMirrorUrlLabel,
-                          hintText: 'https://mirror.example/simple',
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 20),
-                    _sectionTitle(theme, l10n.githubDownloadsSection),
-                    const SizedBox(height: 4),
-                    Text(
-                      l10n.githubDownloadsHint,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedSourceValid
-                          ? _downloadSourceId
-                          : NetworkSettings.directSourceId,
-                      decoration: InputDecoration(
-                        labelText: l10n.downloadSourceLabel,
-                      ),
-                      items: [
-                        DropdownMenuItem(
-                          value: NetworkSettings.directSourceId,
-                          child: Text(l10n.downloadDirectLabel),
-                        ),
-                        for (final station in _stations)
-                          DropdownMenuItem(
-                            value: station.id,
-                            child: Text(station.name),
+                          const SizedBox(height: 8),
+                          _pathField(
+                            controller: _instancesController,
+                            label: l10n.localInstancesDirLabel,
                           ),
-                      ],
-                      onChanged: _saving
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setState(() => _downloadSourceId = value);
-                              }
-                            },
-                    ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: OutlinedButton.icon(
-                        onPressed: _saving || _speedTesting || _loading
-                            ? null
-                            : _runSpeedTest,
-                        icon: _speedTesting
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                          const SizedBox(height: 8),
+                          _pathField(
+                            controller: _runtimeController,
+                            label: l10n.localRuntimeDirLabel,
+                          ),
+                          const SizedBox(height: 8),
+                          _pathField(
+                            controller: _cacheController,
+                            label: l10n.localCacheDirLabel,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      _section(
+                        theme: theme,
+                        title: l10n.pythonDownloadsSection,
+                        subtitle: l10n.pypiMirrorHint,
+                        children: [
+                          DropdownButtonFormField<String>(
+                            initialValue: _pypiMirrorId,
+                            isExpanded: true,
+                            style: theme.textTheme.bodyLarge,
+                            decoration: InputDecoration(
+                              labelText: l10n.pypiMirrorLabel,
+                            ),
+                            items: [
+                              for (final mirror in builtinPyPiMirrors)
+                                DropdownMenuItem(
+                                  value: mirror.id,
+                                  child: Text(mirror.name),
                                 ),
-                              )
-                            : const Icon(Icons.speed, size: 16),
-                        label: Text(
-                          _speedTesting
-                              ? l10n.speedTestRunning
-                              : l10n.speedTestAction,
-                        ),
+                              DropdownMenuItem(
+                                value: pypiCustomId,
+                                child: Text(l10n.pypiMirrorCustom),
+                              ),
+                            ],
+                            onChanged: _saving
+                                ? null
+                                : (value) {
+                                    if (value != null) {
+                                      setState(() => _pypiMirrorId = value);
+                                    }
+                                  },
+                          ),
+                          if (_pypiMirrorId == pypiCustomId) ...[
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _pypiCustomController,
+                              decoration: InputDecoration(
+                                labelText: l10n.pypiMirrorUrlLabel,
+                                hintText: 'https://mirror.example/simple',
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                    ),
-                    _buildSpeedResults(
-                      l10n,
-                      theme,
-                      _fastestSourceId(_speedResults ?? const []),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(l10n.autoFallbackLabel),
-                      value: _autoFallback,
-                      onChanged: _saving
-                          ? null
-                          : (value) => setState(() => _autoFallback = value),
-                    ),
-                    DropdownButtonFormField<SourceChannel>(
-                      initialValue: _sourceChannel,
-                      decoration: InputDecoration(
-                        labelText: l10n.sourceChannelLabel,
-                      ),
-                      items: [
-                        DropdownMenuItem(
-                          value: SourceChannel.stable,
-                          child: Text(l10n.sourceChannelStable),
-                        ),
-                        DropdownMenuItem(
-                          value: SourceChannel.beta,
-                          child: Text(l10n.sourceChannelBeta),
-                        ),
-                      ],
-                      onChanged: _saving
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setState(() => _sourceChannel = value);
-                              }
-                            },
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(l10n.autoCheckUpdatesLabel),
-                      value: _autoCheckUpdates,
-                      onChanged: _saving
-                          ? null
-                          : (value) =>
-                                setState(() => _autoCheckUpdates = value),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      l10n.proxyStationsLabel,
-                      style: theme.textTheme.labelLarge,
-                    ),
-                    for (final station in _stations)
-                      SwitchListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(station.name),
-                        subtitle: Text(station.url),
-                        value: station.enabled,
-                        onChanged: _saving
-                            ? null
-                            : (value) => _toggleStation(station.id, value),
-                        secondary: station.id.startsWith('custom-')
-                            ? IconButton(
-                                tooltip: l10n.deleteProxyStation,
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  size: 18,
+                      const SizedBox(height: 12),
+                      _section(
+                        theme: theme,
+                        title: l10n.githubDownloadsSection,
+                        subtitle: l10n.githubDownloadsHint,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: selectedSourceValid
+                                      ? _downloadSourceId
+                                      : NetworkSettings.directSourceId,
+                                  isExpanded: true,
+                                  style: theme.textTheme.bodyLarge,
+                                  decoration: InputDecoration(
+                                    labelText: l10n.downloadSourceLabel,
+                                  ),
+                                  items: [
+                                    DropdownMenuItem(
+                                      value: NetworkSettings.directSourceId,
+                                      child: Text(l10n.downloadDirectLabel),
+                                    ),
+                                    for (final station in _stations)
+                                      DropdownMenuItem(
+                                        value: station.id,
+                                        child: Text(station.name),
+                                      ),
+                                  ],
+                                  onChanged: _saving
+                                      ? null
+                                      : (value) {
+                                          if (value != null) {
+                                            setState(
+                                              () => _downloadSourceId = value,
+                                            );
+                                          }
+                                        },
                                 ),
-                                onPressed: _saving
-                                    ? null
-                                    : () => _removeStation(station.id),
-                              )
-                            : null,
+                              ),
+                              const SizedBox(width: 10),
+                              SizedBox(
+                                height: 38,
+                                child: OutlinedButton.icon(
+                                  onPressed: _saving || _speedTesting
+                                      ? null
+                                      : _runSpeedTest,
+                                  icon: _speedTesting
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.speed, size: 16),
+                                  label: Text(
+                                    _speedTesting
+                                        ? l10n.speedTestRunning
+                                        : l10n.speedTestAction,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          _buildSpeedResults(
+                            l10n,
+                            theme,
+                            _fastestSourceId(_speedResults ?? const []),
+                          ),
+                          _switchTile(
+                            title: l10n.autoFallbackLabel,
+                            value: _autoFallback,
+                            onChanged: _saving
+                                ? null
+                                : (value) =>
+                                      setState(() => _autoFallback = value),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  l10n.proxyStationsLabel,
+                                  style: theme.textTheme.labelLarge,
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: _saving ? null : _addStation,
+                                icon: const Icon(Icons.add, size: 16),
+                                label: Text(l10n.addProxyStation),
+                              ),
+                            ],
+                          ),
+                          for (final station in _stations)
+                            SwitchListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              visualDensity: VisualDensity.compact,
+                              title: Text(
+                                station.name,
+                                style: theme.textTheme.bodyMedium,
+                              ),
+                              subtitle: Text(
+                                station.url,
+                                style: theme.textTheme.bodySmall,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              value: station.enabled,
+                              onChanged: _saving
+                                  ? null
+                                  : (value) =>
+                                        _toggleStation(station.id, value),
+                              secondary: station.id.startsWith('custom-')
+                                  ? IconButton(
+                                      tooltip: l10n.deleteProxyStation,
+                                      icon: const Icon(
+                                        Icons.delete_outline,
+                                        size: 18,
+                                      ),
+                                      onPressed: _saving
+                                          ? null
+                                          : () => _removeStation(station.id),
+                                    )
+                                  : null,
+                            ),
+                        ],
                       ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: _saving ? null : _addStation,
-                        icon: const Icon(Icons.add, size: 16),
-                        label: Text(l10n.addProxyStation),
+                      const SizedBox(height: 12),
+                      _section(
+                        theme: theme,
+                        title: l10n.sourceUpdateSection,
+                        children: [
+                          DropdownButtonFormField<SourceChannel>(
+                            initialValue: _sourceChannel,
+                            isExpanded: true,
+                            style: theme.textTheme.bodyLarge,
+                            decoration: InputDecoration(
+                              labelText: l10n.sourceChannelLabel,
+                            ),
+                            items: [
+                              DropdownMenuItem(
+                                value: SourceChannel.stable,
+                                child: Text(l10n.sourceChannelStable),
+                              ),
+                              DropdownMenuItem(
+                                value: SourceChannel.beta,
+                                child: Text(l10n.sourceChannelBeta),
+                              ),
+                            ],
+                            onChanged: _saving
+                                ? null
+                                : (value) {
+                                    if (value != null) {
+                                      setState(() => _sourceChannel = value);
+                                    }
+                                  },
+                          ),
+                          _switchTile(
+                            title: l10n.autoCheckUpdatesLabel,
+                            value: _autoCheckUpdates,
+                            onChanged: _saving
+                                ? null
+                                : (value) =>
+                                      setState(() => _autoCheckUpdates = value),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    _sectionTitle(theme, l10n.proxySettingsSection),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<ProxyMode>(
-                      initialValue: _proxyMode,
-                      decoration: InputDecoration(
-                        labelText: l10n.proxyModeLabel,
+                      const SizedBox(height: 12),
+                      _section(
+                        theme: theme,
+                        title: l10n.proxySettingsSection,
+                        children: [
+                          DropdownButtonFormField<ProxyMode>(
+                            initialValue: _proxyMode,
+                            isExpanded: true,
+                            style: theme.textTheme.bodyLarge,
+                            decoration: InputDecoration(
+                              labelText: l10n.proxyModeLabel,
+                            ),
+                            items: [
+                              DropdownMenuItem(
+                                value: ProxyMode.system,
+                                child: Text(l10n.proxyFollowSystem),
+                              ),
+                              DropdownMenuItem(
+                                value: ProxyMode.direct,
+                                child: Text(l10n.proxyDirect),
+                              ),
+                              DropdownMenuItem(
+                                value: ProxyMode.manual,
+                                child: Text(l10n.proxyManual),
+                              ),
+                            ],
+                            onChanged: _saving
+                                ? null
+                                : (value) {
+                                    if (value != null) {
+                                      setState(() => _proxyMode = value);
+                                    }
+                                  },
+                          ),
+                          if (_proxyMode == ProxyMode.manual) ...[
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _proxyUrlController,
+                              decoration: InputDecoration(
+                                labelText: l10n.proxyUrlLabel,
+                                hintText: 'http://127.0.0.1:7890',
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _bypassController,
+                            decoration: InputDecoration(
+                              labelText: l10n.proxyBypassLabel,
+                            ),
+                          ),
+                        ],
                       ),
-                      items: [
-                        DropdownMenuItem(
-                          value: ProxyMode.system,
-                          child: Text(l10n.proxyFollowSystem),
-                        ),
-                        DropdownMenuItem(
-                          value: ProxyMode.direct,
-                          child: Text(l10n.proxyDirect),
-                        ),
-                        DropdownMenuItem(
-                          value: ProxyMode.manual,
-                          child: Text(l10n.proxyManual),
+                      if (_error != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          _error!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.error,
+                          ),
                         ),
                       ],
-                      onChanged: _saving
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setState(() => _proxyMode = value);
-                              }
-                            },
-                    ),
-                    if (_proxyMode == ProxyMode.manual) ...[
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _proxyUrlController,
-                        decoration: InputDecoration(
-                          labelText: l10n.proxyUrlLabel,
-                          hintText: 'http://127.0.0.1:7890',
-                        ),
-                      ),
                     ],
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _bypassController,
-                      decoration: InputDecoration(
-                        labelText: l10n.proxyBypassLabel,
-                      ),
-                    ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        _error!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.error,
-                        ),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
               ),
       ),
@@ -647,21 +692,61 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
     );
   }
 
-  Widget _sectionTitle(ThemeData theme, String title) {
-    return Text(title, style: theme.textTheme.titleSmall);
+  Widget _section({
+    required ThemeData theme,
+    required String title,
+    String? subtitle,
+    required List<Widget> children,
+  }) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.45,
+        ),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: theme.textTheme.titleSmall),
+          if (subtitle != null && subtitle.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(subtitle, style: theme.textTheme.bodySmall),
+          ],
+          const SizedBox(height: 10),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _switchTile({
+    required String title,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+  }) {
+    final theme = Theme.of(context);
+    return SwitchListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      title: Text(title, style: theme.textTheme.bodyMedium),
+      value: value,
+      onChanged: onChanged,
+    );
   }
 
   Widget _pathField({
     required TextEditingController controller,
     required String label,
-    required String hint,
   }) {
     final l10n = AppLocalizations.of(context);
     return TextField(
       controller: controller,
       decoration: InputDecoration(
         labelText: label,
-        helperText: hint.isEmpty ? null : l10n.localDefaultPathHint(hint),
         hintText: l10n.localLeaveEmptyForDefault,
       ),
     );
@@ -717,6 +802,7 @@ class _ProxyStationDialogState extends State<_ProxyStationDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
     return AlertDialog(
       title: Text(l10n.addProxyStation),
       content: SizedBox(
@@ -741,6 +827,8 @@ class _ProxyStationDialogState extends State<_ProxyStationDialog> {
             const SizedBox(height: 10),
             DropdownButtonFormField<ProxyStationType>(
               initialValue: _type,
+              isExpanded: true,
+              style: theme.textTheme.bodyLarge,
               decoration: InputDecoration(
                 labelText: l10n.proxyStationTypeLabel,
               ),
@@ -762,8 +850,9 @@ class _ProxyStationDialogState extends State<_ProxyStationDialog> {
               const SizedBox(height: 8),
               Text(
                 _error!,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: Theme.of(context).colorScheme.error),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
               ),
             ],
           ],
