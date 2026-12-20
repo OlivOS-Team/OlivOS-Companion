@@ -231,7 +231,7 @@ class UserdataFileManager {
     final normalized = p.normalize(p.absolute(path.trim()));
     final relative = _relativeKeyFor(normalized);
     if (relative == null || relative.isEmpty) return false;
-    final top = relative.split('/').first;
+    final top = relative.split('/').first.toLowerCase();
     return protectedTopLevelNames.contains(top) ||
         top.contains('secure_storage');
   }
@@ -244,9 +244,10 @@ class UserdataFileManager {
     if (relative == null) return false;
     final segments = relative.split('/');
     for (var i = 0; i < segments.length - 1; i++) {
-      if (segments[i] == 'instances' ||
-          segments[i] == 'sources' ||
-          segments[i] == 'runtimes') {
+      final segment = segments[i].toLowerCase();
+      if (segment == 'instances' ||
+          segment == 'sources' ||
+          segment == 'runtimes') {
         return true;
       }
     }
@@ -871,13 +872,6 @@ class UserdataFileManager {
         code: UserdataFileErrorCode.invalidPath,
       );
     }
-    final exists = await FileSystemEntity.type(normalized, followLinks: false);
-    if (!allowMissing && exists == FileSystemEntityType.notFound) {
-      throw const UserdataFileException(
-        '文件或文件夹不存在',
-        code: UserdataFileErrorCode.notFound,
-      );
-    }
     var probe = normalized;
     for (var depth = 0; depth < 128; depth++) {
       final type = await FileSystemEntity.type(probe, followLinks: false);
@@ -910,6 +904,13 @@ class UserdataFileManager {
           code: UserdataFileErrorCode.invalidPath,
         );
       }
+    }
+    final exists = await FileSystemEntity.type(normalized, followLinks: false);
+    if (!allowMissing && exists == FileSystemEntityType.notFound) {
+      throw const UserdataFileException(
+        '文件或文件夹不存在',
+        code: UserdataFileErrorCode.notFound,
+      );
     }
     return normalized;
   }
