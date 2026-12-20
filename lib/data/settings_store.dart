@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../core/app_paths.dart';
 import '../models/app_language.dart';
 import '../models/local_storage_settings.dart';
+import '../models/network_settings.dart';
 
 class SettingsStore {
   SettingsStore({this.dataDirectory});
@@ -15,6 +16,7 @@ class SettingsStore {
   static const _themeModeKey = 'themeMode';
   static const _languageKey = 'language';
   static const _localStorageKey = 'localStorage';
+  static const _networkKey = 'network';
 
   final Directory? dataDirectory;
 
@@ -82,4 +84,16 @@ class SettingsStore {
 
   Future<void> saveLocalStorageSettings(LocalStorageSettings settings) =>
       _writeRawSetting(_localStorageKey, settings.toJson());
+
+  Future<NetworkSettings> loadNetworkSettings() async {
+    final settings = await _readSettings();
+    final raw = settings[_networkKey];
+    if (raw is Map) {
+      return NetworkSettings.fromJson(Map<String, dynamic>.from(raw));
+    }
+    return const NetworkSettings();
+  }
+
+  Future<void> saveNetworkSettings(NetworkSettings settings) =>
+      _writeRawSetting(_networkKey, settings.toJson());
 }

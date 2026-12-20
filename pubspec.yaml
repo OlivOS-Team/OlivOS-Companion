@@ -61,6 +61,8 @@ dependencies:
   gal: ^3.0.1
   package_info_plus: ^10.2.2
   yaml: ^3.1.4
+  archive: ^4.7.1
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:

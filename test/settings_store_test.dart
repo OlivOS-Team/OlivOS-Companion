@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/models/app_language.dart';
 import 'package:olivos_companion/models/local_storage_settings.dart';
+import 'package:olivos_companion/models/network_settings.dart';
 
 void main() {
   test('默认主题为跟随系统', () async {
@@ -79,5 +80,29 @@ void main() {
     expect(loaded.hasOverrides, isTrue);
     expect(await store.loadThemeMode(), ThemeMode.dark);
     expect(await store.loadAppLanguage(), AppLanguage.english);
+  });
+
+  test('网络设置可持久化且不影响其它设置', () async {
+    final directory = await Directory.systemTemp.createTemp('olivos-settings-');
+    addTearDown(() => directory.delete(recursive: true));
+
+    final store = SettingsStore(dataDirectory: directory);
+    await store.saveThemeMode(ThemeMode.light);
+
+    expect((await store.loadNetworkSettings()).proxyMode, ProxyMode.system);
+
+    await store.saveNetworkSettings(
+      const NetworkSettings(
+        proxyMode: ProxyMode.manual,
+        proxyUrl: 'http://127.0.0.1:7890',
+        downloadSourceId: 'gh-proxy-com',
+      ),
+    );
+
+    final network = await store.loadNetworkSettings();
+    expect(network.proxyMode, ProxyMode.manual);
+    expect(network.proxyUrl, 'http://127.0.0.1:7890');
+    expect(network.downloadSourceId, 'gh-proxy-com');
+    expect(await store.loadThemeMode(), ThemeMode.light);
   });
 }

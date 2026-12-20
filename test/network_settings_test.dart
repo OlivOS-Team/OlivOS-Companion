@@ -1,0 +1,143 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:olivos_companion/models/network_settings.dart';
+
+void main() {
+  final githubArchive = Uri.parse(
+    'https://github.com/OlivOS-Team/OlivOS/archive/refs/tags/1.0.8-beta.10.zip',
+  );
+
+  test('默认网络设置：跟随系统代理、源码下载直连', () {
+    const settings = NetworkSettings();
+
+    expect(settings.proxyMode, ProxyMode.system);
+    expect(settings.downloadSourceId, NetworkSettings.directSourceId);
+    expect(settings.proxyBypass, contains('127.0.0.1'));
+    expect(settings.proxyStations, hasLength(2));
+
+    final routes = settings.downloadRoutes(githubArchive);
+    expect(routes.map((r) => r.id).toList(), [
+      'direct',
+      'gh-proxy-com',
+      'ghfast-top',
+    ]);
+    expect(routes.first.uri, githubArchive);
+    expect(
+      routes[1].uri.toString(),
+      startsWith('https://gh-proxy.com/https://github.com/'),
+    );
+  });
+
+  test('选中代理站时优先使用，随后回退到其它站点与直连', () {
+    const settings = NetworkSettings(downloadSourceId: 'ghfast-top');
+
+    final routes = settings.downloadRoutes(githubArchive);
+    expect(routes.map((r) => r.id).toList(), [
+      'ghfast-top',
+      'gh-proxy-com',
+      'direct',
+    ]);
+  });
+
+  test('关闭自动回退时只保留选中的路线', () {
+    const settings = NetworkSettings(
+      downloadSourceId: 'gh-proxy-com',
+      autoFallback: false,
+    );
+
+    final routes = settings.downloadRoutes(githubArchive);
+    expect(routes.map((r) => r.id).toList(), ['gh-proxy-com']);
+  });
+
+  test('代理站只对 appliesToHosts 内的域名生效', () {
+    const station = ProxyStation(
+      id: 'custom',
+      name: 'Custom',
+      type: ProxyStationType.prefix,
+      url: 'https://mirror.example/',
+      appliesToHosts: ['raw.githubusercontent.com'],
+      enabled: true,
+    );
+    const settings = NetworkSettings(
+      downloadSourceId: 'direct',
+      proxyStations: [station],
+    );
+
+    final routes = settings.downloadRoutes(githubArchive);
+    expect(routes.map((r) => r.id).toList(), ['direct']);
+
+    final rawRoutes = settings.downloadRoutes(
+      Uri.parse('https://raw.githubusercontent.com/OlivOS-Team/OlivOS/main/x'),
+    );
+    expect(rawRoutes.map((r) => r.id).toList(), ['direct', 'custom']);
+  });
+
+  test('模板型代理站替换占位符', () {
+    const station = ProxyStation(
+      id: 'template',
+      name: 'Template',
+      type: ProxyStationType.template,
+      url: 'https://mirror.example/{owner}/{repo}/{tag}.zip?src={url}',
+    );
+
+    final uri = station.buildUri(
+      githubArchive,
+      variables: const {
+        'owner': 'OlivOS-Team',
+        'repo': 'OlivOS',
+        'tag': '1.0.8-beta.10',
+      },
+    );
+
+    expect(uri, isNotNull);
+    expect(uri!.scheme, 'https');
+    expect(uri.host, 'mirror.example');
+    expect(uri.path, '/OlivOS-Team/OlivOS/1.0.8-beta.10.zip');
+    expect(uri.queryParameters['src'], githubArchive.toString());
+  });
+
+  test('拒绝非 HTTPS 的代理站 URL', () {
+    const station = ProxyStation(
+      id: 'http',
+      name: 'HTTP',
+      type: ProxyStationType.prefix,
+      url: 'http://mirror.example/',
+    );
+
+    expect(station.buildUri(githubArchive), isNull);
+  });
+
+  test('JSON 往返保留代理与代理站设置', () {
+    const settings = NetworkSettings(
+      proxyMode: ProxyMode.manual,
+      proxyUrl: 'http://127.0.0.1:7890',
+      proxyBypass: 'localhost',
+      downloadSourceId: 'custom',
+      autoFallback: false,
+      proxyStations: [
+        ProxyStation(
+          id: 'custom',
+          name: 'Custom',
+          type: ProxyStationType.template,
+          url: 'https://mirror.example/{url}',
+          appliesToHosts: ['github.com'],
+          priority: 5,
+          enabled: false,
+        ),
+      ],
+    );
+
+    final restored = NetworkSettings.fromJson(
+      Map<String, dynamic>.from(settings.toJson()),
+    );
+
+    expect(restored.proxyMode, ProxyMode.manual);
+    expect(restored.proxyUrl, 'http://127.0.0.1:7890');
+    expect(restored.proxyBypass, 'localhost');
+    expect(restored.downloadSourceId, 'custom');
+    expect(restored.autoFallback, isFalse);
+    expect(restored.proxyStations, hasLength(1));
+    expect(restored.proxyStations.single.type, ProxyStationType.template);
+    expect(restored.proxyStations.single.enabled, isFalse);
+    expect(restored.proxyStations.single.priority, 5);
+  });
+}
