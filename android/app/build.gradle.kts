@@ -128,7 +128,6 @@ if (!isLite) {
                 install("openpyxl")
                 install("PyYAML")
                 install("httpx")
-                install("js2py")
                 install("prompt-toolkit")
                 install("rich")
                 install("packaging")
