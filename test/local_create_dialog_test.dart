@@ -76,6 +76,9 @@ void main() {
     addTearDown(() async => temp.delete(recursive: true));
     final defaultRoot = p.join(temp.path, 'install', 'userdata', 'olivos');
     final picked = p.join(temp.path, 'picked-instance');
+    Directory(p.join(picked, 'data', 'conf')).createSync(recursive: true);
+    File(p.join(picked, 'data', 'conf', 'webui_auth.json'))
+        .writeAsStringSync('{}');
     String? requestedInitialDirectory;
 
     final repository = SourceRepository(
@@ -149,10 +152,12 @@ void main() {
 
     expect(requestedInitialDirectory, defaultDir);
     expect(field.controller!.text, picked);
+    expect(find.text('检测到已有实例数据，启动时将重置 WebUI 密码'), findsOneWidget);
     expect(find.byKey(const Key('local-instance-dir-reset')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('local-instance-dir-reset')));
     await tester.pump();
     expect(field.controller!.text, defaultDir);
+    expect(find.text('检测到已有实例数据，启动时将重置 WebUI 密码'), findsNothing);
   });
 }

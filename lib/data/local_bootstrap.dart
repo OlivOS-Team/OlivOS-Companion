@@ -18,7 +18,9 @@ class LocalBootstrap {
   /// Prepares `conf/basic.json`, `conf/config.json` and `conf/webui_auth.json`.
   ///
   /// Existing files are preserved except that the WebUI port is updated to
-  /// match [port]. The password is only used when no auth file exists yet.
+  /// match [port]. An existing WebUI auth file is kept when it matches
+  /// [password]; otherwise it is reset so taking over an old data directory
+  /// uses the password managed by Companion.
   Future<void> prepare({
     required LocalInstancePaths paths,
     required String pythonExecutable,
@@ -124,15 +126,20 @@ def _ensure_patch(conf_dir):
 
 def _ensure_auth(conf_dir):
     auth_path = conf_dir / 'webui_auth.json'
-    if auth_path.exists():
-        return
     password = sys.stdin.readline().rstrip('\r\n') if sys.stdin is not None else ''
     if not password:
         return
     from OlivOS.webUI import authAPI
 
+    if auth_path.exists():
+        try:
+            record = authAPI.read_record(str(auth_path))
+            if authAPI.verify(password, record):
+                return
+        except Exception:
+            pass
     record = authAPI.password_record(password)
-    authAPI.write_record(str(auth_path), record)
+    authAPI.write_record(str(auth_path), record, overwrite=True)
 
 
 def main():

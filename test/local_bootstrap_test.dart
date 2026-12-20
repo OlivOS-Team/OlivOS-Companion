@@ -56,6 +56,9 @@ void main() {
     expect(script, contains(LocalBootstrap.successMarker));
     expect(script, contains('default_Conf'));
     expect(script, contains('webui_auth.json'));
+    expect(script, contains('authAPI.read_record'));
+    expect(script, contains('authAPI.verify'));
+    expect(script, contains('overwrite=True'));
     expect(Directory(paths.confDirectory).existsSync(), isTrue);
     expect(Directory(paths.logsDirectory).existsSync(), isTrue);
   });

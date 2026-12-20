@@ -375,6 +375,10 @@ class AppLocalizations {
   String get localPortInvalid =>
       _t('端口必须是 1–65535 的整数', 'Port must be an integer between 1 and 65535');
   String get localInstanceDirLabel => _t('实例数据目录', 'Instance data directory');
+  String get localTakeoverResetHint => _t(
+    '检测到已有实例数据，启动时将重置 WebUI 密码',
+    'Existing instance data detected; the WebUI password will be reset on startup',
+  );
   String get chooseDirectory => _t('选择目录', 'Choose directory');
   String get resetToDefaultDirectory =>
       _t('恢复默认目录', 'Reset to default directory');

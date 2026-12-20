@@ -199,11 +199,19 @@ def _prepare_conf(source_dir, data_dir, port, password, language):
                        indent=4),
             encoding='utf-8')
     auth_path = conf_dir / 'webui_auth.json'
-    if not auth_path.exists() and password:
+    if password:
         from OlivOS.webUI import authAPI
 
-        record = authAPI.password_record(password)
-        authAPI.write_record(str(auth_path), record)
+        keep_existing = False
+        if auth_path.exists():
+            try:
+                record = authAPI.read_record(str(auth_path))
+                keep_existing = authAPI.verify(password, record)
+            except Exception:
+                keep_existing = False
+        if not keep_existing:
+            record = authAPI.password_record(password)
+            authAPI.write_record(str(auth_path), record, overwrite=True)
 
 
 def _patch_proc_mode():

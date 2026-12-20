@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -116,6 +118,7 @@ class _LocalInstanceCreateDialogState
   String _managedPython = '3.11';
   bool _useSystemPython = false;
   String _defaultInstanceDir = '';
+  bool _existingAuthDetected = false;
 
   bool _creating = false;
   bool _pickingDirectory = false;
@@ -141,9 +144,23 @@ class _LocalInstanceCreateDialogState
         if (_instanceDirController.text.trim().isEmpty) {
           _instanceDirController.text = defaultPath;
         }
+        _existingAuthDetected = _directoryHasExistingAuth(
+          _instanceDirController.text,
+        );
       });
     } catch (_) {
       // Fall back to the directory computed by the service on creation.
+    }
+  }
+
+  bool _directoryHasExistingAuth(String directory) {
+    final trimmed = directory.trim();
+    if (trimmed.isEmpty) return false;
+    try {
+      return File(p.join(trimmed, 'data', 'conf', 'webui_auth.json'))
+          .existsSync();
+    } catch (_) {
+      return false;
     }
   }
 
@@ -157,6 +174,9 @@ class _LocalInstanceCreateDialogState
       if (!mounted || selected == null || selected.trim().isEmpty) return;
       setState(() {
         _instanceDirController.text = selected.trim();
+        _existingAuthDetected = _directoryHasExistingAuth(
+          _instanceDirController.text,
+        );
       });
     } catch (error) {
       if (!mounted) return;
@@ -353,6 +373,26 @@ class _LocalInstanceCreateDialogState
               ),
               const SizedBox(height: 12),
               _buildInstanceDirField(l10n),
+              if (_existingAuthDetected) ...[
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.info_outline,
+                      size: 16,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        l10n.localTakeoverResetHint,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               if (_creating) ...[
                 const SizedBox(height: 12),
                 LocalDeploymentProgressView(progress: _deploymentProgress),
@@ -424,6 +464,9 @@ class _LocalInstanceCreateDialogState
                     ? null
                     : () => setState(() {
                         _instanceDirController.text = defaultPath;
+                        _existingAuthDetected = _directoryHasExistingAuth(
+                          defaultPath,
+                        );
                       }),
               ),
             IconButton(
