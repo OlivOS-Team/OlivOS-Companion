@@ -44,6 +44,7 @@ class LocalInstanceStatesNotifier
 
   /// Creates, downloads and saves a new local instance profile.
   Future<LocalInstanceCreation> createAndSave({
+    String? instanceId,
     required String name,
     required String tag,
     required String pythonSelection,
@@ -53,6 +54,7 @@ class LocalInstanceStatesNotifier
   }) async {
     final service = ref.read(localInstanceServiceProvider);
     final creation = await service.createInstance(
+      instanceId: instanceId,
       name: name,
       tag: tag,
       pythonSelection: pythonSelection,

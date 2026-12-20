@@ -1,11 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:uuid/uuid.dart';
 
+import '../../core/local_paths.dart';
 import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/local_deployment_progress.dart';
+import '../../state/directory_picker_provider.dart';
 import '../../state/local_instances_provider.dart';
 import '../../state/theme_mode_provider.dart';
 import '../../widgets/local_deployment_progress_view.dart';
@@ -26,6 +30,7 @@ class _LocalInstanceCreateDialogState
   final _portController = TextEditingController();
   final _instanceDirController = TextEditingController();
   final _systemPythonController = TextEditingController();
+  final String _instanceId = const Uuid().v4();
 
   List<SourceTagInfo> _tags = const [];
   bool _loadingTags = true;
@@ -33,15 +38,57 @@ class _LocalInstanceCreateDialogState
   String? _selectedTag;
   String _managedPython = '3.11';
   bool _useSystemPython = false;
+  String _defaultInstanceDir = '';
 
   bool _creating = false;
+  bool _pickingDirectory = false;
   LocalDeploymentProgress? _deploymentProgress;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _loadInstanceDirDefault();
     _loadTags();
+  }
+
+  Future<void> _loadInstanceDirDefault() async {
+    try {
+      final store = ref.read(settingsStoreProvider);
+      final localStorage = await store.loadLocalStorageSettings();
+      final directories = await LocalDirectories.resolve(localStorage);
+      final defaultPath = directories.instanceDirectory(_instanceId).path;
+      if (!mounted) return;
+      setState(() {
+        _defaultInstanceDir = defaultPath;
+        if (_instanceDirController.text.trim().isEmpty) {
+          _instanceDirController.text = defaultPath;
+        }
+      });
+    } catch (_) {
+      // Fall back to the directory computed by the service on creation.
+    }
+  }
+
+  Future<void> _pickInstanceDir() async {
+    if (_creating || _pickingDirectory) return;
+    _pickingDirectory = true;
+    try {
+      final selected = await ref
+          .read(directoryPickerProvider)
+          .call(initialDirectory: _instanceDirController.text.trim());
+      if (!mounted || selected == null || selected.trim().isEmpty) return;
+      setState(() {
+        _instanceDirController.text = selected.trim();
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = AppLocalizations.of(context).directoryPickFailed('$error');
+      });
+    } finally {
+      _pickingDirectory = false;
+    }
   }
 
   @override
@@ -126,6 +173,7 @@ class _LocalInstanceCreateDialogState
       final creation = await ref
           .read(localInstanceStatesProvider.notifier)
           .createAndSave(
+            instanceId: _instanceId,
             name: _nameController.text,
             tag: tag,
             pythonSelection: pythonSelection,
@@ -227,13 +275,7 @@ class _LocalInstanceCreateDialogState
                 keyboardType: TextInputType.number,
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: _instanceDirController,
-                decoration: InputDecoration(
-                  labelText: l10n.localInstanceDirLabel,
-                  hintText: l10n.localLeaveEmptyForDefault,
-                ),
-              ),
+              _buildInstanceDirField(l10n),
               if (_creating) ...[
                 const SizedBox(height: 12),
                 LocalDeploymentProgressView(progress: _deploymentProgress),
@@ -278,6 +320,44 @@ class _LocalInstanceCreateDialogState
               : Text(l10n.localCreateAction),
         ),
       ],
+    );
+  }
+
+  Widget _buildInstanceDirField(AppLocalizations l10n) {
+    final defaultPath = _defaultInstanceDir;
+    final canReset =
+        defaultPath.isNotEmpty &&
+        !p.equals(_instanceDirController.text.trim(), defaultPath);
+    return TextField(
+      key: const Key('local-instance-dir'),
+      controller: _instanceDirController,
+      readOnly: true,
+      onTap: _creating ? null : _pickInstanceDir,
+      decoration: InputDecoration(
+        labelText: l10n.localInstanceDirLabel,
+        suffixIcon: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (canReset)
+              IconButton(
+                key: const Key('local-instance-dir-reset'),
+                tooltip: l10n.resetToDefaultDirectory,
+                icon: const Icon(Icons.restore, size: 18),
+                onPressed: _creating
+                    ? null
+                    : () => setState(() {
+                        _instanceDirController.text = defaultPath;
+                      }),
+              ),
+            IconButton(
+              key: const Key('local-instance-dir-pick'),
+              tooltip: l10n.chooseDirectory,
+              icon: const Icon(Icons.folder_open_outlined, size: 20),
+              onPressed: _creating ? null : _pickInstanceDir,
+            ),
+          ],
+        ),
+      ),
     );
   }
 

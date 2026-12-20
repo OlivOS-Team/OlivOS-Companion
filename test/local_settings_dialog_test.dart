@@ -10,6 +10,7 @@ import 'package:olivos_companion/features/local/local_settings_dialog.dart';
 import 'package:olivos_companion/l10n/app_localizations.dart';
 import 'package:olivos_companion/models/local_storage_settings.dart';
 import 'package:olivos_companion/models/network_settings.dart';
+import 'package:olivos_companion/state/directory_picker_provider.dart';
 import 'package:olivos_companion/state/theme_mode_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -35,6 +36,32 @@ class _MemorySettingsStore extends SettingsStore {
   }
 }
 
+Widget _app() {
+  return MaterialApp(
+    locale: const Locale('zh', 'CN'),
+    supportedLocales: AppLocalizations.supportedLocales,
+    localizationsDelegates: [
+      ...GlobalMaterialLocalizations.delegates,
+      AppLocalizations.delegate,
+    ],
+    theme: buildOlivOSTheme(Brightness.light),
+    home: Scaffold(
+      body: Builder(
+        builder: (context) => Center(
+          child: FilledButton(
+            key: const Key('open-settings'),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => const LocalSettingsDialog(),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 void main() {
   late PathProviderPlatform originalPathProvider;
 
@@ -48,7 +75,7 @@ void main() {
     AppPaths.resetForTesting();
   });
 
-  testWidgets('打开本地实例设置弹窗不报错', (tester) async {
+  Future<Directory> initAppPaths(WidgetTester tester) async {
     final temp = (await tester.runAsync(() async {
       final dir = await Directory.systemTemp.createTemp(
         'olivos-settings-test-',
@@ -68,34 +95,17 @@ void main() {
       return dir;
     }))!;
     addTearDown(() async => temp.delete(recursive: true));
+    return temp;
+  }
+
+  testWidgets('打开本地实例设置弹窗不报错', (tester) async {
+    await initAppPaths(tester);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           settingsStoreProvider.overrideWithValue(_MemorySettingsStore()),
         ],
-        child: MaterialApp(
-          locale: const Locale('zh', 'CN'),
-          supportedLocales: AppLocalizations.supportedLocales,
-          localizationsDelegates: [
-            ...GlobalMaterialLocalizations.delegates,
-            AppLocalizations.delegate,
-          ],
-          theme: buildOlivOSTheme(Brightness.light),
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => Center(
-                child: FilledButton(
-                  key: const Key('open-settings'),
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => const LocalSettingsDialog(),
-                  ),
-                  child: const Text('open'),
-                ),
-              ),
-            ),
-          ),
-        ),
+        child: _app(),
       ),
     );
     await tester.tap(find.byKey(const Key('open-settings')));
@@ -103,5 +113,69 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.takeException(), isNull);
     expect(find.text('本地实例设置'), findsOneWidget);
+  });
+
+  testWidgets('本地目录字段显示当前值并支持目录选择器', (tester) async {
+    final temp = await initAppPaths(tester);
+    final defaultRoot = p.join(temp.path, 'install', 'userdata', 'olivos');
+    final picked = p.join(temp.path, 'picked-sources');
+    String? requestedInitialDirectory;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsStoreProvider.overrideWithValue(_MemorySettingsStore()),
+          directoryPickerProvider.overrideWithValue(({
+            String? initialDirectory,
+          }) async {
+            requestedInitialDirectory = initialDirectory;
+            return picked;
+          }),
+        ],
+        child: _app(),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-settings')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final sourcesField = tester.widget<TextField>(
+      find.byKey(const Key('local-sources-dir')),
+    );
+    expect(sourcesField.readOnly, isTrue);
+    expect(sourcesField.controller!.text, p.join(defaultRoot, 'sources'));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('local-instances-dir')))
+          .controller!
+          .text,
+      p.join(defaultRoot, 'instances'),
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('local-runtime-dir')))
+          .controller!
+          .text,
+      p.join(defaultRoot, 'runtimes'),
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('local-cache-dir')))
+          .controller!
+          .text,
+      p.join(defaultRoot, 'cache'),
+    );
+
+    await tester.ensureVisible(find.byKey(const Key('local-sources-dir-pick')));
+    await tester.tap(find.byKey(const Key('local-sources-dir-pick')));
+    await tester.pumpAndSettle();
+
+    expect(requestedInitialDirectory, p.join(defaultRoot, 'sources'));
+    expect(sourcesField.controller!.text, picked);
+    expect(find.byKey(const Key('local-sources-dir-reset')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('local-sources-dir-reset')));
+    await tester.pump();
+    expect(sourcesField.controller!.text, p.join(defaultRoot, 'sources'));
   });
 }

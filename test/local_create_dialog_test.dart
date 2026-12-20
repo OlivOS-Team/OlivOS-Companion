@@ -1,0 +1,158 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:olivos_companion/app/theme.dart';
+import 'package:olivos_companion/core/app_paths.dart';
+import 'package:olivos_companion/data/settings_store.dart';
+import 'package:olivos_companion/data/source_repository.dart';
+import 'package:olivos_companion/features/local/local_dialogs.dart';
+import 'package:olivos_companion/l10n/app_localizations.dart';
+import 'package:olivos_companion/models/local_storage_settings.dart';
+import 'package:olivos_companion/models/network_settings.dart';
+import 'package:olivos_companion/state/directory_picker_provider.dart';
+import 'package:olivos_companion/state/local_instances_provider.dart';
+import 'package:olivos_companion/state/theme_mode_provider.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+class _FakePathProvider extends PathProviderPlatform {
+  _FakePathProvider(this.supportPath);
+
+  final String supportPath;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => supportPath;
+}
+
+class _MemorySettingsStore extends SettingsStore {
+  @override
+  Future<LocalStorageSettings> loadLocalStorageSettings() async {
+    return const LocalStorageSettings();
+  }
+
+  @override
+  Future<NetworkSettings> loadNetworkSettings() async {
+    return const NetworkSettings();
+  }
+}
+
+void main() {
+  late PathProviderPlatform originalPathProvider;
+
+  setUp(() {
+    originalPathProvider = PathProviderPlatform.instance;
+    AppPaths.resetForTesting();
+  });
+
+  tearDown(() {
+    PathProviderPlatform.instance = originalPathProvider;
+    AppPaths.resetForTesting();
+  });
+
+  testWidgets('创建本地实例显示默认数据目录并支持目录选择器', (tester) async {
+    final temp = (await tester.runAsync(() async {
+      final dir = await Directory.systemTemp.createTemp(
+        'olivos-create-dialog-test-',
+      );
+      await AppPaths.initialize(
+        environment: AppPathsEnvironment(
+          isWindows: true,
+          resolvedExecutable: p.join(
+            dir.path,
+            'install',
+            'olivos_companion.exe',
+          ),
+          environment: const {},
+          pathProvider: _FakePathProvider(p.join(dir.path, 'support')),
+        ),
+      );
+      return dir;
+    }))!;
+    addTearDown(() async => temp.delete(recursive: true));
+    final defaultRoot = p.join(temp.path, 'install', 'userdata', 'olivos');
+    final picked = p.join(temp.path, 'picked-instance');
+    String? requestedInitialDirectory;
+
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8-beta.10',
+              'commit': {'sha': 'a'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsStoreProvider.overrideWithValue(_MemorySettingsStore()),
+          sourceRepositoryProvider.overrideWithValue(repository),
+          directoryPickerProvider.overrideWithValue(({
+            String? initialDirectory,
+          }) async {
+            requestedInitialDirectory = initialDirectory;
+            return picked;
+          }),
+        ],
+        child: MaterialApp(
+          locale: const Locale('zh', 'CN'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: [
+            ...GlobalMaterialLocalizations.delegates,
+            AppLocalizations.delegate,
+          ],
+          theme: buildOlivOSTheme(Brightness.light),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: FilledButton(
+                  key: const Key('open-create'),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => const LocalInstanceCreateDialog(),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-create')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('local-instance-dir')),
+    );
+    final defaultDir = field.controller!.text;
+    expect(field.readOnly, isTrue);
+    expect(p.dirname(defaultDir), p.join(defaultRoot, 'instances'));
+    expect(p.basename(defaultDir), isNotEmpty);
+
+    await tester.ensureVisible(
+      find.byKey(const Key('local-instance-dir-pick')),
+    );
+    await tester.tap(find.byKey(const Key('local-instance-dir-pick')));
+    await tester.pumpAndSettle();
+
+    expect(requestedInitialDirectory, defaultDir);
+    expect(field.controller!.text, picked);
+    expect(find.byKey(const Key('local-instance-dir-reset')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('local-instance-dir-reset')));
+    await tester.pump();
+    expect(field.controller!.text, defaultDir);
+  });
+}

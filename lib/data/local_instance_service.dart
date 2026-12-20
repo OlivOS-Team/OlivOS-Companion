@@ -83,6 +83,7 @@ class LocalInstanceService {
   LocalInstanceRuntimeContract? _lazyInstanceRuntime;
 
   Future<LocalInstanceCreation> createInstance({
+    String? instanceId,
     required String name,
     required String tag,
     required String pythonSelection,
@@ -118,7 +119,10 @@ class LocalInstanceService {
         LocalDeploymentStep.downloadSource,
         detail: snapshot.tag,
       );
-      final id = _idGenerator();
+      final requestedId = instanceId?.trim();
+      final id = requestedId != null && requestedId.isNotEmpty
+          ? requestedId
+          : _idGenerator();
       final chosenPort = port ?? await _portAllocator();
       final selectedInstanceDir =
           instanceDir != null && instanceDir.trim().isNotEmpty

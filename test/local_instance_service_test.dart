@@ -159,6 +159,7 @@ void main() {
     );
 
     final creation = await service.createInstance(
+      instanceId: 'preview-id',
       name: '   ',
       tag: _tag,
       pythonSelection: 'managed:3.11',
@@ -166,6 +167,7 @@ void main() {
       instanceDir: p.join(temp.path, 'custom-instance'),
     );
 
+    expect(creation.profile.id, 'preview-id');
     expect(creation.profile.name, 'OlivOS $_tag');
     expect(creation.profile.local?.port, 20555);
     expect(

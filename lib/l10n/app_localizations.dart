@@ -369,10 +369,12 @@ class AppLocalizations {
   String get localPortLabel => _t('本地端口（可选）', 'Local port (optional)');
   String get localPortInvalid =>
       _t('端口必须是 1–65535 的整数', 'Port must be an integer between 1 and 65535');
-  String get localInstanceDirLabel =>
-      _t('实例数据目录（可选）', 'Instance data directory (optional)');
-  String get localLeaveEmptyForDefault =>
-      _t('留空使用默认目录', 'Leave empty to use the default directory');
+  String get localInstanceDirLabel => _t('实例数据目录', 'Instance data directory');
+  String get chooseDirectory => _t('选择目录', 'Choose directory');
+  String get resetToDefaultDirectory =>
+      _t('恢复默认目录', 'Reset to default directory');
+  String directoryPickFailed(String detail) =>
+      _t('选择目录失败：$detail', 'Failed to choose directory: $detail');
   String get localCreateAction => _t('创建', 'Create');
   String get localPreparingInstance =>
       _t('正在准备本地实例…', 'Preparing local instance…');
@@ -414,10 +416,8 @@ class AppLocalizations {
   String get localRuntimeDirLabel => _t('运行时目录', 'Runtime directory');
   String get localCacheDirLabel => _t('缓存目录', 'Cache directory');
   String localDefaultPathHint(String path) => _t('默认：$path', 'Default: $path');
-  String localDefaultRootHint(String path) => _t(
-    '默认根目录：$path（下方留空即使用默认目录）',
-    'Default root: $path (leave fields blank to use it)',
-  );
+  String localDefaultRootHint(String path) =>
+      _t('默认根目录：$path', 'Default root: $path');
   String get networkSection => _t('网络', 'Network');
   String get proxyModeLabel => _t('代理模式', 'Proxy mode');
   String get proxyFollowSystem => _t('跟随系统', 'Follow system');
