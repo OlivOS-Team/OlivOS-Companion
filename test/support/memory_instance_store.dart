@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:olivos_companion/data/instance_store.dart';
@@ -20,6 +21,10 @@ class MemoryInstanceStore extends InstanceStore {
 
   @override
   Future<List<InstanceProfile>> loadProfiles() async => [..._profiles];
+
+  @override
+  Stream<List<InstanceProfile>> watchProfiles() =>
+      const Stream<List<InstanceProfile>>.empty();
 
   @override
   Future<void> saveProfiles(List<InstanceProfile> profiles) async {

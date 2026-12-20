@@ -242,6 +242,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           onToggleSelected: _toggleSelected,
           onDeleteSelected: () => _deleteSelected(context, ref),
           onAdd: () => _showAddDialog(context),
+          onAddChoice: () => _showAddChoiceDialog(context, ref),
           onAddLocal: localInstancesSupported
               ? () => _showLocalCreateDialog(context, ref)
               : null,
@@ -663,6 +664,23 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     );
   }
 
+  Future<void> _showAddChoiceDialog(BuildContext context, WidgetRef ref) async {
+    if (!localInstancesSupported) {
+      await _showAddDialog(context);
+      return;
+    }
+    final choice = await showDialog<InstanceKind>(
+      context: context,
+      builder: (_) => const _AddInstanceChoiceDialog(),
+    );
+    if (choice == null || !context.mounted) return;
+    if (choice == InstanceKind.remote) {
+      await _showAddDialog(context);
+    } else {
+      await _showLocalCreateDialog(context, ref);
+    }
+  }
+
   Future<void> _showLocalCreateDialog(
     BuildContext context,
     WidgetRef ref,
@@ -918,6 +936,7 @@ class _InstanceListBody extends StatefulWidget {
     required this.onToggleSelected,
     required this.onDeleteSelected,
     required this.onAdd,
+    required this.onAddChoice,
     required this.onAddLocal,
     required this.onImport,
     required this.onPickQrImage,
@@ -944,6 +963,7 @@ class _InstanceListBody extends StatefulWidget {
   final ValueChanged<String> onToggleSelected;
   final VoidCallback onDeleteSelected;
   final VoidCallback onAdd;
+  final VoidCallback onAddChoice;
   final VoidCallback? onAddLocal;
   final VoidCallback onImport;
   final VoidCallback onPickQrImage;
@@ -1002,6 +1022,7 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
               onToggleBatchMode: widget.onToggleBatchMode,
               onDeleteSelected: widget.onDeleteSelected,
               onAdd: widget.onAdd,
+              onAddChoice: widget.onAddChoice,
               onAddLocal: widget.onAddLocal,
               onImport: widget.onImport,
               onPickQrImage: widget.onPickQrImage,
@@ -1017,6 +1038,7 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                     padding: const EdgeInsets.all(24),
                     child: _EmptyState(
                       onAdd: widget.onAdd,
+                      onAddChoice: widget.onAddChoice,
                       onAddLocal: widget.onAddLocal,
                       onImport: widget.onImport,
                       onPickQrImage: widget.onPickQrImage,
@@ -1115,6 +1137,7 @@ class _SectionHeader extends StatelessWidget {
     required this.onToggleBatchMode,
     required this.onDeleteSelected,
     required this.onAdd,
+    required this.onAddChoice,
     required this.onAddLocal,
     required this.onImport,
     required this.onPickQrImage,
@@ -1129,6 +1152,7 @@ class _SectionHeader extends StatelessWidget {
   final VoidCallback onToggleBatchMode;
   final VoidCallback onDeleteSelected;
   final VoidCallback onAdd;
+  final VoidCallback onAddChoice;
   final VoidCallback? onAddLocal;
   final VoidCallback onImport;
   final VoidCallback onPickQrImage;
@@ -1211,7 +1235,7 @@ class _SectionHeader extends StatelessWidget {
             label: l10n.addLabel,
             icon: Icons.add,
             tooltip: l10n.addOptions,
-            onPressed: onAdd,
+            onPressed: onAddChoice,
             onAdd: onAdd,
             onAddLocal: onAddLocal,
             onImport: onImport,
@@ -1468,6 +1492,7 @@ class _SplitMenuButton extends StatelessWidget {
 class _EmptyState extends StatelessWidget {
   const _EmptyState({
     required this.onAdd,
+    required this.onAddChoice,
     required this.onAddLocal,
     required this.onImport,
     required this.onPickQrImage,
@@ -1475,6 +1500,7 @@ class _EmptyState extends StatelessWidget {
   });
 
   final VoidCallback onAdd;
+  final VoidCallback onAddChoice;
   final VoidCallback? onAddLocal;
   final VoidCallback onImport;
   final VoidCallback onPickQrImage;
@@ -1521,7 +1547,7 @@ class _EmptyState extends StatelessWidget {
                   alignment: WrapAlignment.center,
                   children: [
                     FilledButton.icon(
-                      onPressed: onAdd,
+                      onPressed: onAddChoice,
                       icon: const Icon(Icons.add, size: 18),
                       label: Text(l10n.addInstance),
                     ),
@@ -1650,9 +1676,16 @@ class _InstanceCard extends StatelessWidget {
                           ),
                         ],
                       ),
-                    ] else if (profile.autoLogin) ...[
+                    ] else ...[
                       const SizedBox(height: 6),
-                      _Tag(label: l10n.autoLoginTag),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          _Tag(label: l10n.remoteTag),
+                          if (profile.autoLogin) _Tag(label: l10n.autoLoginTag),
+                        ],
+                      ),
                     ],
                   ],
                 ),
@@ -1782,6 +1815,120 @@ class _PageMessage extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyMedium,
               textAlign: TextAlign.center,
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AddInstanceChoiceDialog extends StatelessWidget {
+  const _AddInstanceChoiceDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: Text(l10n.addInstanceTitle),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              l10n.addInstanceChoiceDescription,
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 16),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _AddChoiceCard(
+                      key: const Key('add-remote-choice'),
+                      icon: Icons.cloud_outlined,
+                      label: l10n.fillRemoteInstance,
+                      description: l10n.addRemoteChoiceDescription,
+                      onTap: () =>
+                          Navigator.of(context).pop(InstanceKind.remote),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _AddChoiceCard(
+                      key: const Key('add-local-choice'),
+                      icon: Icons.computer_outlined,
+                      label: l10n.addLocalInstance,
+                      description: l10n.addLocalChoiceDescription,
+                      onTap: () =>
+                          Navigator.of(context).pop(InstanceKind.local),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddChoiceCard extends StatelessWidget {
+  const _AddChoiceCard({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.description,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final String description;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: scheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 32, color: scheme.primary),
+              const SizedBox(height: 12),
+              Text(
+                label,
+                style: theme.textTheme.titleSmall,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                description,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
           ),
         ),
       ),

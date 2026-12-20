@@ -66,4 +66,16 @@ void main() {
     expect(formatProgressBytes(1024, 2048), '1 KB / 2 KB');
     expect(formatProgressBytes(2 * 1024 * 1024, null), '2.0 MB');
   });
+
+  test('下载速度格式化', () {
+    expect(formatProgressSpeed(0), '0 B/s');
+    expect(formatProgressSpeed(512), '512 B/s');
+    expect(formatProgressSpeed(2048), '2 KB/s');
+    expect(formatProgressSpeed(1024 * 1024 * 2.5), '2.5 MB/s');
+    expect(
+      formatProgressTransfer(512, 1024, bytesPerSecond: 2048),
+      '512 B / 1 KB · 2 KB/s',
+    );
+    expect(formatProgressTransfer(512, 1024), '512 B / 1 KB');
+  });
 }

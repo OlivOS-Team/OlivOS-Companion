@@ -100,11 +100,12 @@ class LocalRuntimeManager {
         directories: directories,
         network: network,
         env: env,
-        onProgress: (fraction, received, total) {
+        onProgress: (fraction, received, total, bytesPerSecond) {
           progress?.update(
             LocalDeploymentStep.prepareUv,
             progress: fraction == null ? null : 0.85 * fraction,
-            detail: 'uv · ${formatProgressBytes(received, total)}',
+            detail:
+                'uv · ${formatProgressTransfer(received, total, bytesPerSecond: bytesPerSecond)}',
           );
         },
       );
@@ -361,7 +362,7 @@ class LocalRuntimeManager {
         headers: const <String, String>{'User-Agent': 'OlivOS-Companion'},
         timeout: const Duration(minutes: 15),
         failurePrefix: 'Failed to download Python ${asset.version}',
-        onProgress: (fraction, received, total) {
+        onProgress: (fraction, received, total, bytesPerSecond) {
           progress?.update(
             LocalDeploymentStep.downloadPython,
             progress: fraction == null
@@ -369,7 +370,7 @@ class LocalRuntimeManager {
                 : 0.04 + 0.78 * fraction.clamp(0.0, 1.0),
             detail:
                 'Python ${asset.version} · '
-                '${formatProgressBytes(received, total)}',
+                '${formatProgressTransfer(received, total, bytesPerSecond: bytesPerSecond)}',
           );
         },
       );
@@ -521,7 +522,13 @@ class LocalRuntimeManager {
     required Map<String, String> headers,
     required Duration timeout,
     required String failurePrefix,
-    void Function(double? fraction, int received, int? total)? onProgress,
+    void Function(
+      double? fraction,
+      int received,
+      int? total,
+      double? bytesPerSecond,
+    )?
+    onProgress,
   }) async {
     final routes = network.downloadRoutes(target);
     final attempts = <String>[];
@@ -539,6 +546,13 @@ class LocalRuntimeManager {
         var received = 0;
         var lastFraction = -1.0;
         var lastReportedBytes = 0;
+        final stopwatch = Stopwatch()..start();
+        double? speed() {
+          final elapsed = stopwatch.elapsedMicroseconds;
+          if (elapsed <= 0) return null;
+          return received * 1000000 / elapsed;
+        }
+
         await for (final chunk in response.stream.timeout(timeout)) {
           builder.add(chunk);
           received += chunk.length;
@@ -546,11 +560,11 @@ class LocalRuntimeManager {
             final fraction = (received / total).clamp(0.0, 1.0);
             if (fraction - lastFraction >= 0.01 || received == total) {
               lastFraction = fraction;
-              onProgress?.call(fraction, received, total);
+              onProgress?.call(fraction, received, total, speed());
             }
           } else if (received - lastReportedBytes >= 512 * 1024) {
             lastReportedBytes = received;
-            onProgress?.call(null, received, null);
+            onProgress?.call(null, received, null, speed());
           }
         }
         if (received == 0) {
@@ -558,8 +572,9 @@ class LocalRuntimeManager {
           continue;
         }
         if (total != null && total > 0 && lastFraction < 1) {
-          onProgress?.call(1, received, total);
+          onProgress?.call(1, received, total, speed());
         }
+        stopwatch.stop();
         return builder.takeBytes();
       } catch (error) {
         attempts.add('${route.id}: $error');
@@ -821,7 +836,13 @@ class LocalRuntimeManager {
     required LocalDirectories directories,
     required NetworkSettings network,
     required Map<String, String> env,
-    void Function(double? fraction, int received, int? total)? onProgress,
+    void Function(
+      double? fraction,
+      int received,
+      int? total,
+      double? bytesPerSecond,
+    )?
+    onProgress,
   }) async {
     if (uvExecutableOverride != null) return uvExecutableOverride!;
     final exeName = _isWindows ? 'uv.exe' : 'uv';

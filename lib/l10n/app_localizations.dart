@@ -148,6 +148,13 @@ class AppLocalizations {
   String get addLabel => _t('添加', 'Add');
   String get addOptions => _t('添加选项', 'Add options');
   String get addManually => _t('手动添加', 'Add manually');
+  String get fillRemoteInstance => _t('填写远程实例', 'Enter remote instance');
+  String get addInstanceChoiceDescription =>
+      _t('选择要添加远程实例还是本地实例', 'Choose whether to add a remote or local instance');
+  String get addRemoteChoiceDescription =>
+      _t('连接已有的 OlivOS WebUI', 'Connect to an existing OlivOS WebUI');
+  String get addLocalChoiceDescription =>
+      _t('下载源码并在本机部署运行', 'Download the source and run it locally');
   String get chooseFromGallery => _t('从相册选择', 'Choose from gallery');
   String get scanQrCode => _t('扫描二维码', 'Scan QR code');
   String get selectInstancesToDelete =>
@@ -226,6 +233,7 @@ class AppLocalizations {
     '确定删除「$name」及其本地登录信息吗？',
     'Delete “$name” and its local login credentials?',
   );
+  String get remoteTag => _t('远程', 'Remote');
   String get autoLoginTag => _t('自动登录', 'Auto-login');
   String get editAction => _t('编辑', 'Edit');
   String get moreActions => _t('更多操作', 'More actions');
@@ -234,13 +242,13 @@ class AppLocalizations {
   String get editInstanceTitle => _t('编辑实例', 'Edit instance');
   String get addInstanceTitle => _t('添加实例', 'Add instance');
   String get editInstanceDescription => _t(
-    '修改实例名称、WebUI 地址和登录设置。',
-    'Edit the instance name, WebUI address, and login settings.',
+    '修改远程实例的名称、WebUI 地址和登录设置。',
+    'Edit the remote instance name, WebUI address, and login settings.',
   );
   String get addInstanceDescription => _t(
-    '添加一个 OlivOS WebUI 实例；自动登录会把密码保存到系统安全存储。',
-    'Add an OlivOS WebUI instance. Auto-login stores the password in the '
-        'system secure storage.',
+    '填写远程 OlivOS 实例的 WebUI 地址；自动登录会把密码保存到系统安全存储。',
+    'Enter the WebUI address of a remote OlivOS instance. Auto-login stores '
+        'the password in the system secure storage.',
   );
   String get nameOptionalLabel => _t('名称（可选）', 'Name (optional)');
   String get nameHint => _t('例如：家里主实例', 'e.g. Home instance');

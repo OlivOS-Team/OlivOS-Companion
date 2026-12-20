@@ -96,6 +96,36 @@ String formatProgressBytes(int received, int? total) {
   return format(received);
 }
 
+/// Formats a transfer rate for progress details.
+String formatProgressSpeed(double bytesPerSecond) {
+  if (!bytesPerSecond.isFinite || bytesPerSecond <= 0) return '0 B/s';
+  if (bytesPerSecond >= 1024 * 1024 * 1024) {
+    return '${(bytesPerSecond / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB/s';
+  }
+  if (bytesPerSecond >= 1024 * 1024) {
+    return '${(bytesPerSecond / (1024 * 1024)).toStringAsFixed(1)} MB/s';
+  }
+  if (bytesPerSecond >= 1024) {
+    return '${(bytesPerSecond / 1024).toStringAsFixed(0)} KB/s';
+  }
+  return '${bytesPerSecond.round()} B/s';
+}
+
+/// Formats transferred bytes together with the current download speed.
+String formatProgressTransfer(
+  int received,
+  int? total, {
+  double? bytesPerSecond,
+}) {
+  final bytes = formatProgressBytes(received, total);
+  if (bytesPerSecond == null ||
+      !bytesPerSecond.isFinite ||
+      bytesPerSecond <= 0) {
+    return bytes;
+  }
+  return '$bytes · ${formatProgressSpeed(bytesPerSecond)}';
+}
+
 /// Sink used by lower-level services to report step state changes.
 abstract class LocalDeploymentProgressSink {
   void start(LocalDeploymentStep step, {double? progress, String? detail});

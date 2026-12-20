@@ -31,6 +31,61 @@ Widget _app(MemoryInstanceStore store) {
 }
 
 void main() {
+  testWidgets('远程实例显示远程与自动登录标签', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'remote-login',
+          name: '远程一',
+          baseUrl: testBaseUrl,
+          autoLogin: true,
+        ),
+        InstanceProfile(
+          id: 'remote-plain',
+          name: '远程二',
+          baseUrl: testBaseUrl2,
+          autoLogin: false,
+        ),
+      ],
+    );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    expect(find.text('远程'), findsNWidgets(2));
+    expect(find.text('自动登录'), findsOneWidget);
+    expect(find.text('本地'), findsNothing);
+  });
+
+  testWidgets('空状态添加实例弹出远程与本地选择弹窗', (tester) async {
+    final store = MemoryInstanceStore();
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, '添加实例'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('填写远程实例'), findsOneWidget);
+    expect(find.text('添加本地实例'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('add-remote-choice')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('填写远程实例'), findsNothing);
+    expect(find.text('WebUI 地址'), findsOneWidget);
+  });
+
+  testWidgets('右上角加号同样弹出远程与本地选择弹窗', (tester) async {
+    final store = MemoryInstanceStore();
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('添加'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('填写远程实例'), findsOneWidget);
+    expect(find.text('添加本地实例'), findsOneWidget);
+  });
+
   testWidgets('空状态使用从剪贴板导入的复用下拉菜单', (tester) async {
     final store = MemoryInstanceStore();
     await tester.pumpWidget(_app(store));

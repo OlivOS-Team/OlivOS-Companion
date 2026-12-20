@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -12,10 +14,26 @@ final instancesProvider =
       InstancesNotifier.new,
     );
 
+String _profilesSignature(List<InstanceProfile> profiles) =>
+    jsonEncode(profiles.map((profile) => profile.toJson()).toList());
+
 class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
   @override
-  Future<List<InstanceProfile>> build() {
-    return ref.read(instanceStoreProvider).loadProfiles();
+  Future<List<InstanceProfile>> build() async {
+    final store = ref.read(instanceStoreProvider);
+    final initial = await store.loadProfiles();
+    if (ref.mounted) {
+      final subscription = store.watchProfiles().listen((profiles) {
+        final current = state.value;
+        if (current != null &&
+            _profilesSignature(current) == _profilesSignature(profiles)) {
+          return;
+        }
+        state = AsyncData(profiles);
+      });
+      ref.onDispose(subscription.cancel);
+    }
+    return initial;
   }
 
   Future<void> addProfile({
@@ -31,7 +49,7 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
       baseUrl: baseUrl,
       autoLogin: autoLogin,
     );
-    final current = state.value ?? await store.loadProfiles();
+    final current = await store.loadProfiles();
     final updated = [...current, profile];
     await store.saveProfiles(updated);
     if (autoLogin && password != null && password.isNotEmpty) {
@@ -48,7 +66,7 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
     String? password,
   }) async {
     final store = ref.read(instanceStoreProvider);
-    final current = state.value ?? await store.loadProfiles();
+    final current = await store.loadProfiles();
     final index = current.indexWhere((profile) => profile.id == id);
     if (index < 0) return;
 
@@ -81,7 +99,7 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
     String? password,
   }) async {
     final store = ref.read(instanceStoreProvider);
-    final current = state.value ?? await store.loadProfiles();
+    final current = await store.loadProfiles();
     final updated = [...current];
     final index = updated.indexWhere((item) => item.id == profile.id);
     if (index >= 0) {
@@ -98,7 +116,7 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
 
   Future<int> importConfig(List<InstanceConfigEntry> entries) async {
     final store = ref.read(instanceStoreProvider);
-    final current = state.value ?? await store.loadProfiles();
+    final current = await store.loadProfiles();
     final updated = [...current];
 
     for (final entry in entries) {
@@ -145,7 +163,7 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
     if (removedIds.isEmpty) return;
 
     final store = ref.read(instanceStoreProvider);
-    final current = state.value ?? await store.loadProfiles();
+    final current = await store.loadProfiles();
     final removed = current
         .where((profile) => removedIds.contains(profile.id))
         .map((profile) => profile.id)

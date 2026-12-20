@@ -1,11 +1,40 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:olivos_companion/data/config_transfer.dart';
+import 'package:olivos_companion/data/instance_store.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
 import 'package:olivos_companion/state/instances_provider.dart';
 
 import 'support/memory_instance_store.dart';
 import 'support/test_fixtures.dart';
+
+Future<void> _waitFor(bool Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 3));
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('Timed out waiting for instances to sync');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
+
+class _TestInstanceStore extends InstanceStore {
+  _TestInstanceStore({
+    required super.dataDirectory,
+    required super.profileWatchInterval,
+  });
+
+  @override
+  Future<void> savePassword(String id, String password) async {}
+
+  @override
+  Future<String?> readPassword(String id) async => null;
+
+  @override
+  Future<void> deletePassword(String id) async {}
+}
 
 ProviderContainer _createContainer(MemoryInstanceStore store) {
   final container = ProviderContainer(
@@ -16,6 +45,58 @@ ProviderContainer _createContainer(MemoryInstanceStore store) {
 }
 
 void main() {
+  test('另一窗口增删改实例后自动同步', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'olivos-instance-sync-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    const interval = Duration(milliseconds: 20);
+    final storeA = _TestInstanceStore(
+      dataDirectory: directory,
+      profileWatchInterval: interval,
+    );
+    final storeB = _TestInstanceStore(
+      dataDirectory: directory,
+      profileWatchInterval: interval,
+    );
+    final containerA = ProviderContainer(
+      overrides: [instanceStoreProvider.overrideWithValue(storeA)],
+    );
+    final containerB = ProviderContainer(
+      overrides: [instanceStoreProvider.overrideWithValue(storeB)],
+    );
+    addTearDown(containerA.dispose);
+    addTearDown(containerB.dispose);
+    await storeA.saveProfiles(const []);
+
+    await containerA.read(instancesProvider.future);
+    await containerB.read(instancesProvider.future);
+
+    await containerB
+        .read(instancesProvider.notifier)
+        .addProfile(name: '另一窗口', baseUrl: testBaseUrl, autoLogin: false);
+    await _waitFor(() => containerA.read(instancesProvider).value?.length == 1);
+    final added = containerA.read(instancesProvider).value!.single;
+    expect(added.name, '另一窗口');
+
+    await containerB
+        .read(instancesProvider.notifier)
+        .updateProfile(
+          id: added.id,
+          name: '已修改',
+          baseUrl: testBaseUrl2,
+          autoLogin: false,
+        );
+    await _waitFor(
+      () => containerA.read(instancesProvider).value?.single.name == '已修改',
+    );
+
+    await containerB.read(instancesProvider.notifier).removeProfile(added.id);
+    await _waitFor(
+      () => containerA.read(instancesProvider).value?.isEmpty ?? false,
+    );
+  });
+
   test('addProfile 保存实例和自动登录密码', () async {
     final store = MemoryInstanceStore();
     final container = _createContainer(store);

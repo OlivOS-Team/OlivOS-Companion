@@ -246,13 +246,13 @@ class SourceRepository {
             uri: route.uri,
             headers: _downloadHeaders,
             timeout: requestTimeout,
-            onProgress: (fraction, received, total) {
+            onProgress: (fraction, received, total, bytesPerSecond) {
               progress?.update(
                 LocalDeploymentStep.downloadSource,
-                progress: 0.12 + 0.72 * fraction,
+                progress: fraction == null ? null : 0.12 + 0.72 * fraction,
                 detail:
                     '$trimmedTag · ${route.name} · '
-                    '${formatProgressBytes(received, total)}',
+                    '${formatProgressTransfer(received, total, bytesPerSecond: bytesPerSecond)}',
               );
             },
           );
@@ -323,7 +323,12 @@ class SourceRepository {
     required Uri uri,
     required Map<String, String> headers,
     required Duration timeout,
-    required void Function(double fraction, int received, int? total)
+    required void Function(
+      double? fraction,
+      int received,
+      int? total,
+      double? bytesPerSecond,
+    )
     onProgress,
   }) async {
     final request = http.Request('GET', uri)..headers.addAll(headers);
@@ -339,6 +344,14 @@ class SourceRepository {
     final builder = BytesBuilder(copy: false);
     var received = 0;
     var lastFraction = -1.0;
+    var lastReportedBytes = 0;
+    final stopwatch = Stopwatch()..start();
+    double? speed() {
+      final elapsed = stopwatch.elapsedMicroseconds;
+      if (elapsed <= 0) return null;
+      return received * 1000000 / elapsed;
+    }
+
     await for (final chunk in response.stream.timeout(timeout)) {
       builder.add(chunk);
       received += chunk.length;
@@ -346,8 +359,11 @@ class SourceRepository {
         final fraction = (received / total).clamp(0.0, 1.0);
         if (fraction - lastFraction >= 0.01 || received == total) {
           lastFraction = fraction;
-          onProgress(fraction, received, total);
+          onProgress(fraction, received, total, speed());
         }
+      } else if (received - lastReportedBytes >= 512 * 1024) {
+        lastReportedBytes = received;
+        onProgress(null, received, null, speed());
       }
     }
     if (received == 0) {
@@ -356,6 +372,10 @@ class SourceRepository {
         'Empty archive response',
       );
     }
+    if (total != null && total > 0 && lastFraction < 1) {
+      onProgress(1, received, total, speed());
+    }
+    stopwatch.stop();
     return builder.takeBytes();
   }
 
