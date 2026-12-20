@@ -324,6 +324,14 @@ class LocalRuntimeServiceHost {
           await service.stopAll();
           return null;
         });
+      case 'windowCount':
+        return _clients.length;
+      case 'quitAllWindows':
+        final message = <String, Object?>{'type': 'quit'};
+        for (final client in _clients.toList()) {
+          _send(client, message);
+        }
+        return null;
       case 'updateInstanceSource':
         final profile = _profileFromParams(params);
         return _enqueue(() async {

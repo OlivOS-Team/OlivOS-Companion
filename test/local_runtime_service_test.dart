@@ -446,6 +446,49 @@ void main() {
     expect(decoded.files, ['conf/config.json']);
     expect(() => decodeInstanceArchiveInfo('bad'), throwsFormatException);
   });
+
+  test('运行时服务统计已连接窗口并广播退出请求', () async {
+    final temp = await Directory.systemTemp.createTemp(
+      'olivos-runtime-service-',
+    );
+    addTearDown(() async {
+      if (await temp.exists()) await temp.delete(recursive: true);
+    });
+    final host = LocalRuntimeServiceHost(
+      service: _FakeLocalService(),
+      dataDirectory: temp,
+      acquireLock: () async => true,
+      enableIdleExit: false,
+    );
+    await host.start();
+    final clientA = LocalInstanceServiceClient(
+      dataDirectory: temp,
+      autoConnect: false,
+    );
+    final clientB = LocalInstanceServiceClient(
+      dataDirectory: temp,
+      autoConnect: false,
+    );
+    addTearDown(() async {
+      await clientA.dispose();
+      await clientB.dispose();
+      await host.close();
+    });
+    await clientA.ensureConnected();
+    await clientB.ensureConnected();
+
+    expect(await clientA.windowCount(), 2);
+    expect(await clientB.windowCount(), 2);
+
+    var quitA = 0;
+    var quitB = 0;
+    clientA.onQuitRequested = () async => quitA++;
+    clientB.onQuitRequested = () async => quitB++;
+    await clientA.quitAllWindows();
+    await _waitFor(() => quitA == 1 && quitB == 1);
+    expect(quitA, 1);
+    expect(quitB, 1);
+  });
 }
 
 class _FakeReleaseLocalService extends _FakeLocalService {

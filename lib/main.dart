@@ -12,6 +12,7 @@ import 'core/app_paths.dart';
 import 'core/platform_capabilities.dart';
 import 'core/system_ui_service.dart';
 import 'core/tray_service.dart';
+import 'core/window_close_controller.dart';
 import 'core/window_theme_service.dart';
 import 'data/local_instance_runtime.dart';
 import 'data/local_runtime_service_client.dart';
@@ -22,11 +23,14 @@ import 'features/instances/instance_list_page.dart';
 import 'features/startup/launch_gate.dart';
 import 'l10n/app_localizations.dart';
 import 'models/app_language.dart';
+import 'models/general_settings.dart';
 import 'models/instance_profile.dart';
+import 'state/general_settings_provider.dart';
 import 'state/instances_provider.dart';
 import 'state/language_mode_provider.dart';
 import 'state/local_instances_provider.dart';
 import 'state/theme_mode_provider.dart';
+import 'widgets/last_window_close_dialog.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -69,10 +73,13 @@ class OlivOSCompanionApp extends ConsumerStatefulWidget {
 class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   bool _trayAvailable = false;
-  bool _exitDialogVisible = false;
   bool _trayAttemptInFlight = false;
+  bool _quitInProgress = false;
+  bool _forceExitInProgress = false;
   String? _trayIconPath;
   Timer? _trayRetryTimer;
+  LocalInstanceServiceClient? _serviceClient;
+  late final WindowCloseController _closeController;
 
   bool get _supportsTray =>
       Platform.isWindows || Platform.isMacOS || Platform.isLinux;
@@ -80,11 +87,29 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
   @override
   void initState() {
     super.initState();
+    final service = ref.read(localInstanceServiceProvider);
+    if (service is LocalInstanceServiceClient) {
+      _serviceClient = service;
+      service.onQuitRequested = _handleQuitRequested;
+    }
+    _closeController = WindowCloseController(
+      windowCount: _currentWindowCount,
+      acquireTray: _tryAcquireTray,
+      trayAvailable: () => _trayAvailable,
+      loadSettings: _loadGeneralSettings,
+      saveSettings: (settings) =>
+          ref.read(generalSettingsProvider.notifier).save(settings),
+      prompt: _showLastWindowClosePrompt,
+      closeWindow: _finishQuit,
+      hideWindow: TrayService.hideWindow,
+      exitApp: _forceExit,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) => _setupTray());
   }
 
   @override
   void dispose() {
+    _serviceClient?.onQuitRequested = null;
     _trayRetryTimer?.cancel();
     _trayRetryTimer = null;
     super.dispose();
@@ -94,7 +119,7 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
     if (!_supportsTray) return;
     TrayService.installHandler(
       onAction: _handleTrayAction,
-      onCloseRequested: _handleExitRequest,
+      onCloseRequested: () => _closeController.handleCloseRequested(),
     );
     ref.listenManual(instancesProvider, (_, _) => _syncTrayMenu());
     ref.listenManual(localInstanceStatesProvider, (_, _) => _syncTrayMenu());
@@ -132,7 +157,10 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
         _trayRetryTimer?.cancel();
         _trayRetryTimer = null;
         _trayAvailable = true;
-        await TrayService.setCloseToTray(true);
+        // Close behavior is coordinated in Dart for every window; keep the
+        // native automatic hide disabled so closing any window goes through
+        // the shared last-window policy.
+        await TrayService.setCloseToTray(false);
         _syncTrayMenu();
         return;
       }
@@ -190,7 +218,7 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
       return;
     }
     if (action == 'exit') {
-      await _handleExitRequest();
+      await _forceExit();
       return;
     }
     if (action.startsWith('toggle:')) {
@@ -226,53 +254,77 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
     }
   }
 
-  Future<void> _handleExitRequest() async {
-    if (_exitDialogVisible) return;
-    final states = ref.read(localInstanceStatesProvider);
-    final runningCount = states.values.where((state) => state.isRunning).length;
-    if (runningCount == 0) {
-      await TrayService.quitApp();
-      return;
-    }
-    final context = _navigatorKey.currentContext;
-    if (context == null) {
-      await TrayService.quitApp();
-      return;
-    }
-    _exitDialogVisible = true;
+  Future<void> _handleQuitRequested() => _finishQuit();
+
+  Future<void> _finishQuit() async {
+    if (_quitInProgress) return;
+    _quitInProgress = true;
+    await TrayService.quitApp();
+  }
+
+  /// Quits all windows and stops local instances (used by tray Quit and by
+  /// the "quit" choice when closing the last window).
+  Future<void> _forceExit() async {
+    if (_quitInProgress || _forceExitInProgress) return;
+    _forceExitInProgress = true;
     try {
-      final l10n = AppLocalizations.of(context);
-      final choice = await showDialog<String>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(l10n.exitPromptTitle),
-          content: Text(l10n.exitPromptMessage(runningCount)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop('cancel'),
-              child: Text(l10n.cancel),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop('keep'),
-              child: Text(l10n.exitKeepRunning),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop('stop'),
-              child: Text(l10n.exitStopAndQuit),
-            ),
-          ],
-        ),
-      );
-      if (choice == 'stop') {
+      try {
         await ref.read(localInstanceStatesProvider.notifier).stopAll();
-        await TrayService.quitApp();
-      } else if (choice == 'keep') {
-        await TrayService.quitApp();
+      } catch (_) {
+        // Still quit even if stopping an instance fails.
+      }
+      final client = _serviceClient;
+      if (client != null) {
+        try {
+          await client.quitAllWindows();
+        } catch (_) {
+          // The host may close the connection while broadcasting quit.
+        }
       }
     } finally {
-      _exitDialogVisible = false;
+      _forceExitInProgress = false;
     }
+    await _finishQuit();
+  }
+
+  Future<int> _currentWindowCount() async {
+    final client = _serviceClient;
+    if (client == null) return 1;
+    try {
+      return await client.windowCount().timeout(const Duration(seconds: 3));
+    } catch (_) {
+      return 1;
+    }
+  }
+
+  Future<GeneralSettings> _loadGeneralSettings() async {
+    try {
+      final cached = ref.read(generalSettingsProvider).value;
+      if (cached != null) return cached;
+      return await ref
+          .read(generalSettingsProvider.future)
+          .timeout(
+            const Duration(seconds: 2),
+            onTimeout: () => const GeneralSettings(),
+          );
+    } catch (_) {
+      return const GeneralSettings();
+    }
+  }
+
+  Future<LastWindowCloseResult?> _showLastWindowClosePrompt() async {
+    final context = _navigatorKey.currentContext;
+    if (context == null) {
+      return const LastWindowCloseResult(
+        action: CloseLastWindowAction.exit,
+        dontAskAgain: false,
+      );
+    }
+    return showDialog<LastWindowCloseResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const LastWindowCloseDialog(),
+    );
   }
 
   @override

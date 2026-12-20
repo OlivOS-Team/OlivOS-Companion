@@ -70,17 +70,38 @@ void main() {
     expect(find.text('随系统登录自动启动 OlivOS 托盘'), findsOneWidget);
     expect(find.text('显示实例地址'), findsOneWidget);
     expect(find.text('在主页的实例卡片上显示 WebUI 地址'), findsOneWidget);
+    expect(find.text('关闭行为'), findsOneWidget);
+    expect(find.text('关闭最后一个窗口时询问'), findsOneWidget);
+    expect(find.text('不询问时的操作'), findsOneWidget);
 
     await tester.tap(find.text('开机自启动'));
     await tester.pump();
     await tester.ensureVisible(find.text('显示实例地址'));
     await tester.tap(find.text('显示实例地址'));
     await tester.pump();
+    await tester.ensureVisible(find.text('关闭最后一个窗口时询问'));
+    await tester.tap(find.text('关闭最后一个窗口时询问'));
+    await tester.pump();
+    final actionDropdown = find.byKey(
+      const Key('close-last-window-action-dropdown'),
+    );
+    await tester.ensureVisible(actionDropdown);
+    await tester.tap(actionDropdown);
+    await tester.pumpAndSettle();
+    expect(find.text('最小化到托盘'), findsWidgets);
+    expect(find.text('退出 OlivOS'), findsWidgets);
+    await tester.tap(find.text('退出 OlivOS').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
     expect(store.savedGeneralSettings?.launchAtStartup, isTrue);
     expect(store.savedGeneralSettings?.showInstanceAddress, isTrue);
+    expect(store.savedGeneralSettings?.askOnLastWindowClose, isFalse);
+    expect(
+      store.savedGeneralSettings?.closeLastWindowAction,
+      CloseLastWindowAction.exit,
+    );
     expect(autostartCalls, [true]);
     expect(find.text('通用设置'), findsNothing);
   });

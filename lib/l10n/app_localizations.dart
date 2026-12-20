@@ -751,6 +751,23 @@ class AppLocalizations {
   );
   String get exitStopAndQuit => _t('停止并退出', 'Stop and quit');
   String get exitKeepRunning => _t('保留运行并退出', 'Keep running and quit');
+  String get generalClosingSection => _t('关闭行为', 'Closing behavior');
+  String get closeLastWindowAskLabel =>
+      _t('关闭最后一个窗口时询问', 'Ask when closing the last window');
+  String get closeLastWindowAskSubtitle =>
+      _t('可选择退出 OlivOS 或最小化到托盘', 'Choose to quit OlivOS or minimize to tray');
+  String get closeLastWindowActionLabel =>
+      _t('不询问时的操作', 'Action when not asking');
+  String get closeLastWindowActionMinimize => _t('最小化到托盘', 'Minimize to tray');
+  String get closeLastWindowActionExit => _t('退出 OlivOS', 'Quit OlivOS');
+  String get closeLastWindowTitle => _t('关闭最后一个窗口', 'Close the last window');
+  String get closeLastWindowMessage => _t(
+    '是否退出 OlivOS 并关闭托盘？选择“最小化到托盘”可让本地实例继续在后台运行。',
+    'Quit OlivOS and close the tray icon? Choose "Minimize to tray" to keep '
+        'local instances running in the background.',
+  );
+  String get closeLastWindowDontAskAgain =>
+      _t('下次不再询问（记住本次选择）', "Don't ask again (remember this choice)");
   String get launchAtStartupLabel => _t('开机自启动', 'Launch at startup');
   String get launchAtStartupSubtitle =>
       _t('随系统登录自动启动 OlivOS 托盘', 'Launch OlivOS Companion when you sign in');

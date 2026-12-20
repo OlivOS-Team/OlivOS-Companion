@@ -63,6 +63,11 @@ void main() {
     final defaults = await store.loadGeneralSettings();
     expect(defaults.launchAtStartup, isFalse);
     expect(defaults.showInstanceAddress, isFalse);
+    expect(defaults.askOnLastWindowClose, isTrue);
+    expect(
+      defaults.closeLastWindowAction,
+      CloseLastWindowAction.minimizeToTray,
+    );
 
     await File(p.join(directory.path, 'settings.json')).writeAsString(
       jsonEncode({
@@ -72,14 +77,26 @@ void main() {
     final migrated = await store.loadGeneralSettings();
     expect(migrated.launchAtStartup, isTrue);
     expect(migrated.showInstanceAddress, isFalse);
+    expect(migrated.askOnLastWindowClose, isTrue);
+    expect(
+      migrated.closeLastWindowAction,
+      CloseLastWindowAction.minimizeToTray,
+    );
 
     await store.saveThemeMode(ThemeMode.dark);
     await store.saveGeneralSettings(
-      const GeneralSettings(launchAtStartup: false, showInstanceAddress: true),
+      const GeneralSettings(
+        launchAtStartup: false,
+        showInstanceAddress: true,
+        askOnLastWindowClose: false,
+        closeLastWindowAction: CloseLastWindowAction.exit,
+      ),
     );
     final saved = await store.loadGeneralSettings();
     expect(saved.launchAtStartup, isFalse);
     expect(saved.showInstanceAddress, isTrue);
+    expect(saved.askOnLastWindowClose, isFalse);
+    expect(saved.closeLastWindowAction, CloseLastWindowAction.exit);
     expect(await store.loadThemeMode(), ThemeMode.dark);
 
     await File(p.join(directory.path, 'settings.json')).writeAsString(

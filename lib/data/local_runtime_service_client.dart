@@ -32,6 +32,9 @@ class LocalInstanceServiceClient extends LocalInstanceService {
   final Future<Process?> Function() _serviceLauncher;
   final Duration connectTimeout;
 
+  /// Invoked when the runtime service asks all windows to quit.
+  Future<void> Function()? onQuitRequested;
+
   WebSocket? _socket;
   bool _connected = false;
   bool _disposed = false;
@@ -187,6 +190,10 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     final message = decodeJsonMessage(raw);
     if (message == null) return;
     switch (message['type']) {
+      case 'quit':
+        final callback = onQuitRequested;
+        if (callback != null) unawaited(callback());
+        return;
       case 'state':
         final states = message['states'];
         if (states is Map) {
@@ -378,6 +385,17 @@ class LocalInstanceServiceClient extends LocalInstanceService {
   @override
   Future<void> stopAll() async {
     await _request('stopAll', const <String, Object?>{});
+  }
+
+  /// Number of connected desktop windows, including this one.
+  Future<int> windowCount() async {
+    final result = await _request('windowCount', const <String, Object?>{});
+    return result is int && result > 0 ? result : 1;
+  }
+
+  /// Asks every connected desktop window to quit.
+  Future<void> quitAllWindows() async {
+    await _request('quitAllWindows', const <String, Object?>{});
   }
 
   @override
