@@ -18,6 +18,7 @@ import '../../state/theme_mode_provider.dart';
 import '../../widgets/app_menu.dart';
 import '../about/about_dialog.dart';
 import '../local/local_dialogs.dart';
+import '../local/local_settings_dialog.dart';
 import '../qr/qr_code_dialog.dart';
 import '../qr/qr_image_decoder.dart';
 import '../qr/qr_scanner_page.dart';

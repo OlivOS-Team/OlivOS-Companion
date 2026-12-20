@@ -29,6 +29,7 @@ class ProxyStation {
 
   static const defaultAppliesToHosts = <String>[
     'github.com',
+    'api.github.com',
     'codeload.github.com',
     'raw.githubusercontent.com',
     'objects.githubusercontent.com',
@@ -156,6 +157,41 @@ const builtinProxyStations = <ProxyStation>[
   ),
 ];
 
+/// A PyPI index mirror preset.
+class PyPiMirror {
+  const PyPiMirror({required this.id, required this.name, required this.url});
+
+  final String id;
+  final String name;
+  final String url;
+}
+
+const pypiCustomId = 'custom';
+
+const builtinPyPiMirrors = <PyPiMirror>[
+  PyPiMirror(id: 'pypi', name: 'PyPI', url: ''),
+  PyPiMirror(
+    id: 'tuna',
+    name: 'Tsinghua TUNA',
+    url: 'https://pypi.tuna.tsinghua.edu.cn/simple',
+  ),
+  PyPiMirror(
+    id: 'aliyun',
+    name: 'Aliyun',
+    url: 'https://mirrors.aliyun.com/pypi/simple/',
+  ),
+  PyPiMirror(
+    id: 'tencent',
+    name: 'Tencent Cloud',
+    url: 'https://mirrors.cloud.tencent.com/pypi/simple',
+  ),
+  PyPiMirror(
+    id: 'ustc',
+    name: 'USTC',
+    url: 'https://pypi.mirrors.ustc.edu.cn/simple/',
+  ),
+];
+
 /// One resolved download route for a target URL.
 class DownloadRoute {
   const DownloadRoute({
@@ -182,19 +218,26 @@ class NetworkSettings {
     this.downloadSourceId = directSourceId,
     this.proxyStations = builtinProxyStations,
     this.autoFallback = true,
+    this.pypiIndexUrl = '',
   });
 
   static const String directSourceId = 'direct';
   static const String defaultProxyBypass = 'localhost,127.0.0.1,::1';
 
+  /// Global HTTP(S) proxy settings.
   final ProxyMode proxyMode;
   final String proxyUrl;
   final String proxyBypass;
 
+  /// GitHub-related downloads (source archives and GitHub API).
   /// Selected download source: [directSourceId] or a [ProxyStation.id].
   final String downloadSourceId;
   final List<ProxyStation> proxyStations;
   final bool autoFallback;
+
+  /// Python-related downloads: optional PyPI index mirror URL. Empty means
+  /// the default PyPI index.
+  final String pypiIndexUrl;
 
   /// Ordered candidate routes for [target].
   ///
@@ -266,6 +309,7 @@ class NetworkSettings {
     String? downloadSourceId,
     List<ProxyStation>? proxyStations,
     bool? autoFallback,
+    String? pypiIndexUrl,
   }) {
     return NetworkSettings(
       proxyMode: proxyMode ?? this.proxyMode,
@@ -274,6 +318,7 @@ class NetworkSettings {
       downloadSourceId: downloadSourceId ?? this.downloadSourceId,
       proxyStations: proxyStations ?? this.proxyStations,
       autoFallback: autoFallback ?? this.autoFallback,
+      pypiIndexUrl: pypiIndexUrl ?? this.pypiIndexUrl,
     );
   }
 
@@ -285,6 +330,7 @@ class NetworkSettings {
       'downloadSourceId': downloadSourceId,
       'proxyStations': proxyStations.map((s) => s.toJson()).toList(),
       'autoFallback': autoFallback,
+      'pypiIndexUrl': pypiIndexUrl,
     };
   }
 
@@ -324,6 +370,9 @@ class NetworkSettings {
       autoFallback: json['autoFallback'] is bool
           ? json['autoFallback'] as bool
           : true,
+      pypiIndexUrl: json['pypiIndexUrl'] is String
+          ? json['pypiIndexUrl'] as String
+          : '',
     );
   }
 }

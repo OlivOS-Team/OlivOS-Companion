@@ -77,6 +77,23 @@ void main() {
     expect(direct.containsKey('UV_PYTHON_INSTALL_MIRROR'), isFalse);
   });
 
+  test('配置 PyPI 镜像后按 uv/pip 约定注入索引地址', () {
+    final directories = directoriesAt(Directory(r'D:\OlivOS'));
+
+    final env = buildLocalInstanceEnvironment(
+      directories: directories,
+      network: const NetworkSettings(
+        pypiIndexUrl: 'https://pypi.tuna.tsinghua.edu.cn/simple',
+      ),
+    );
+
+    expect(env['UV_DEFAULT_INDEX'], 'https://pypi.tuna.tsinghua.edu.cn/simple');
+    expect(env['UV_INDEX_URL'], 'https://pypi.tuna.tsinghua.edu.cn/simple');
+    expect(env['PIP_INDEX_URL'], 'https://pypi.tuna.tsinghua.edu.cn/simple');
+    final noMirror = buildLocalInstanceEnvironment(directories: directories);
+    expect(noMirror.containsKey('UV_DEFAULT_INDEX'), isFalse);
+  });
+
   test('启动参数包含 --booter 与 --no-gui 及相对配置路径', () {
     final paths = LocalInstancePaths(
       const LocalInstanceConfig(

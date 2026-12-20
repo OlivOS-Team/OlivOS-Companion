@@ -140,4 +140,26 @@ void main() {
     expect(restored.proxyStations.single.enabled, isFalse);
     expect(restored.proxyStations.single.priority, 5);
   });
+
+  test('默认代理站适用于 GitHub API，且 PyPI 镜像地址可持久化', () {
+    expect(ProxyStation.defaultAppliesToHosts, contains('api.github.com'));
+    const settings = NetworkSettings(
+      downloadSourceId: 'gh-proxy-com',
+      pypiIndexUrl: 'https://mirrors.aliyun.com/pypi/simple/',
+    );
+
+    final apiRoutes = settings.downloadRoutes(
+      Uri.parse('https://api.github.com/repos/OlivOS-Team/OlivOS/tags'),
+    );
+    expect(apiRoutes.first.id, 'gh-proxy-com');
+    expect(
+      apiRoutes.first.uri.toString(),
+      startsWith('https://gh-proxy.com/https://api.github.com/'),
+    );
+
+    final restored = NetworkSettings.fromJson(
+      Map<String, dynamic>.from(settings.toJson()),
+    );
+    expect(restored.pypiIndexUrl, 'https://mirrors.aliyun.com/pypi/simple/');
+  });
 }

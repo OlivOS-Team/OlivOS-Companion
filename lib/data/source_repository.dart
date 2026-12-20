@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/local_paths.dart';
 import '../models/network_settings.dart';
+import 'network_client.dart';
 
 enum SourceFailure {
   network,
@@ -69,19 +70,26 @@ class SourceSnapshot {
 ///
 /// Only tags are supported. Each archive is verified against the commit tree
 /// returned by the GitHub API before it is promoted to the cache.
+typedef SourceClientProvider = Future<http.Client> Function(
+  NetworkSettings settings,
+);
+
 class SourceRepository {
   SourceRepository({
     http.Client? client,
+    SourceClientProvider? clientProvider,
     this.owner = 'OlivOS-Team',
     this.repo = 'OlivOS',
     String apiBase = 'https://api.github.com',
     this.requestTimeout = const Duration(seconds: 90),
-  }) : _client = client ?? http.Client(),
+  }) : _clientOverride = client,
+       _clientProvider = clientProvider ?? NetworkClientFactory.create,
        apiBase = apiBase.replaceAll(RegExp(r'/+$'), '');
 
   static const _schemaVersion = 1;
 
-  final http.Client _client;
+  final http.Client? _clientOverride;
+  final SourceClientProvider _clientProvider;
   final String owner;
   final String repo;
   final String apiBase;
@@ -98,39 +106,60 @@ class SourceRepository {
 
   Uri _api(String pathAndQuery) => Uri.parse('$apiBase$pathAndQuery');
 
-  Future<List<SourceTagInfo>> listTags() async {
-    final tags = <SourceTagInfo>[];
-    Uri? next = _api('/repos/$owner/$repo/tags?per_page=100');
-    var pages = 0;
-    while (next != null && pages < 10) {
-      pages++;
-      final response = await _get(next, headers: _apiHeaders);
-      if (response.statusCode != 200) {
-        throw SourceException(
-          SourceFailure.network,
-          'Failed to list tags (${response.statusCode})',
-        );
-      }
-      final decoded = _decodeJson(response);
-      if (decoded is! List) {
-        throw const SourceException(
-          SourceFailure.invalidResponse,
-          'Unexpected tags response',
-        );
-      }
-      for (final item in decoded) {
-        if (item is! Map) continue;
-        final name = item['name'];
-        if (name is! String || name.trim().isEmpty) continue;
-        final commit = item['commit'];
-        final sha = commit is Map && commit['sha'] is String
-            ? commit['sha'] as String
-            : null;
-        tags.add(SourceTagInfo(name: name, commitSha: sha));
-      }
-      next = _nextLink(response.headers['link']);
+  Future<T> _withClient<T>(
+    NetworkSettings network,
+    Future<T> Function(http.Client client) action,
+  ) async {
+    final override = _clientOverride;
+    if (override != null) return action(override);
+    final client = await _clientProvider(network);
+    try {
+      return await action(client);
+    } finally {
+      client.close();
     }
-    return tags;
+  }
+
+  Future<List<SourceTagInfo>> listTags({
+    NetworkSettings network = const NetworkSettings(),
+  }) {
+    return _withClient(network, (client) async {
+      final tags = <SourceTagInfo>[];
+      Uri? next = _api('/repos/$owner/$repo/tags?per_page=100');
+      var pages = 0;
+      while (next != null && pages < 10) {
+        pages++;
+        final page = await _apiRequest<({List<SourceTagInfo> tags, Uri? next})>(
+          client,
+          next,
+          network,
+          (response) {
+            final decoded = _decodeJson(response);
+            if (decoded is! List) {
+              throw const SourceException(
+                SourceFailure.invalidResponse,
+                'Unexpected tags response',
+              );
+            }
+            final pageTags = <SourceTagInfo>[];
+            for (final item in decoded) {
+              if (item is! Map) continue;
+              final name = item['name'];
+              if (name is! String || name.trim().isEmpty) continue;
+              final commit = item['commit'];
+              final sha = commit is Map && commit['sha'] is String
+                  ? commit['sha'] as String
+                  : null;
+              pageTags.add(SourceTagInfo(name: name, commitSha: sha));
+            }
+            return (tags: pageTags, next: _nextLink(response.headers['link']));
+          },
+        );
+        tags.addAll(page.tags);
+        next = page.next;
+      }
+      return tags;
+    });
   }
 
   SourceSnapshot? readCachedSnapshot({
@@ -170,119 +199,139 @@ class SourceRepository {
     );
     if (cached != null) return cached;
 
-    onProgress?.call('Resolving tag $trimmedTag');
-    final resolved = await _resolveTag(trimmedTag);
-    onProgress?.call('Loading file tree');
-    final expectedFiles = await _loadTree(resolved.treeSha);
+    return _withClient(network, (client) async {
+      onProgress?.call('Resolving tag $trimmedTag');
+      final resolved = await _resolveTag(client, trimmedTag, network);
+      onProgress?.call('Loading file tree');
+      final expectedFiles = await _loadTree(client, resolved.treeSha, network);
 
-    final archiveTarget = Uri.parse(
-      'https://github.com/$owner/$repo/archive/refs/tags/'
-      '${Uri.encodeComponent(trimmedTag)}.zip',
-    );
-    final routes = network.downloadRoutes(
-      archiveTarget,
-      variables: <String, String>{
-        'owner': owner,
-        'repo': repo,
-        'tag': trimmedTag,
-      },
-    );
+      final archiveTarget = Uri.parse(
+        'https://github.com/$owner/$repo/archive/refs/tags/'
+        '${Uri.encodeComponent(trimmedTag)}.zip',
+      );
+      final routes = network.downloadRoutes(
+        archiveTarget,
+        variables: <String, String>{
+          'owner': owner,
+          'repo': repo,
+          'tag': trimmedTag,
+        },
+      );
 
-    final attempts = <String>[];
-    for (final route in routes) {
-      onProgress?.call('Downloading $trimmedTag via ${route.name}');
-      Directory? tempDirectory;
-      try {
-        final response = await _get(
-          route.uri,
-          headers: _downloadHeaders,
-          allowBadStatus: true,
-        );
-        if (response.statusCode != 200) {
-          throw SourceException(
-            SourceFailure.network,
-            'HTTP ${response.statusCode}',
+      final attempts = <String>[];
+      for (final route in routes) {
+        onProgress?.call('Downloading $trimmedTag via ${route.name}');
+        Directory? tempDirectory;
+        try {
+          final response = await client
+              .get(route.uri, headers: _downloadHeaders)
+              .timeout(requestTimeout);
+          if (response.statusCode != 200) {
+            throw SourceException(
+              SourceFailure.network,
+              'HTTP ${response.statusCode}',
+            );
+          }
+          final archiveBytes = response.bodyBytes;
+          if (archiveBytes.isEmpty) {
+            throw const SourceException(
+              SourceFailure.network,
+              'Empty archive response',
+            );
+          }
+          await directories.sources.create(recursive: true);
+          tempDirectory = await Directory(
+            p.join(
+              directories.sources.path,
+              '.tmp-$trimmedTag-${DateTime.now().microsecondsSinceEpoch}',
+            ),
+          ).create(recursive: true);
+
+          final fileCount = await _extractAndVerify(
+            archiveBytes: archiveBytes,
+            targetDirectory: tempDirectory,
+            expectedFiles: expectedFiles,
           );
-        }
-        final archiveBytes = response.bodyBytes;
-        if (archiveBytes.isEmpty) {
-          throw const SourceException(
-            SourceFailure.network,
-            'Empty archive response',
+
+          final finalDirectory = Directory(
+            p.join(directories.sources.path, trimmedTag),
           );
-        }
-        await directories.sources.create(recursive: true);
-        tempDirectory = await Directory(
-          p.join(
-            directories.sources.path,
-            '.tmp-$trimmedTag-${DateTime.now().microsecondsSinceEpoch}',
-          ),
-        ).create(recursive: true);
+          await _promoteDirectory(tempDirectory, finalDirectory);
+          tempDirectory = null;
 
-        final fileCount = await _extractAndVerify(
-          archiveBytes: archiveBytes,
-          targetDirectory: tempDirectory,
-          expectedFiles: expectedFiles,
-        );
-
-        final finalDirectory = Directory(
-          p.join(directories.sources.path, trimmedTag),
-        );
-        await _promoteDirectory(tempDirectory, finalDirectory);
-        tempDirectory = null;
-
-        final snapshot = SourceSnapshot(
-          tag: trimmedTag,
-          commitSha: resolved.commitSha,
-          treeSha: resolved.treeSha,
-          directory: finalDirectory.path,
-          routeId: route.id,
-          verifiedAt: DateTime.now().toUtc(),
-          fileCount: fileCount,
-          archiveSha256: sha256.convert(archiveBytes).toString(),
-        );
-        await _writeMetadata(directories, snapshot);
-        return snapshot;
-      } catch (error) {
-        attempts.add('${route.id}: $error');
-        if (tempDirectory != null) {
-          try {
-            await tempDirectory.delete(recursive: true);
-          } catch (_) {
-            // Best-effort cleanup.
+          final snapshot = SourceSnapshot(
+            tag: trimmedTag,
+            commitSha: resolved.commitSha,
+            treeSha: resolved.treeSha,
+            directory: finalDirectory.path,
+            routeId: route.id,
+            verifiedAt: DateTime.now().toUtc(),
+            fileCount: fileCount,
+            archiveSha256: sha256.convert(archiveBytes).toString(),
+          );
+          await _writeMetadata(directories, snapshot);
+          return snapshot;
+        } catch (error) {
+          attempts.add('${route.id}: $error');
+          if (tempDirectory != null) {
+            try {
+              await tempDirectory.delete(recursive: true);
+            } catch (_) {
+              // Best-effort cleanup.
+            }
           }
         }
       }
-    }
 
-    throw SourceException(
-      SourceFailure.network,
-      'All download routes failed for tag $trimmedTag',
-      attempts: attempts,
-    );
+      throw SourceException(
+        SourceFailure.network,
+        'All download routes failed for tag $trimmedTag',
+        attempts: attempts,
+      );
+    });
   }
 
-  Future<http.Response> _get(
-    Uri uri, {
-    required Map<String, String> headers,
-    bool allowBadStatus = false,
+  Future<T> _apiRequest<T>(
+    http.Client client,
+    Uri target,
+    NetworkSettings network,
+    T Function(http.Response response) parse, {
+    SourceFailure? notFoundFailure,
   }) async {
-    try {
-      final response = await _client
-          .get(uri, headers: headers)
-          .timeout(requestTimeout);
-      if (!allowBadStatus && response.statusCode != 200) {
-        throw SourceException(
-          SourceFailure.network,
-          'HTTP ${response.statusCode} for $uri',
-        );
+    final routes = network.downloadRoutes(target);
+    final attempts = <String>[];
+    var sawNotFound = false;
+    for (final route in routes) {
+      try {
+        final response = await client
+            .get(route.uri, headers: _apiHeaders)
+            .timeout(requestTimeout);
+        if (response.statusCode == 200) {
+          try {
+            return parse(response);
+          } on SourceException catch (error) {
+            attempts.add('${route.id}: $error');
+            continue;
+          }
+        }
+        if (response.statusCode == 404) sawNotFound = true;
+        attempts.add('${route.id}: HTTP ${response.statusCode}');
+      } catch (error) {
+        attempts.add('${route.id}: $error');
       }
-      return response;
-    } on SourceException {
-      rethrow;
-    } catch (error) {
-      throw SourceException(SourceFailure.network, '$error');
     }
+    if (sawNotFound && notFoundFailure != null) {
+      throw SourceException(
+        notFoundFailure,
+        'GitHub resource not found: $target',
+        attempts: attempts,
+      );
+    }
+    throw SourceException(
+      SourceFailure.network,
+      'GitHub API request failed: $target',
+      attempts: attempts,
+    );
   }
 
   dynamic _decodeJson(http.Response response) {
@@ -307,95 +356,95 @@ class SourceRepository {
     }
   }
 
-  Future<({String commitSha, String treeSha})> _resolveTag(String tag) async {
+  Future<({String commitSha, String treeSha})> _resolveTag(
+    http.Client client,
+    String tag,
+    NetworkSettings network,
+  ) async {
     final refPath =
         '/repos/$owner/$repo/git/ref/tags/${Uri.encodeComponent(tag)}';
-    var response = await _get(_api(refPath), headers: _apiHeaders);
-    if (response.statusCode == 404) {
-      throw SourceException(SourceFailure.invalidTag, 'Tag not found: $tag');
-    }
-    if (response.statusCode != 200) {
-      throw SourceException(
-        SourceFailure.network,
-        'Failed to resolve tag (${response.statusCode})',
-      );
-    }
-    final refJson = _decodeJson(response);
-    if (refJson is! Map || refJson['object'] is! Map) {
-      throw const SourceException(
-        SourceFailure.invalidResponse,
-        'Unexpected tag reference response',
-      );
-    }
-    final refObject = Map<String, dynamic>.from(refJson['object'] as Map);
-    var objectSha = refObject['sha'];
+    final refObject = await _apiRequest<Map<String, dynamic>>(
+      client,
+      _api(refPath),
+      network,
+      (response) {
+        final refJson = _decodeJson(response);
+        if (refJson is! Map || refJson['object'] is! Map) {
+          throw const SourceException(
+            SourceFailure.invalidResponse,
+            'Unexpected tag reference response',
+          );
+        }
+        return Map<String, dynamic>.from(refJson['object'] as Map);
+      },
+      notFoundFailure: SourceFailure.invalidTag,
+    );
+    final rawSha = refObject['sha'];
     final objectType = refObject['type'];
-    if (objectSha is! String) {
+    if (rawSha is! String) {
       throw const SourceException(
         SourceFailure.invalidResponse,
         'Tag reference has no object sha',
       );
     }
+    var objectSha = rawSha;
     if (objectType == 'tag') {
-      response = await _get(
+      objectSha = await _apiRequest<String>(
+        client,
         _api('/repos/$owner/$repo/git/tags/$objectSha'),
-        headers: _apiHeaders,
+        network,
+        (response) {
+          final tagJson = _decodeJson(response);
+          final tagged = tagJson is Map ? tagJson['object'] : null;
+          if (tagged is! Map || tagged['sha'] is! String) {
+            throw const SourceException(
+              SourceFailure.invalidResponse,
+              'Annotated tag has no target commit',
+            );
+          }
+          return tagged['sha'] as String;
+        },
       );
-      if (response.statusCode != 200) {
-        throw SourceException(
-          SourceFailure.network,
-          'Failed to resolve annotated tag (${response.statusCode})',
-        );
-      }
-      final tagJson = _decodeJson(response);
-      final tagged = tagJson is Map ? tagJson['object'] : null;
-      if (tagged is! Map || tagged['sha'] is! String) {
-        throw const SourceException(
-          SourceFailure.invalidResponse,
-          'Annotated tag has no target commit',
-        );
-      }
-      objectSha = tagged['sha'] as String;
     }
-    final commitResponse = await _get(
+    final treeSha = await _apiRequest<String>(
+      client,
       _api('/repos/$owner/$repo/git/commits/$objectSha'),
-      headers: _apiHeaders,
+      network,
+      (response) {
+        final commitJson = _decodeJson(response);
+        final tree = commitJson is Map ? commitJson['tree'] : null;
+        if (tree is! Map || tree['sha'] is! String) {
+          throw const SourceException(
+            SourceFailure.invalidResponse,
+            'Commit has no tree sha',
+          );
+        }
+        return tree['sha'] as String;
+      },
     );
-    if (commitResponse.statusCode != 200) {
-      throw SourceException(
-        SourceFailure.network,
-        'Failed to read commit (${commitResponse.statusCode})',
-      );
-    }
-    final commitJson = _decodeJson(commitResponse);
-    final tree = commitJson is Map ? commitJson['tree'] : null;
-    if (tree is! Map || tree['sha'] is! String) {
-      throw const SourceException(
-        SourceFailure.invalidResponse,
-        'Commit has no tree sha',
-      );
-    }
-    return (commitSha: objectSha, treeSha: tree['sha'] as String);
+    return (commitSha: objectSha, treeSha: treeSha);
   }
 
-  Future<Map<String, String>> _loadTree(String treeSha) async {
-    final response = await _get(
+  Future<Map<String, String>> _loadTree(
+    http.Client client,
+    String treeSha,
+    NetworkSettings network,
+  ) async {
+    final decoded = await _apiRequest<Map<String, dynamic>>(
+      client,
       _api('/repos/$owner/$repo/git/trees/$treeSha?recursive=1'),
-      headers: _apiHeaders,
+      network,
+      (response) {
+        final value = _decodeJson(response);
+        if (value is! Map || value['tree'] is! List) {
+          throw const SourceException(
+            SourceFailure.invalidResponse,
+            'Unexpected tree response',
+          );
+        }
+        return Map<String, dynamic>.from(value);
+      },
     );
-    if (response.statusCode != 200) {
-      throw SourceException(
-        SourceFailure.network,
-        'Failed to load tree (${response.statusCode})',
-      );
-    }
-    final decoded = _decodeJson(response);
-    if (decoded is! Map || decoded['tree'] is! List) {
-      throw const SourceException(
-        SourceFailure.invalidResponse,
-        'Unexpected tree response',
-      );
-    }
     if (decoded['truncated'] == true) {
       throw const SourceException(
         SourceFailure.verificationFailed,

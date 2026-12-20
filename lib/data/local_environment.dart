@@ -49,6 +49,12 @@ Map<String, String> buildLocalInstanceEnvironment({
         .toString()
         .replaceFirst(RegExp(r'/+$'), '');
   }
+  final pypiIndex = network.pypiIndexUrl.trim();
+  if (pypiIndex.isNotEmpty) {
+    env['UV_DEFAULT_INDEX'] = pypiIndex;
+    env['UV_INDEX_URL'] = pypiIndex;
+    env['PIP_INDEX_URL'] = pypiIndex;
+  }
   return env;
 }
 

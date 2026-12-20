@@ -394,6 +394,34 @@ class AppLocalizations {
       _t('绕过地址（逗号分隔）', 'Bypass hosts (comma separated)');
   String get downloadSourceLabel => _t('源码下载源', 'Source download route');
   String get downloadDirectLabel => _t('GitHub 直连', 'GitHub direct');
+  String get pythonDownloadsSection => _t('Python 相关下载', 'Python downloads');
+  String get pypiMirrorLabel => _t('PyPI 镜像站', 'PyPI mirror');
+  String get pypiMirrorHint => _t(
+    '安装 Python 依赖与包时使用的 PyPI 源；也可配合下方代理配置走代理。',
+    'PyPI index used for dependencies and packages; the proxy settings below '
+        'apply as well.',
+  );
+  String get pypiMirrorCustom => _t('自定义', 'Custom');
+  String get pypiMirrorUrlLabel => _t('PyPI 镜像地址', 'PyPI index URL');
+  String get pypiMirrorInvalid =>
+      _t('PyPI 镜像地址必须以 https:// 开头', 'PyPI mirror must be an https:// URL');
+  String get githubDownloadsSection => _t('GitHub 相关下载', 'GitHub downloads');
+  String get githubDownloadsHint => _t(
+    'GitHub API 与源码归档使用同一组下载源和代理站。',
+    'GitHub API and source archives share these routes and stations.',
+  );
+  String get proxyStationsLabel => _t('代理站', 'Proxy stations');
+  String get addProxyStation => _t('添加代理站', 'Add proxy station');
+  String get proxyStationNameLabel => _t('名称', 'Name');
+  String get proxyStationUrlLabel => _t('地址（https://）', 'URL (https://)');
+  String get proxyStationTypeLabel => _t('类型', 'Type');
+  String get proxyStationTypePrefix => _t('前缀拼接', 'Prefix');
+  String get proxyStationTypeTemplate => _t('模板', 'Template');
+  String get deleteProxyStation => _t('删除代理站', 'Remove proxy station');
+  String get proxyStationInvalid =>
+      _t('请填写名称和 https:// 开头的地址', 'Enter a name and an https:// URL');
+  String get autoFallbackLabel => _t('失败自动回退', 'Automatic fallback');
+  String get proxySettingsSection => _t('代理配置', 'Proxy');
 
   // Easter egg.
   String easterEggTapsRemaining(int remaining) {

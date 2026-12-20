@@ -275,4 +275,83 @@ void main() {
       throwsA(isA<SourceException>()),
     );
   });
+
+  test('GitHub API 直连失败时自动经代理站请求并下载', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-source-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = _directories(temp);
+    final calls = <Uri>[];
+    const files = <String, String>{'OlivOS/core.py': 'ok'};
+    final zipBytes = _buildZip(files);
+    final tree = _treeJson(files);
+    final client = MockClient((request) async {
+      final url = request.url;
+      calls.add(url);
+      if (url.host == 'api.github.com') {
+        return http.Response('blocked', 500);
+      }
+      if (url.host == 'gh-proxy.com' &&
+          url.toString().contains('api.github.com')) {
+        if (url.path.endsWith('/tags')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'name': _tag,
+                'commit': {'sha': _commitSha},
+              },
+            ]),
+            200,
+          );
+        }
+        if (url.path.contains('/git/ref/tags/')) {
+          return http.Response(
+            jsonEncode({
+              'object': {'type': 'commit', 'sha': _commitSha},
+            }),
+            200,
+          );
+        }
+        if (url.path.contains('/git/commits/')) {
+          return http.Response(
+            jsonEncode({
+              'tree': {'sha': _treeSha},
+            }),
+            200,
+          );
+        }
+        if (url.path.contains('/git/trees/')) {
+          return http.Response(jsonEncode(tree), 200);
+        }
+      }
+      if (url.host == 'gh-proxy.com' &&
+          url.toString().contains('/archive/refs/tags/$_tag.zip')) {
+        return http.Response.bytes(zipBytes, 200);
+      }
+      return http.Response('not found', 404);
+    });
+    final repository = SourceRepository(client: client);
+
+    final tags = await repository.listTags();
+    expect(tags.map((tag) => tag.name), [_tag]);
+
+    final snapshot = await repository.ensureSnapshot(
+      tag: _tag,
+      directories: directories,
+    );
+    expect(snapshot.routeId, 'gh-proxy-com');
+    expect(
+      calls.any(
+        (url) => url.host == 'api.github.com' && url.path.contains('/tags'),
+      ),
+      isTrue,
+    );
+    expect(
+      calls.any(
+        (url) =>
+            url.host == 'gh-proxy.com' &&
+            url.toString().contains('api.github.com'),
+      ),
+      isTrue,
+    );
+  });
 }

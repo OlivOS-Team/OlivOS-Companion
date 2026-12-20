@@ -1,0 +1,571 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import '../../core/app_paths.dart';
+import '../../l10n/app_localizations.dart';
+import '../../models/local_storage_settings.dart';
+import '../../models/network_settings.dart';
+import '../../state/local_settings_provider.dart';
+import '../../state/theme_mode_provider.dart';
+
+class LocalSettingsDialog extends ConsumerStatefulWidget {
+  const LocalSettingsDialog({super.key});
+
+  @override
+  ConsumerState<LocalSettingsDialog> createState() =>
+      _LocalSettingsDialogState();
+}
+
+class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
+  final _sourcesController = TextEditingController();
+  final _instancesController = TextEditingController();
+  final _runtimeController = TextEditingController();
+  final _cacheController = TextEditingController();
+  final _proxyUrlController = TextEditingController();
+  final _bypassController = TextEditingController();
+  final _pypiCustomController = TextEditingController();
+
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+  String? _defaultRoot;
+  ProxyMode _proxyMode = ProxyMode.system;
+  String _downloadSourceId = NetworkSettings.directSourceId;
+  List<ProxyStation> _stations = builtinProxyStations;
+  bool _autoFallback = true;
+  String _pypiMirrorId = 'pypi';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _sourcesController.dispose();
+    _instancesController.dispose();
+    _runtimeController.dispose();
+    _cacheController.dispose();
+    _proxyUrlController.dispose();
+    _bypassController.dispose();
+    _pypiCustomController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final store = ref.read(settingsStoreProvider);
+    final localStorage = await store.loadLocalStorageSettings();
+    final network = await store.loadNetworkSettings();
+    String? defaultRoot;
+    try {
+      defaultRoot = (await AppPaths.defaultLocalRootDirectory()).path;
+    } catch (_) {
+      defaultRoot = null;
+    }
+    String pypiId = 'pypi';
+    String pypiCustom = '';
+    final pypiUrl = network.pypiIndexUrl.trim();
+    if (pypiUrl.isNotEmpty) {
+      final match = builtinPyPiMirrors
+          .where((mirror) => mirror.url.isNotEmpty && mirror.url == pypiUrl)
+          .toList();
+      if (match.isNotEmpty) {
+        pypiId = match.first.id;
+      } else {
+        pypiId = pypiCustomId;
+        pypiCustom = pypiUrl;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _defaultRoot = defaultRoot;
+      _sourcesController.text = localStorage.sourcesDir ?? '';
+      _instancesController.text = localStorage.instancesDir ?? '';
+      _runtimeController.text = localStorage.runtimeDir ?? '';
+      _cacheController.text = localStorage.cacheDir ?? '';
+      _proxyUrlController.text = network.proxyUrl;
+      _bypassController.text = network.proxyBypass;
+      _proxyMode = network.proxyMode;
+      _downloadSourceId = network.downloadSourceId;
+      _stations = List<ProxyStation>.of(network.proxyStations);
+      _autoFallback = network.autoFallback;
+      _pypiMirrorId = pypiId;
+      _pypiCustomController.text = pypiCustom;
+    });
+  }
+
+  String _hint(String subdirectory) {
+    final root = _defaultRoot;
+    if (root == null) return '';
+    return p.join(root, subdirectory);
+  }
+
+  String _selectedPypiUrl() {
+    if (_pypiMirrorId == pypiCustomId) {
+      return _pypiCustomController.text.trim();
+    }
+    for (final mirror in builtinPyPiMirrors) {
+      if (mirror.id == _pypiMirrorId) return mirror.url;
+    }
+    return '';
+  }
+
+  Future<void> _save() async {
+    final l10n = AppLocalizations.of(context);
+    final pypiUrl = _selectedPypiUrl();
+    if (_pypiMirrorId == pypiCustomId && pypiUrl.isNotEmpty) {
+      final parsed = Uri.tryParse(pypiUrl);
+      if (parsed == null || parsed.scheme != 'https' || parsed.host.isEmpty) {
+        setState(() => _error = l10n.pypiMirrorInvalid);
+        return;
+      }
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final store = ref.read(settingsStoreProvider);
+      await store.saveLocalStorageSettings(
+        LocalStorageSettings(
+          sourcesDir: _sourcesController.text.trim(),
+          instancesDir: _instancesController.text.trim(),
+          runtimeDir: _runtimeController.text.trim(),
+          cacheDir: _cacheController.text.trim(),
+        ),
+      );
+      await store.saveNetworkSettings(
+        NetworkSettings(
+          proxyMode: _proxyMode,
+          proxyUrl: _proxyUrlController.text.trim(),
+          proxyBypass: _bypassController.text.trim(),
+          downloadSourceId: _downloadSourceId,
+          proxyStations: _stations,
+          autoFallback: _autoFallback,
+          pypiIndexUrl: pypiUrl,
+        ),
+      );
+      ref.invalidate(localStorageSettingsProvider);
+      ref.invalidate(networkSettingsProvider);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = l10n.saveFailed('$error');
+      });
+    }
+  }
+
+  Future<void> _addStation() async {
+    final station = await showDialog<ProxyStation>(
+      context: context,
+      builder: (_) => const _ProxyStationDialog(),
+    );
+    if (station == null || !mounted) return;
+    setState(() {
+      _stations = [..._stations, station];
+      _downloadSourceId = station.id;
+    });
+  }
+
+  void _removeStation(String id) {
+    setState(() {
+      _stations = _stations.where((station) => station.id != id).toList();
+      if (_downloadSourceId == id) {
+        _downloadSourceId = NetworkSettings.directSourceId;
+      }
+    });
+  }
+
+  void _toggleStation(String id, bool enabled) {
+    setState(() {
+      _stations = _stations
+          .map(
+            (station) =>
+                station.id == id ? station.copyWith(enabled: enabled) : station,
+          )
+          .toList();
+      if (!enabled && _downloadSourceId == id) {
+        _downloadSourceId = NetworkSettings.directSourceId;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final selectedSourceValid =
+        _stations.any((station) => station.id == _downloadSourceId) ||
+        _downloadSourceId == NetworkSettings.directSourceId;
+    return AlertDialog(
+      title: Text(l10n.localSettingsTitle),
+      content: SizedBox(
+        width: 540,
+        child: _loading
+            ? const SizedBox(
+                height: 120,
+                child: Center(child: CircularProgressIndicator()),
+              )
+            : SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _sectionTitle(theme, l10n.localPathsSection),
+                    const SizedBox(height: 8),
+                    _pathField(
+                      controller: _sourcesController,
+                      label: l10n.localSourcesDirLabel,
+                      hint: _hint('sources'),
+                    ),
+                    const SizedBox(height: 10),
+                    _pathField(
+                      controller: _instancesController,
+                      label: l10n.localInstancesDirLabel,
+                      hint: _hint('instances'),
+                    ),
+                    const SizedBox(height: 10),
+                    _pathField(
+                      controller: _runtimeController,
+                      label: l10n.localRuntimeDirLabel,
+                      hint: _hint('runtimes'),
+                    ),
+                    const SizedBox(height: 10),
+                    _pathField(
+                      controller: _cacheController,
+                      label: l10n.localCacheDirLabel,
+                      hint: _hint('cache'),
+                    ),
+                    const SizedBox(height: 20),
+                    _sectionTitle(theme, l10n.pythonDownloadsSection),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: _pypiMirrorId,
+                      decoration: InputDecoration(
+                        labelText: l10n.pypiMirrorLabel,
+                        helperText: l10n.pypiMirrorHint,
+                        helperMaxLines: 2,
+                      ),
+                      items: [
+                        for (final mirror in builtinPyPiMirrors)
+                          DropdownMenuItem(
+                            value: mirror.id,
+                            child: Text(mirror.name),
+                          ),
+                        DropdownMenuItem(
+                          value: pypiCustomId,
+                          child: Text(l10n.pypiMirrorCustom),
+                        ),
+                      ],
+                      onChanged: _saving
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() => _pypiMirrorId = value);
+                              }
+                            },
+                    ),
+                    if (_pypiMirrorId == pypiCustomId) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _pypiCustomController,
+                        decoration: InputDecoration(
+                          labelText: l10n.pypiMirrorUrlLabel,
+                          hintText: 'https://mirror.example/simple',
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                    _sectionTitle(theme, l10n.githubDownloadsSection),
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.githubDownloadsHint,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedSourceValid
+                          ? _downloadSourceId
+                          : NetworkSettings.directSourceId,
+                      decoration: InputDecoration(
+                        labelText: l10n.downloadSourceLabel,
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: NetworkSettings.directSourceId,
+                          child: Text(l10n.downloadDirectLabel),
+                        ),
+                        for (final station in _stations)
+                          DropdownMenuItem(
+                            value: station.id,
+                            child: Text(station.name),
+                          ),
+                      ],
+                      onChanged: _saving
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() => _downloadSourceId = value);
+                              }
+                            },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(l10n.autoFallbackLabel),
+                      value: _autoFallback,
+                      onChanged: _saving
+                          ? null
+                          : (value) => setState(() => _autoFallback = value),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.proxyStationsLabel,
+                      style: theme.textTheme.labelLarge,
+                    ),
+                    for (final station in _stations)
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(station.name),
+                        subtitle: Text(station.url),
+                        value: station.enabled,
+                        onChanged: _saving
+                            ? null
+                            : (value) => _toggleStation(station.id, value),
+                        secondary: station.id.startsWith('custom-')
+                            ? IconButton(
+                                tooltip: l10n.deleteProxyStation,
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 18,
+                                ),
+                                onPressed: _saving
+                                    ? null
+                                    : () => _removeStation(station.id),
+                              )
+                            : null,
+                      ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: _saving ? null : _addStation,
+                        icon: const Icon(Icons.add, size: 16),
+                        label: Text(l10n.addProxyStation),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _sectionTitle(theme, l10n.proxySettingsSection),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<ProxyMode>(
+                      initialValue: _proxyMode,
+                      decoration: InputDecoration(
+                        labelText: l10n.proxyModeLabel,
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: ProxyMode.system,
+                          child: Text(l10n.proxyFollowSystem),
+                        ),
+                        DropdownMenuItem(
+                          value: ProxyMode.direct,
+                          child: Text(l10n.proxyDirect),
+                        ),
+                        DropdownMenuItem(
+                          value: ProxyMode.manual,
+                          child: Text(l10n.proxyManual),
+                        ),
+                      ],
+                      onChanged: _saving
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() => _proxyMode = value);
+                              }
+                            },
+                    ),
+                    if (_proxyMode == ProxyMode.manual) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _proxyUrlController,
+                        decoration: InputDecoration(
+                          labelText: l10n.proxyUrlLabel,
+                          hintText: 'http://127.0.0.1:7890',
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _bypassController,
+                      decoration: InputDecoration(
+                        labelText: l10n.proxyBypassLabel,
+                      ),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        _error!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: _loading || _saving ? null : _save,
+          child: _saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(l10n.save),
+        ),
+      ],
+    );
+  }
+
+  Widget _sectionTitle(ThemeData theme, String title) {
+    return Text(title, style: theme.textTheme.titleSmall);
+  }
+
+  Widget _pathField({
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    return TextField(
+      controller: controller,
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: hint.isEmpty ? null : l10n.localDefaultPathHint(hint),
+        hintText: l10n.localLeaveEmptyForDefault,
+      ),
+    );
+  }
+}
+
+class _ProxyStationDialog extends StatefulWidget {
+  const _ProxyStationDialog();
+
+  @override
+  State<_ProxyStationDialog> createState() => _ProxyStationDialogState();
+}
+
+class _ProxyStationDialogState extends State<_ProxyStationDialog> {
+  final _nameController = TextEditingController();
+  final _urlController = TextEditingController();
+  ProxyStationType _type = ProxyStationType.prefix;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _urlController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final l10n = AppLocalizations.of(context);
+    final name = _nameController.text.trim();
+    final rawUrl = _urlController.text.trim();
+    final uri = Uri.tryParse(rawUrl);
+    if (name.isEmpty ||
+        rawUrl.isEmpty ||
+        uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty) {
+      setState(() => _error = l10n.proxyStationInvalid);
+      return;
+    }
+    final normalized = rawUrl.endsWith('/') ? rawUrl : '$rawUrl/';
+    Navigator.of(context).pop(
+      ProxyStation(
+        id: 'custom-${DateTime.now().microsecondsSinceEpoch}',
+        name: name,
+        type: _type,
+        url: normalized,
+        priority: 50,
+        enabled: true,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(l10n.addProxyStation),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _nameController,
+              decoration: InputDecoration(
+                labelText: l10n.proxyStationNameLabel,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _urlController,
+              decoration: InputDecoration(
+                labelText: l10n.proxyStationUrlLabel,
+                hintText: 'https://mirror.example/',
+              ),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<ProxyStationType>(
+              initialValue: _type,
+              decoration: InputDecoration(
+                labelText: l10n.proxyStationTypeLabel,
+              ),
+              items: [
+                DropdownMenuItem(
+                  value: ProxyStationType.prefix,
+                  child: Text(l10n.proxyStationTypePrefix),
+                ),
+                DropdownMenuItem(
+                  value: ProxyStationType.template,
+                  child: Text(l10n.proxyStationTypeTemplate),
+                ),
+              ],
+              onChanged: (value) {
+                if (value != null) setState(() => _type = value);
+              },
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(onPressed: _submit, child: Text(l10n.save)),
+      ],
+    );
+  }
+}
