@@ -1851,7 +1851,6 @@ class _AddInstanceChoiceDialog extends StatelessWidget {
                       key: const Key('add-remote-choice'),
                       icon: Icons.cloud_outlined,
                       label: l10n.fillRemoteInstance,
-                      description: l10n.addRemoteChoiceDescription,
                       onTap: () =>
                           Navigator.of(context).pop(InstanceKind.remote),
                     ),
@@ -1888,13 +1887,13 @@ class _AddChoiceCard extends StatelessWidget {
     super.key,
     required this.icon,
     required this.label,
-    required this.description,
+    this.description,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
-  final String description;
+  final String? description;
   final VoidCallback onTap;
 
   @override
@@ -1920,14 +1919,16 @@ class _AddChoiceCard extends StatelessWidget {
                 style: theme.textTheme.titleSmall,
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 6),
-              Text(
-                description,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
+              if (description != null && description!.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  description!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
-                textAlign: TextAlign.center,
-              ),
+              ],
             ],
           ),
         ),

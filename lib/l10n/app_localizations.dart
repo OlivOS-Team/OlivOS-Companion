@@ -126,8 +126,8 @@ class AppLocalizations {
   String get noInstancesMessage =>
       _t('还没有 OlivOS 实例', 'No OlivOS instances yet');
   String get noInstancesDescription => _t(
-    '添加一个 WebUI 地址，之后可以在这里快速切换多个实例。',
-    'Add a WebUI address, then quickly switch between instances here.',
+    '添加一个 OlivOS 实例，之后可以在这里快速切换多个实例。',
+    'Add an OlivOS instance, then quickly switch between instances here.',
   );
   String get addInstance => _t('添加实例', 'Add instance');
   String get importFromClipboard => _t('从剪贴板导入', 'Import from clipboard');
@@ -147,14 +147,12 @@ class AppLocalizations {
       _t('删除选中的实例', 'Delete selected instances');
   String get addLabel => _t('添加', 'Add');
   String get addOptions => _t('添加选项', 'Add options');
-  String get addManually => _t('手动添加', 'Add manually');
-  String get fillRemoteInstance => _t('填写远程实例', 'Enter remote instance');
+  String get addManually => _t('连接远程实例', 'Connect remote instance');
+  String get fillRemoteInstance => _t('连接远程实例', 'Connect remote instance');
   String get addInstanceChoiceDescription =>
       _t('选择要添加远程实例还是本地实例', 'Choose whether to add a remote or local instance');
-  String get addRemoteChoiceDescription =>
-      _t('连接已有的 OlivOS WebUI', 'Connect to an existing OlivOS WebUI');
   String get addLocalChoiceDescription =>
-      _t('下载源码并在本机部署运行', 'Download the source and run it locally');
+      _t('下载 OlivOS 并在本机部署运行', 'Download OlivOS and deploy it locally');
   String get chooseFromGallery => _t('从相册选择', 'Choose from gallery');
   String get scanQrCode => _t('扫描二维码', 'Scan QR code');
   String get selectInstancesToDelete =>
@@ -343,7 +341,7 @@ class AppLocalizations {
       _t('OlivOS Companion 启动动画', 'OlivOS Companion launch animation');
 
   // Local instances.
-  String get addLocalInstance => _t('添加本地实例', 'Add local instance');
+  String get addLocalInstance => _t('创建本地实例', 'Create local instance');
   String get localTag => _t('本地', 'Local');
   String get localStatusStopped => _t('已停止', 'Stopped');
   String get localStatusPreparing => _t('准备中', 'Preparing');
@@ -353,7 +351,7 @@ class AppLocalizations {
   String get localStatusError => _t('异常', 'Error');
   String get startLocal => _t('启动', 'Start');
   String get stopLocal => _t('停止', 'Stop');
-  String get localCreateTitle => _t('添加本地实例', 'Add local instance');
+  String get localCreateTitle => _t('创建本地实例', 'Create local instance');
   String get localCreateDescription => _t(
     '从 GitHub 下载所选版本的 OlivOS 源码，并创建独立的 Python 环境与数据目录。',
     'Download the selected OlivOS version (tag) from GitHub and create an '

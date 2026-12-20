@@ -64,13 +64,14 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '添加实例'));
     await tester.pumpAndSettle();
 
-    expect(find.text('填写远程实例'), findsOneWidget);
-    expect(find.text('添加本地实例'), findsOneWidget);
+    expect(find.text('连接远程实例'), findsOneWidget);
+    expect(find.text('创建本地实例'), findsOneWidget);
+    expect(find.text('下载 OlivOS 并在本机部署运行'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('add-remote-choice')));
     await tester.pumpAndSettle();
 
-    expect(find.text('填写远程实例'), findsNothing);
+    expect(find.text('连接远程实例'), findsNothing);
     expect(find.text('WebUI 地址'), findsOneWidget);
   });
 
@@ -82,8 +83,20 @@ void main() {
     await tester.tap(find.byTooltip('添加'));
     await tester.pumpAndSettle();
 
-    expect(find.text('填写远程实例'), findsOneWidget);
-    expect(find.text('添加本地实例'), findsOneWidget);
+    expect(find.text('连接远程实例'), findsOneWidget);
+    expect(find.text('创建本地实例'), findsOneWidget);
+  });
+
+  testWidgets('添加下拉菜单使用连接远程实例与创建本地实例文案', (tester) async {
+    final store = MemoryInstanceStore();
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('添加选项'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('连接远程实例'), findsOneWidget);
+    expect(find.text('创建本地实例'), findsOneWidget);
   });
 
   testWidgets('空状态使用从剪贴板导入的复用下拉菜单', (tester) async {
@@ -92,12 +105,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('还没有 OlivOS 实例'), findsOneWidget);
+    expect(find.text('添加一个 OlivOS 实例，之后可以在这里快速切换多个实例。'), findsOneWidget);
     expect(find.text('从剪贴板导入'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.keyboard_arrow_down).last);
     await tester.pumpAndSettle();
 
-    expect(find.text('手动添加'), findsNothing);
+    expect(find.text('连接远程实例'), findsNothing);
     expect(find.text('从相册选择'), findsOneWidget);
   });
 
