@@ -63,8 +63,8 @@ class _ComponentLicensesPageState extends State<ComponentLicensesPage> {
                 itemBuilder: (context, index) {
                   if (index == 0) {
                     final version = widget.applicationVersion;
-                    final appName = kOlivOSLiteBuild
-                        ? l10n.liteAppName
+                    final appName = kOlivOSRemoteBuild
+                        ? l10n.remoteAppName
                         : 'OlivOS Companion';
                     final title = version == null
                         ? appName

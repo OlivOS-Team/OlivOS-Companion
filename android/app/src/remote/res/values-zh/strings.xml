@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name_lite">OlivOS-Companion-Lite</string>
+    <string name="app_name_remote">OlivOS 远程托盘</string>
 </resources>

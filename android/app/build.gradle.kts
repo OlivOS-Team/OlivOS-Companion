@@ -7,8 +7,8 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val isLite = project.hasProperty("olivosLite")
-if (!isLite) {
+val isRemote = project.hasProperty("olivosRemote")
+if (!isRemote) {
     apply(plugin = "com.chaquo.python")
 }
 val requestedAbi = project.findProperty("olivosAbi")?.toString()?.trim().orEmpty()
@@ -37,9 +37,9 @@ android {
 
     sourceSets {
         getByName("main") {
-            if (isLite) {
-                res.srcDir("src/lite/res")
-                kotlin.srcDir("src/lite/kotlin")
+            if (isRemote) {
+                res.srcDir("src/remote/res")
+                kotlin.srcDir("src/remote/kotlin")
             } else {
                 kotlin.srcDir("src/olivos/kotlin")
             }
@@ -47,8 +47,14 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.olivosteam.olivos_companion"
+        // The Remote build uses a distinct application ID so it can be
+        // installed alongside the full build.
+        applicationId =
+            if (isRemote) {
+                "com.olivosteam.olivos_companion.remote"
+            } else {
+                "com.olivosteam.olivos_companion"
+            }
         ndk {
             // Chaquopy requires ndk.abiFilters; per-ABI packaging is driven by
             // -PolivosAbi and Flutter's --target-platform instead of ABI splits.
@@ -60,10 +66,16 @@ android {
         minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         manifestPlaceholders["appLabel"] =
-            if (isLite) {
-                "@string/app_name_lite"
+            if (isRemote) {
+                "@string/app_name_remote"
             } else {
                 "@string/app_name"
+            }
+        manifestPlaceholders["appIcon"] =
+            if (isRemote) {
+                "@mipmap/ic_launcher_remote"
+            } else {
+                "@mipmap/ic_launcher"
             }
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -105,7 +117,7 @@ kotlin {
     }
 }
 
-if (!isLite) {
+if (!isRemote) {
     extensions.configure<ChaquopyExtension>("chaquopy") {
         defaultConfig {
             version = "3.10"

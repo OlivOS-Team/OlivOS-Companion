@@ -17,8 +17,8 @@ import android.util.Log
  * Hosts Chaquopy/OlivOS in an isolated `:olivos` process so Python exits
  * (including os._exit paths) cannot terminate the Flutter UI process.
  *
- * The Chaquopy runner class only exists in the full build. It is resolved
- * reflectively so the Lite build can compile this class without Chaquopy.
+ * The Chaquopy runner class only exists in the full build; the Remote build
+ * provides a stub implementation so this class compiles without Chaquopy.
  */
 class OlivOSService : Service() {
     private var started = false

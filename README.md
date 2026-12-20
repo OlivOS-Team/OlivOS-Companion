@@ -37,7 +37,7 @@
 
 </div>
 
-OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端与本地实例管理器，用桌面或移动设备快速进入、切换甚至在本机搭建多个 OlivOS 实例。它不修改 OlivOS 源代码：既可以连接已经部署好的远端 OlivOS WebUI，也可以在桌面三平台和 Android 完整版中拉取 OlivOS 官方 tag 源码并在本机运行。Android 轻量版（OlivOS-Companion-Lite / OlivOS 托盘 轻量版）不包含 OlivOS 本体，仅保留远端 WebUI 客户端功能。
+OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端与本地实例管理器，用桌面或移动设备快速进入、切换甚至在本机搭建多个 OlivOS 实例。它不修改 OlivOS 源代码：既可以连接已经部署好的远端 OlivOS WebUI，也可以在桌面三平台和 Android 完整版中拉取 OlivOS 官方 tag 源码并在本机运行。Android 远程版（OlivOS Companion Remote / OlivOS 远程托盘）不包含 OlivOS 本体，仅保留远端 WebUI 客户端功能，并使用独立应用 ID 与完整版共存。
 
 ## 功能
 
@@ -64,7 +64,7 @@ OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端与本地实例管�
 | Windows（推荐） | `olivos-companion-<version>-windows-setup-x64.exe` | 安装版，安装到 `Program Files`，创建开始菜单快捷方式，并检测/安装 VC++ 运行库。 |
 | Windows | `olivos-companion-<version>-windows-portable-x64.zip` | 便携版，解压即用；目标机器仍需 VC++ 2015-2022 x64 和 WebView2 Runtime。 |
 | Android（完整版） | `olivos-companion-<version>-android-universal.apk`、`...-android-arm64-v8a.apk`、`...-android-armeabi-v7a.apk`、`...-android-x86_64.apk` | 包含本地 OlivOS 实例能力；`universal` 兼容多架构，按 ABI 拆分的 APK 体积更小。支持覆盖升级；签名说明见开发文档。 |
-| Android 轻量版 | `olivos-companion-lite-<version>-android-universal.apk`、`...-android-arm64-v8a.apk`、`...-android-armeabi-v7a.apk`、`...-android-x86_64.apk` | 应用名 OlivOS-Companion-Lite（中文「OlivOS 托盘 轻量版」），不包含 OlivOS 本体，仅保留远端 WebUI 客户端功能；与完整版使用相同应用 ID，二者不能同时安装。 |
+| Android 远程版 | `olivos-companion-remote-<version>-android-universal.apk`、`...-android-arm64-v8a.apk`、`...-android-armeabi-v7a.apk`、`...-android-x86_64.apk` | 应用名 OlivOS Companion Remote（中文「OlivOS 远程托盘」），图标左下角带远程标识；不包含 OlivOS 本体，仅保留远端 WebUI 客户端功能；使用独立应用 ID（`com.olivosteam.olivos_companion.remote`），可与完整版同时安装；与完整版共用现有发布签名，无需新增签名配置。 |
 | macOS | `olivos-companion-<version>-macos.zip` | 解压后运行 `.app`。 |
 | iOS | `olivos-companion-<version>-ios.zip` | 未签名构建，需要自行签名安装。 |
 | Linux（开发预览） | `olivos-companion_<version>_amd64.deb`、`olivos-companion-<version>-x86_64.AppImage`、`olivos-companion-<version>-linux-x64.tar.gz` | `.deb` 面向 Debian 13；AppImage 已包含 WPE WebKit/GTK 运行库；尚未完成真机验收。 |
@@ -89,7 +89,7 @@ Linux 目前为开发预览，已提供 `.deb`、AppImage 和通用 tar.gz；Fla
 
 ### 在本机创建 OlivOS 实例
 
-1. 在实例列表右上角“添加”菜单中选择“创建本地实例”（桌面三平台与 Android 完整版可用；Android 轻量版不显示该入口，iOS 不支持）。
+1. 在实例列表右上角“添加”菜单中选择“创建本地实例”（桌面三平台与 Android 完整版可用；Android 远程版不显示该入口，iOS 不支持）。
 2. 选择版本 tag（默认 stable 渠道；上游目前只有预发布 tag 时可选择 1.0.8-beta.10 等版本）、填写名称与可选端口。
 3. 桌面端默认自动下载 uv 与托管 Python 3.11 并创建独立 venv 安装依赖，也可改用其它托管版本或本机已安装的 Python；Android 完整版仅允许内置白名单中已验证的版本 tag，并使用应用内置的 Python 依赖环境。
 4. 创建完成后点击实例卡片上的启动按钮，就绪后即可进入该本地实例的 WebUI；在实例菜单中可查看日志、切换版本（桌面端）和进行包管理（桌面端）。

@@ -71,9 +71,9 @@ class AppLocalizations {
   );
 
   // About dialog.
-  String get liteAppName => _t('OlivOS 托盘 轻量版', 'OlivOS-Companion-Lite');
-  String get aboutTitle => kOlivOSLiteBuild
-      ? _t('关于 OlivOS 托盘 轻量版', 'About OlivOS-Companion-Lite')
+  String get remoteAppName => _t('OlivOS 远程托盘', 'OlivOS Companion Remote');
+  String get aboutTitle => kOlivOSRemoteBuild
+      ? _t('关于 OlivOS 远程托盘', 'About OlivOS Companion Remote')
       : _t('关于 OlivOS Companion', 'About OlivOS Companion');
   String get aboutSubtitle =>
       _t('OlivOS 多实例托盘 客户端', 'OlivOS multi-instance tray client');

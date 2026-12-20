@@ -12,6 +12,8 @@ void main() {
   test('关于页中英文案与俄语格言', () {
     expect(zh.aboutTitle, '关于 OlivOS Companion');
     expect(en.aboutTitle, 'About OlivOS Companion');
+    expect(zh.remoteAppName, 'OlivOS 远程托盘');
+    expect(en.remoteAppName, 'OlivOS Companion Remote');
     expect(zh.aboutMotto, '世界是属于每一个人的。要创造一个充满逻辑并尊重每一个人的世界。');
     expect(en.aboutMotto, startsWith('Мир, принадлежащий всем и каждому'));
     expect(en.aboutMotto, contains('логики и уважения к человеку'));

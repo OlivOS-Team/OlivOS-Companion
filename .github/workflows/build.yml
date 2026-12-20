@@ -146,36 +146,36 @@ jobs:
             cp build/app/outputs/flutter-apk/app-release.apk \
               olivos-companion-android-x86_64.apk
 
-            ORG_GRADLE_PROJECT_olivosLite=true flutter build apk --release \
-              --dart-define=OLIVOS_LITE=true
+            ORG_GRADLE_PROJECT_olivosRemote=true flutter build apk --release \
+              --dart-define=OLIVOS_REMOTE=true
             cp build/app/outputs/flutter-apk/app-release.apk \
-              olivos-companion-lite-android-universal.apk
+              olivos-companion-remote-android-universal.apk
 
-            ORG_GRADLE_PROJECT_olivosLite=true ORG_GRADLE_PROJECT_olivosAbi=arm64-v8a \
+            ORG_GRADLE_PROJECT_olivosRemote=true ORG_GRADLE_PROJECT_olivosAbi=arm64-v8a \
               flutter build apk --release --target-platform android-arm64 \
-              --dart-define=OLIVOS_LITE=true
+              --dart-define=OLIVOS_REMOTE=true
             cp build/app/outputs/flutter-apk/app-release.apk \
-              olivos-companion-lite-android-arm64-v8a.apk
+              olivos-companion-remote-android-arm64-v8a.apk
 
-            ORG_GRADLE_PROJECT_olivosLite=true ORG_GRADLE_PROJECT_olivosAbi=armeabi-v7a \
+            ORG_GRADLE_PROJECT_olivosRemote=true ORG_GRADLE_PROJECT_olivosAbi=armeabi-v7a \
               flutter build apk --release --target-platform android-arm \
-              --dart-define=OLIVOS_LITE=true
+              --dart-define=OLIVOS_REMOTE=true
             cp build/app/outputs/flutter-apk/app-release.apk \
-              olivos-companion-lite-android-armeabi-v7a.apk
+              olivos-companion-remote-android-armeabi-v7a.apk
 
-            ORG_GRADLE_PROJECT_olivosLite=true ORG_GRADLE_PROJECT_olivosAbi=x86_64 \
+            ORG_GRADLE_PROJECT_olivosRemote=true ORG_GRADLE_PROJECT_olivosAbi=x86_64 \
               flutter build apk --release --target-platform android-x64 \
-              --dart-define=OLIVOS_LITE=true
+              --dart-define=OLIVOS_REMOTE=true
             cp build/app/outputs/flutter-apk/app-release.apk \
-              olivos-companion-lite-android-x86_64.apk
+              olivos-companion-remote-android-x86_64.apk
           else
             flutter build apk --debug
             cp build/app/outputs/flutter-apk/app-debug.apk \
               olivos-companion-android-universal-debug.apk
-            ORG_GRADLE_PROJECT_olivosLite=true flutter build apk --debug \
-              --dart-define=OLIVOS_LITE=true
+            ORG_GRADLE_PROJECT_olivosRemote=true flutter build apk --debug \
+              --dart-define=OLIVOS_REMOTE=true
             cp build/app/outputs/flutter-apk/app-debug.apk \
-              olivos-companion-lite-android-universal-debug.apk
+              olivos-companion-remote-android-universal-debug.apk
           fi
       - uses: actions/upload-artifact@v6
         with:
@@ -206,29 +206,29 @@ jobs:
           retention-days: 14
       - uses: actions/upload-artifact@v6
         with:
-          name: android-lite-universal
-          path: olivos-companion-lite-android-universal*.apk
+          name: android-remote-universal
+          path: olivos-companion-remote-android-universal*.apk
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v6
-        if: hashFiles('olivos-companion-lite-android-arm64-v8a.apk') != ''
+        if: hashFiles('olivos-companion-remote-android-arm64-v8a.apk') != ''
         with:
-          name: android-lite-arm64-v8a
-          path: olivos-companion-lite-android-arm64-v8a.apk
+          name: android-remote-arm64-v8a
+          path: olivos-companion-remote-android-arm64-v8a.apk
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v6
-        if: hashFiles('olivos-companion-lite-android-armeabi-v7a.apk') != ''
+        if: hashFiles('olivos-companion-remote-android-armeabi-v7a.apk') != ''
         with:
-          name: android-lite-armeabi-v7a
-          path: olivos-companion-lite-android-armeabi-v7a.apk
+          name: android-remote-armeabi-v7a
+          path: olivos-companion-remote-android-armeabi-v7a.apk
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v6
-        if: hashFiles('olivos-companion-lite-android-x86_64.apk') != ''
+        if: hashFiles('olivos-companion-remote-android-x86_64.apk') != ''
         with:
-          name: android-lite-x86_64
-          path: olivos-companion-lite-android-x86_64.apk
+          name: android-remote-x86_64
+          path: olivos-companion-remote-android-x86_64.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -500,14 +500,14 @@ jobs:
             "release-assets/olivos-companion-${version}-android-armeabi-v7a.apk"
           cp release-artifacts/android-x86_64/olivos-companion-android-x86_64.apk \
             "release-assets/olivos-companion-${version}-android-x86_64.apk"
-          cp release-artifacts/android-lite-universal/olivos-companion-lite-android-universal.apk \
-            "release-assets/olivos-companion-lite-${version}-android-universal.apk"
-          cp release-artifacts/android-lite-arm64-v8a/olivos-companion-lite-android-arm64-v8a.apk \
-            "release-assets/olivos-companion-lite-${version}-android-arm64-v8a.apk"
-          cp release-artifacts/android-lite-armeabi-v7a/olivos-companion-lite-android-armeabi-v7a.apk \
-            "release-assets/olivos-companion-lite-${version}-android-armeabi-v7a.apk"
-          cp release-artifacts/android-lite-x86_64/olivos-companion-lite-android-x86_64.apk \
-            "release-assets/olivos-companion-lite-${version}-android-x86_64.apk"
+          cp release-artifacts/android-remote-universal/olivos-companion-remote-android-universal.apk \
+            "release-assets/olivos-companion-remote-${version}-android-universal.apk"
+          cp release-artifacts/android-remote-arm64-v8a/olivos-companion-remote-android-arm64-v8a.apk \
+            "release-assets/olivos-companion-remote-${version}-android-arm64-v8a.apk"
+          cp release-artifacts/android-remote-armeabi-v7a/olivos-companion-remote-android-armeabi-v7a.apk \
+            "release-assets/olivos-companion-remote-${version}-android-armeabi-v7a.apk"
+          cp release-artifacts/android-remote-x86_64/olivos-companion-remote-android-x86_64.apk \
+            "release-assets/olivos-companion-remote-${version}-android-x86_64.apk"
           cp release-artifacts/macos/olivos-companion-macos.zip \
             "release-assets/olivos-companion-${version}-macos.zip"
           cp release-artifacts/ios/olivos-companion-ios.zip \
@@ -575,14 +575,14 @@ jobs:
 
             `universal` 兼容多架构、体积较大；按 ABI 拆分的 APK 体积更小，安装时选择与设备架构匹配的版本。
 
-            ### Android 轻量版（OlivOS-Companion-Lite / OlivOS 托盘 轻量版）
+            ### Android 远程版（OlivOS Companion Remote / OlivOS 远程托盘）
 
-            - `olivos-companion-lite-${{ steps.release_version.outputs.version }}-android-universal.apk`
-            - `olivos-companion-lite-${{ steps.release_version.outputs.version }}-android-arm64-v8a.apk`
-            - `olivos-companion-lite-${{ steps.release_version.outputs.version }}-android-armeabi-v7a.apk`
-            - `olivos-companion-lite-${{ steps.release_version.outputs.version }}-android-x86_64.apk`
+            - `olivos-companion-remote-${{ steps.release_version.outputs.version }}-android-universal.apk`
+            - `olivos-companion-remote-${{ steps.release_version.outputs.version }}-android-arm64-v8a.apk`
+            - `olivos-companion-remote-${{ steps.release_version.outputs.version }}-android-armeabi-v7a.apk`
+            - `olivos-companion-remote-${{ steps.release_version.outputs.version }}-android-x86_64.apk`
 
-            轻量版不包含 OlivOS 本体，仅保留现有远端 WebUI 客户端功能；与完整版使用相同应用 ID，二者不能同时安装。
+            远程版不包含 OlivOS 本体，仅保留远端 WebUI 客户端功能；使用独立应用 ID（`com.olivosteam.olivos_companion.remote`），可与完整版同时安装；与完整版共用现有发布签名。
 
             ## macOS
 

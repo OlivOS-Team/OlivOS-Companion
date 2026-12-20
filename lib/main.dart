@@ -281,7 +281,9 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncTrayMenu());
     return MaterialApp(
       navigatorKey: _navigatorKey,
-      title: kOlivOSLiteBuild ? 'OlivOS-Companion-Lite' : 'OlivOS Companion',
+      title: kOlivOSRemoteBuild
+          ? 'OlivOS Companion Remote'
+          : 'OlivOS Companion',
       debugShowCheckedModeBanner: false,
       locale: switch (appLanguage) {
         AppLanguage.system => null,

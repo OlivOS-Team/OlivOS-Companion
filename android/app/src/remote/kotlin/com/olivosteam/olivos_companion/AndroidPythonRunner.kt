@@ -2,7 +2,7 @@ package com.olivosteam.olivos_companion
 
 import android.content.Context
 
-/** Lite-build stub: local OlivOS instances are not available without Chaquopy. */
+/** Remote-build stub: local OlivOS instances are not available without Chaquopy. */
 object AndroidPythonRunner {
     fun runInstance(
         context: Context,
@@ -13,7 +13,7 @@ object AndroidPythonRunner {
         language: String,
     ) {
         throw IllegalStateException(
-            "Local OlivOS runtime is not available in the Lite build",
+            "Local OlivOS runtime is not available in the Remote build",
         )
     }
 }
