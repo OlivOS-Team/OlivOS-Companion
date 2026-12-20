@@ -46,6 +46,8 @@ void main() {
     final venvPython = paths.pythonExecutable(isWindows: false);
     await File(venvPython).create(recursive: true);
     await Directory(paths.config.sourceDir).create(recursive: true);
+    await File(p.join(paths.config.sourceDir, 'pyproject.toml'))
+        .writeAsString('test');
     final commands = <ProcessCommand>[];
     final runtime = LocalRuntimeManager(
       isWindows: false,
@@ -54,6 +56,21 @@ void main() {
       uvExecutableOverride: '/fake/uv',
       executor: (command) async {
         commands.add(command);
+        if (command.arguments.first == 'pip') {
+          final requirement = command.arguments.last;
+          final buildPath = requirement.substring(
+            0,
+            requirement.length - '[extend]'.length,
+          );
+          expect(
+            File(p.join(buildPath, 'pyproject.toml')).existsSync(),
+            isTrue,
+          );
+          expect(
+            buildPath.startsWith(p.join(directories.cache.path, 'build')),
+            isTrue,
+          );
+        }
         return ProcessResult(1, 0, '', '');
       },
     );
@@ -67,13 +84,14 @@ void main() {
     expect(python, venvPython);
     expect(commands, hasLength(1));
     expect(commands.single.executable, '/fake/uv');
-    expect(commands.single.arguments, [
+    expect(commands.single.arguments, hasLength(5));
+    expect(commands.single.arguments.take(4), [
       'pip',
       'install',
       '--python',
       venvPython,
-      '${paths.config.sourceDir}[extend]',
     ]);
+    expect(commands.single.arguments.last, endsWith('[extend]'));
     expect(commands.single.workingDirectory, isNull);
     expect(
       commands.single.environment?['UV_CACHE_DIR'],
@@ -81,7 +99,15 @@ void main() {
     );
     final marker = File(p.join(paths.venvDirectory, '.deps.json'));
     expect(marker.existsSync(), isTrue);
-    expect(jsonDecode(await marker.readAsString())['tag'], paths.config.tag);
+    final markerJson = jsonDecode(await marker.readAsString());
+    expect(markerJson['tag'], paths.config.tag);
+    expect(markerJson['requirement'], '${paths.config.sourceDir}[extend]');
+    expect(
+      Directory(paths.config.sourceDir)
+          .listSync()
+          .map((e) => p.basename(e.path)),
+      ['pyproject.toml'],
+    );
 
     await runtime.prepareEnvironment(
       paths: paths,
@@ -91,6 +117,9 @@ void main() {
     expect(commands, hasLength(1));
 
     final changed = pathsFor(temp, tag: '1.0.8-beta.11');
+    await Directory(changed.config.sourceDir).create(recursive: true);
+    await File(p.join(changed.config.sourceDir, 'pyproject.toml'))
+        .writeAsString('test');
     await runtime.prepareEnvironment(
       paths: changed,
       config: changed.config,
@@ -137,13 +166,17 @@ void main() {
       'only-managed',
       paths.venvDirectory,
     ]);
-    expect(commands[2].arguments, [
+    expect(commands[2].arguments.take(4), [
       'pip',
       'install',
       '--python',
       venvPython,
-      '${paths.config.sourceDir}[extend]',
     ]);
+    expect(commands[2].arguments.last, endsWith('[extend]'));
+    expect(
+      commands[2].arguments.last,
+      contains(p.join(directories.cache.path, 'build')),
+    );
   });
 
   test('系统 Python 使用指定解释器创建 venv', () async {

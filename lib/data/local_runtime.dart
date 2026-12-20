@@ -161,13 +161,28 @@ class LocalRuntimeManager {
       env: env,
       onProgress: null,
     );
-    await _runUv(uv, [
-      'pip',
-      'install',
-      '--python',
-      venvPython,
-      requirement,
-    ], env: env);
+    // setuptools/uv builds the project in place (egg-info/build), so install
+    // from a temporary copy to keep the shared source snapshot pristine.
+    final buildCopy = await _copySourceForInstall(
+      source: Directory(config.sourceDir),
+      cacheDirectory: directories.cache,
+      tag: config.tag,
+    );
+    try {
+      await _runUv(uv, [
+        'pip',
+        'install',
+        '--python',
+        venvPython,
+        buildSourceRequirement(buildCopy.path, isWindows: _isWindows),
+      ], env: env);
+    } finally {
+      try {
+        await buildCopy.delete(recursive: true);
+      } catch (_) {
+        // Best-effort cleanup of the temporary build copy.
+      }
+    }
     await markerFile.writeAsString(
       jsonEncode(<String, Object?>{
         'tag': config.tag,
@@ -177,6 +192,34 @@ class LocalRuntimeManager {
       }),
       flush: true,
     );
+  }
+
+  Future<Directory> _copySourceForInstall({
+    required Directory source,
+    required Directory cacheDirectory,
+    required String tag,
+  }) async {
+    final buildRoot = Directory(p.join(cacheDirectory.path, 'build'));
+    await buildRoot.create(recursive: true);
+    final target = Directory(
+      p.join(buildRoot.path, '$tag-${DateTime.now().microsecondsSinceEpoch}'),
+    );
+    await target.create(recursive: true);
+    await for (final entity in source.list(
+      recursive: true,
+      followLinks: false,
+    )) {
+      final relative = p.relative(entity.path, from: source.path);
+      final destinationPath = p.join(target.path, relative);
+      if (entity is Directory) {
+        await Directory(destinationPath).create(recursive: true);
+      } else if (entity is File) {
+        final destination = File(destinationPath);
+        await destination.parent.create(recursive: true);
+        await entity.copy(destination.path);
+      }
+    }
+    return target;
   }
 
   Future<String> _ensureUv({
@@ -205,7 +248,7 @@ class LocalRuntimeManager {
         try {
           final response = await client
               .get(route.uri)
-              .timeout(const Duration(minutes: 5));
+              .timeout(const Duration(minutes: 15));
           if (response.statusCode != 200) {
             throw LocalRuntimeException('HTTP ${response.statusCode}');
           }

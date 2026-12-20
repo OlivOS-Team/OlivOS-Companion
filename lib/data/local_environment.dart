@@ -39,6 +39,16 @@ Map<String, String> buildLocalInstanceEnvironment({
     env['NO_PROXY'] = network.proxyBypass;
     env['no_proxy'] = network.proxyBypass;
   }
+  // uv downloads managed Python from python-build-standalone releases; when a
+  // proxy station is selected for source downloads, use it for uv as well.
+  const pythonDownloadBase =
+      'https://github.com/astral-sh/python-build-standalone/releases/download/';
+  final pythonRoutes = network.downloadRoutes(Uri.parse(pythonDownloadBase));
+  if (pythonRoutes.isNotEmpty && !pythonRoutes.first.isDirect) {
+    env['UV_PYTHON_INSTALL_MIRROR'] = pythonRoutes.first.uri
+        .toString()
+        .replaceFirst(RegExp(r'/+$'), '');
+  }
   return env;
 }
 

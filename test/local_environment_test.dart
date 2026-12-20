@@ -60,6 +60,23 @@ void main() {
     expect(env['no_proxy'], NetworkSettings.defaultProxyBypass);
   });
 
+  test('选择代理站时 uv 托管 Python 复用同一代理站作为镜像', () {
+    final directories = directoriesAt(Directory(r'D:\OlivOS'));
+
+    final proxied = buildLocalInstanceEnvironment(
+      directories: directories,
+      network: const NetworkSettings(downloadSourceId: 'gh-proxy-com'),
+    );
+    expect(
+      proxied['UV_PYTHON_INSTALL_MIRROR'],
+      'https://gh-proxy.com/https://github.com/astral-sh/'
+      'python-build-standalone/releases/download',
+    );
+
+    final direct = buildLocalInstanceEnvironment(directories: directories);
+    expect(direct.containsKey('UV_PYTHON_INSTALL_MIRROR'), isFalse);
+  });
+
   test('启动参数包含 --booter 与 --no-gui 及相对配置路径', () {
     final paths = LocalInstancePaths(
       const LocalInstanceConfig(
