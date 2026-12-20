@@ -1,0 +1,251 @@
+import 'dart:convert';
+import 'dart:ffi' show Abi;
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:olivos_companion/core/local_instance_paths.dart';
+import 'package:olivos_companion/core/local_paths.dart';
+import 'package:olivos_companion/data/local_runtime.dart';
+import 'package:olivos_companion/data/process_command.dart';
+import 'package:olivos_companion/models/instance_profile.dart';
+import 'package:olivos_companion/models/network_settings.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  LocalDirectories directoriesAt(Directory root) {
+    return LocalDirectories(
+      root: root,
+      sources: Directory(p.join(root.path, 'sources')),
+      instances: Directory(p.join(root.path, 'instances')),
+      runtimes: Directory(p.join(root.path, 'runtimes')),
+      cache: Directory(p.join(root.path, 'cache')),
+    );
+  }
+
+  LocalInstancePaths pathsFor(
+    Directory root, {
+    String tag = '1.0.8-beta.10',
+    String python = LocalInstanceConfig.defaultPython,
+  }) {
+    return LocalInstancePaths(
+      LocalInstanceConfig(
+        tag: tag,
+        sourceDir: p.join(root.path, 'sources', tag),
+        instanceDir: p.join(root.path, 'instances', 'local-1'),
+        port: 20480,
+        python: python,
+      ),
+    );
+  }
+
+  test('已存在的 venv 复用并安装依赖，标记匹配时跳过重复安装', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp);
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await File(venvPython).create(recursive: true);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      uvExecutableOverride: '/fake/uv',
+      executor: (command) async {
+        commands.add(command);
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    final python = await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    expect(python, venvPython);
+    expect(commands, hasLength(1));
+    expect(commands.single.executable, '/fake/uv');
+    expect(commands.single.arguments, [
+      'pip',
+      'install',
+      '--python',
+      venvPython,
+      '${paths.config.sourceDir}[extend]',
+    ]);
+    expect(commands.single.workingDirectory, isNull);
+    expect(
+      commands.single.environment?['UV_CACHE_DIR'],
+      p.join(directories.cache.path, 'uv'),
+    );
+    final marker = File(p.join(paths.venvDirectory, '.deps.json'));
+    expect(marker.existsSync(), isTrue);
+    expect(jsonDecode(await marker.readAsString())['tag'], paths.config.tag);
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+    expect(commands, hasLength(1));
+
+    final changed = pathsFor(temp, tag: '1.0.8-beta.11');
+    await runtime.prepareEnvironment(
+      paths: changed,
+      config: changed.config,
+      directories: directories,
+    );
+    expect(commands, hasLength(2));
+  });
+
+  test('托管 Python 通过 uv 安装解释器并创建 venv', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp);
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      uvExecutableOverride: '/fake/uv',
+      executor: (command) async {
+        commands.add(command);
+        if (command.arguments.first == 'venv') {
+          await File(venvPython).create(recursive: true);
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    expect(commands, hasLength(3));
+    expect(commands[0].arguments, ['python', 'install', '3.11']);
+    expect(commands[1].arguments, [
+      'venv',
+      '--python',
+      '3.11',
+      '--python-preference',
+      'only-managed',
+      paths.venvDirectory,
+    ]);
+    expect(commands[2].arguments, [
+      'pip',
+      'install',
+      '--python',
+      venvPython,
+      '${paths.config.sourceDir}[extend]',
+    ]);
+  });
+
+  test('系统 Python 使用指定解释器创建 venv', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp, python: '/usr/bin/python3.11');
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      uvExecutableOverride: '/fake/uv',
+      executor: (command) async {
+        commands.add(command);
+        if (command.arguments.first == 'venv') {
+          await File(venvPython).create(recursive: true);
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    expect(commands.first.arguments, [
+      'venv',
+      '--python',
+      '/usr/bin/python3.11',
+      paths.venvDirectory,
+    ]);
+  });
+
+  test('依赖安装失败时抛出异常', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp);
+    await File(paths.pythonExecutable(isWindows: false))
+        .create(recursive: true);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      uvExecutableOverride: '/fake/uv',
+      executor: (command) async => ProcessResult(1, 2, '', 'install failed'),
+    );
+
+    await expectLater(
+      runtime.prepareEnvironment(
+        paths: paths,
+        config: paths.config,
+        directories: directories,
+      ),
+      throwsA(
+        isA<LocalRuntimeException>().having(
+          (e) => e.message,
+          'message',
+          contains('install failed'),
+        ),
+      ),
+    );
+  });
+
+  test('uv 发布资产名按平台与架构映射', () {
+    expect(
+      uvAssetName(isWindows: true, isMacOS: false, abi: Abi.windowsX64),
+      'uv-x86_64-pc-windows-msvc.zip',
+    );
+    expect(
+      uvAssetName(isWindows: true, isMacOS: false, abi: Abi.windowsArm64),
+      'uv-aarch64-pc-windows-msvc.zip',
+    );
+    expect(
+      uvAssetName(isWindows: false, isMacOS: true, abi: Abi.macosArm64),
+      'uv-aarch64-apple-darwin.tar.gz',
+    );
+    expect(
+      uvAssetName(isWindows: false, isMacOS: false, abi: Abi.linuxX64),
+      'uv-x86_64-unknown-linux-gnu.tar.gz',
+    );
+    expect(
+      () =>
+          uvAssetName(isWindows: false, isMacOS: false, abi: Abi.androidArm64),
+      throwsA(isA<LocalRuntimeException>()),
+    );
+  });
+
+  test('使用网络默认设置时可构造运行时管理器', () {
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      executor: (_) async => ProcessResult(1, 0, '', ''),
+    );
+    expect(runtime, isNotNull);
+    expect(const NetworkSettings().proxyMode, ProxyMode.system);
+  });
+}

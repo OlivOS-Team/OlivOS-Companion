@@ -207,22 +207,31 @@ String proxyDirectiveFor(
   return 'PROXY ${endpoint.host}:${endpoint.port}';
 }
 
+/// Resolves the proxy endpoint for [settings] (for child process env vars).
+Future<ProxyEndpoint?> resolveProxyEndpoint(
+  NetworkSettings settings, {
+  SystemProxyResolver? systemProxyResolver,
+}) async {
+  switch (settings.proxyMode) {
+    case ProxyMode.direct:
+      return null;
+    case ProxyMode.manual:
+      return ProxyEndpoint.parse(settings.proxyUrl);
+    case ProxyMode.system:
+      return (systemProxyResolver ?? SystemProxyResolver()).resolve();
+  }
+}
+
 /// Creates HTTP clients honouring [NetworkSettings].
 class NetworkClientFactory {
   static Future<http.Client> create(
     NetworkSettings settings, {
     SystemProxyResolver? systemProxyResolver,
   }) async {
-    final resolver = systemProxyResolver ?? SystemProxyResolver();
-    final ProxyEndpoint? endpoint;
-    switch (settings.proxyMode) {
-      case ProxyMode.direct:
-        endpoint = null;
-      case ProxyMode.manual:
-        endpoint = ProxyEndpoint.parse(settings.proxyUrl);
-      case ProxyMode.system:
-        endpoint = await resolver.resolve();
-    }
+    final endpoint = await resolveProxyEndpoint(
+      settings,
+      systemProxyResolver: systemProxyResolver,
+    );
 
     final httpClient = HttpClient()
       ..connectionTimeout = const Duration(seconds: 30);
