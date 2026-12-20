@@ -28,6 +28,18 @@ WebView2 使用 `LocalAppData`，避免把可写 profile 放进只读的安装�
 
 数据由 `path_provider` 返回的应用支持目录管理；密码通过 `flutter_secure_storage` 使用各平台安全存储。
 
+## 本地 OlivOS 实例目录
+
+本地实例的源码、运行时、缓存与实例数据与上述小型配置分开存放，默认路径按平台惯例，均可在设置的本地实例路径项中覆盖（`settings.json` 的 `localStorage`：`sourcesDir`、`instancesDir`、`runtimeDir`、`cacheDir`），每实例创建时也可单独指定实例目录。
+
+- **Windows 安装版**：`<安装目录>\userdata\olivos\`；安装器为 `{app}\userdata` 授予当前用户修改权限，升级时重新应用，卸载不删除数据。
+- **Windows 便携版**：`<exe 目录>\userdata\olivos\`。
+- **macOS**：`~/Library/Application Support/com.olivosteam.olivos_companion/olivos/`。
+- **Linux**：`$XDG_DATA_HOME/com.olivosteam.olivos_companion/olivos/`（默认 `~/.local/share/...`）。
+- **Android**：应用私有数据目录下的 `olivos/`。
+
+默认子目录结构：`sources/<tag>/`（源码快照）、`runtimes/`（托管 Python 与 uv）、`cache/`（下载与包缓存）、`instances/<id>/`（`data/`、`venv/`、`logs/`）。
+
 ## 迁移行为
 
 - 实例数据从旧版 `SharedPreferences`（`instances.v1`）迁移到 `instances.json`，仅在非便携模式首次读取时执行。

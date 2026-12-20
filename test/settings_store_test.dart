@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/models/app_language.dart';
+import 'package:olivos_companion/models/local_storage_settings.dart';
 
 void main() {
   test('默认主题为跟随系统', () async {
@@ -48,5 +49,35 @@ void main() {
     await store.saveAppLanguage(AppLanguage.chinese);
     expect(await store.loadAppLanguage(), AppLanguage.chinese);
     expect(await store.loadThemeMode(), ThemeMode.dark);
+  });
+
+  test('本地实例目录设置可持久化且不影响主题和语言', () async {
+    final directory = await Directory.systemTemp.createTemp('olivos-settings-');
+    addTearDown(() => directory.delete(recursive: true));
+
+    final store = SettingsStore(dataDirectory: directory);
+    await store.saveThemeMode(ThemeMode.dark);
+    await store.saveAppLanguage(AppLanguage.english);
+
+    expect(await store.loadLocalStorageSettings(), isA<LocalStorageSettings>());
+    expect((await store.loadLocalStorageSettings()).hasOverrides, isFalse);
+
+    await store.saveLocalStorageSettings(
+      const LocalStorageSettings(
+        sourcesDir: r'D:\OlivOS\src',
+        instancesDir: r'E:\OlivOS\instances',
+        runtimeDir: '  ',
+        cacheDir: r'D:\OlivOS\cache',
+      ),
+    );
+
+    final loaded = await store.loadLocalStorageSettings();
+    expect(loaded.sourcesDir, r'D:\OlivOS\src');
+    expect(loaded.instancesDir, r'E:\OlivOS\instances');
+    expect(loaded.runtimeDir, isNull);
+    expect(loaded.cacheDir, r'D:\OlivOS\cache');
+    expect(loaded.hasOverrides, isTrue);
+    expect(await store.loadThemeMode(), ThemeMode.dark);
+    expect(await store.loadAppLanguage(), AppLanguage.english);
   });
 }

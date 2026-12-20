@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/app_paths.dart';
 import '../models/app_language.dart';
+import '../models/local_storage_settings.dart';
 
 class SettingsStore {
   SettingsStore({this.dataDirectory});
@@ -13,6 +14,7 @@ class SettingsStore {
   static const _fileName = 'settings.json';
   static const _themeModeKey = 'themeMode';
   static const _languageKey = 'language';
+  static const _localStorageKey = 'localStorage';
 
   final Directory? dataDirectory;
 
@@ -34,7 +36,10 @@ class SettingsStore {
     }
   }
 
-  Future<void> _writeSetting(String key, String value) async {
+  Future<void> _writeSetting(String key, String value) =>
+      _writeRawSetting(key, value);
+
+  Future<void> _writeRawSetting(String key, Object? value) async {
     final file = await _settingsFile();
     final settings = await _readSettings();
     settings[key] = value;
@@ -65,4 +70,16 @@ class SettingsStore {
 
   Future<void> saveAppLanguage(AppLanguage language) =>
       _writeSetting(_languageKey, language.name);
+
+  Future<LocalStorageSettings> loadLocalStorageSettings() async {
+    final settings = await _readSettings();
+    final raw = settings[_localStorageKey];
+    if (raw is Map) {
+      return LocalStorageSettings.fromJson(Map<String, dynamic>.from(raw));
+    }
+    return const LocalStorageSettings();
+  }
+
+  Future<void> saveLocalStorageSettings(LocalStorageSettings settings) =>
+      _writeRawSetting(_localStorageKey, settings.toJson());
 }

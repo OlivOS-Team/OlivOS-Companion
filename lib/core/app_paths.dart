@@ -34,6 +34,7 @@ class AppPathsEnvironment {
 /// Portable builds (identified by `portable.flag` next to the executable) keep
 /// their data beside the executable in `userdata/`.
 class AppPaths {
+  static const String localRootDirectoryName = 'olivos';
   static const String portableMarkerName = 'portable.flag';
   static const String _portableDataDirectoryName = 'userdata';
   static const String _companyName = 'com.olivosteam';
@@ -88,6 +89,39 @@ class AppPaths {
   static Future<Directory> dataDirectory() async {
     await initialize();
     return _dataDirectory!;
+  }
+
+  /// Directory containing the running executable.
+  ///
+  /// On Windows this is the installation directory used as the default parent
+  /// of local instance data (`<install>\\userdata\\olivos`). Other platforms
+  /// follow their platform conventions via [defaultLocalRootDirectory].
+  static String get installationDirectory {
+    final environment = _environment ?? AppPathsEnvironment.system();
+    return File(environment.resolvedExecutable).parent.path;
+  }
+
+  /// Default root directory for local OlivOS instance sources, runtimes,
+  /// caches and instance data.
+  ///
+  /// Windows: `<installation directory>/userdata/olivos` (portable builds
+  /// already store everything in `<exe>/userdata`, which is the same path).
+  /// macOS/Linux/Android: `<application support directory>/olivos`.
+  static Future<Directory> defaultLocalRootDirectory() async {
+    await initialize();
+    final environment = _environment ?? AppPathsEnvironment.system();
+    if (environment.isWindows) {
+      return Directory(
+        p.join(
+          installationDirectory,
+          _portableDataDirectoryName,
+          localRootDirectoryName,
+        ),
+      );
+    }
+    return Directory(
+      p.join((await dataDirectory()).path, localRootDirectoryName),
+    );
   }
 
   static Future<Directory?> webView2Directory() async {

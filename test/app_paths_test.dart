@@ -202,4 +202,66 @@ void main() {
       throwsStateError,
     );
   });
+
+  test('Windows 安装版默认本地实例根在安装目录的 userdata 下', () async {
+    final directory = await Directory.systemTemp.createTemp('olivos-paths-');
+    addTearDown(() => directory.delete(recursive: true));
+    final installDir = p.join(directory.path, 'Program Files', 'OlivOS');
+    await Directory(installDir).create(recursive: true);
+
+    await AppPaths.initialize(
+      environment: AppPathsEnvironment(
+        isWindows: true,
+        resolvedExecutable: p.join(installDir, 'olivos_companion.exe'),
+        environment: const {},
+        pathProvider: _FakePathProvider(p.join(directory.path, 'support')),
+      ),
+    );
+
+    expect(AppPaths.installationDirectory, installDir);
+    expect(
+      (await AppPaths.defaultLocalRootDirectory()).path,
+      p.join(installDir, 'userdata', 'olivos'),
+    );
+  });
+
+  test('Windows 便携版默认本地实例根仍是 exe 旁 userdata/olivos', () async {
+    final directory = await Directory.systemTemp.createTemp('olivos-paths-');
+    addTearDown(() => directory.delete(recursive: true));
+    await File(p.join(directory.path, 'portable.flag')).create();
+
+    await AppPaths.initialize(
+      environment: AppPathsEnvironment(
+        isWindows: true,
+        resolvedExecutable: p.join(directory.path, 'app.exe'),
+        environment: const {},
+        pathProvider: _FakePathProvider(p.join(directory.path, 'support')),
+      ),
+    );
+
+    expect(
+      (await AppPaths.defaultLocalRootDirectory()).path,
+      p.join(directory.path, 'userdata', 'olivos'),
+    );
+  });
+
+  test('非 Windows 平台默认本地实例根在应用支持目录下', () async {
+    final directory = await Directory.systemTemp.createTemp('olivos-paths-');
+    addTearDown(() => directory.delete(recursive: true));
+    final support = p.join(directory.path, 'support');
+
+    await AppPaths.initialize(
+      environment: AppPathsEnvironment(
+        isWindows: false,
+        resolvedExecutable: p.join(directory.path, 'app'),
+        environment: const {},
+        pathProvider: _FakePathProvider(support),
+      ),
+    );
+
+    expect(
+      (await AppPaths.defaultLocalRootDirectory()).path,
+      p.join(support, 'olivos'),
+    );
+  });
 }

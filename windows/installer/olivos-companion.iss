@@ -59,6 +59,12 @@ chinesesimplified.LaunchApp=启动 OlivOS 托盘
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[Dirs]
+; Local OlivOS instance sources/data default to the installation directory.
+; Program Files is read-only for regular users, so grant modify access and
+; keep the directory (and all user data) across upgrades/uninstalls.
+Name: "{app}\userdata"; Permissions: users-modify; Flags: uninsneveruninstall
+
 [Files]
 Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "redist\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
