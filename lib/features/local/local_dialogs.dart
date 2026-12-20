@@ -16,6 +16,83 @@ import '../../widgets/local_deployment_progress_view.dart';
 
 const _managedPythonVersions = ['3.11', '3.12', '3.13'];
 
+class LocalInstanceRenameDialog extends StatefulWidget {
+  const LocalInstanceRenameDialog({super.key, required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<LocalInstanceRenameDialog> createState() =>
+      _LocalInstanceRenameDialogState();
+}
+
+class _LocalInstanceRenameDialogState extends State<LocalInstanceRenameDialog> {
+  late final TextEditingController _nameController;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final l10n = AppLocalizations.of(context);
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = l10n.localRenameEmptyError);
+      return;
+    }
+    if (name == widget.initialName.trim()) {
+      Navigator.of(context).pop();
+      return;
+    }
+    Navigator.of(context).pop(name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(l10n.localRenameTitle),
+      content: SizedBox(
+        width: 420,
+        child: TextField(
+          key: const Key('local-rename-field'),
+          controller: _nameController,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: l10n.localRenameFieldLabel,
+            errorText: _error,
+          ),
+          textInputAction: TextInputAction.done,
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+          onSubmitted: (_) => _submit(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          key: const Key('local-rename-confirm'),
+          onPressed: _submit,
+          child: Text(l10n.localRenameAction),
+        ),
+      ],
+    );
+  }
+}
+
 class LocalInstanceCreateDialog extends ConsumerStatefulWidget {
   const LocalInstanceCreateDialog({super.key});
 

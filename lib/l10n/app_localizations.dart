@@ -349,6 +349,11 @@ class AppLocalizations {
   String get localStatusError => _t('异常', 'Error');
   String get startLocal => _t('启动', 'Start');
   String get stopLocal => _t('停止', 'Stop');
+  String get localRenameAction => _t('重命名', 'Rename');
+  String get localRenameTitle => _t('重命名实例', 'Rename instance');
+  String get localRenameFieldLabel => _t('实例名称', 'Instance name');
+  String get localRenameEmptyError =>
+      _t('实例名称不能为空', 'Instance name must not be empty');
   String get localCreateTitle => _t('创建本地实例', 'Create local instance');
   String get localCreateDescription => _t(
     '从 GitHub 下载所选版本的 OlivOS 源码，并创建独立的 Python 环境与数据目录。',

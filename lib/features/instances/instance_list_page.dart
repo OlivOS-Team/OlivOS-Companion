@@ -268,6 +268,8 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           onExportQr: (profile) => _exportSingleQr(context, ref, profile),
           onStartLocal: (profile) => _startLocal(context, ref, profile),
           onStopLocal: (profile) => _stopLocal(context, ref, profile),
+          onRenameLocal: (profile) =>
+              _showLocalRenameDialog(context, ref, profile),
           onManagePackages: (profile) =>
               _showLocalPackagesDialog(context, profile),
           onUpdateSource: (profile) =>
@@ -711,6 +713,30 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     );
   }
 
+  Future<void> _showLocalRenameDialog(
+    BuildContext context,
+    WidgetRef ref,
+    InstanceProfile profile,
+  ) async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => LocalInstanceRenameDialog(initialName: profile.name),
+    );
+    if (name == null || !context.mounted) return;
+    try {
+      await ref
+          .read(instancesProvider.notifier)
+          .renameProfile(profile.id, name);
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).saveFailed('$error')),
+        ),
+      );
+    }
+  }
+
   Future<void> _showLocalSettingsDialog(BuildContext context) async {
     await showDialog<bool>(
       context: context,
@@ -968,6 +994,7 @@ class _InstanceListBody extends StatefulWidget {
     required this.onExportQr,
     required this.onStartLocal,
     required this.onStopLocal,
+    required this.onRenameLocal,
     required this.onManagePackages,
     required this.onUpdateSource,
     required this.onViewLogs,
@@ -996,6 +1023,7 @@ class _InstanceListBody extends StatefulWidget {
   final ValueChanged<InstanceProfile> onExportQr;
   final ValueChanged<InstanceProfile> onStartLocal;
   final ValueChanged<InstanceProfile> onStopLocal;
+  final ValueChanged<InstanceProfile> onRenameLocal;
   final ValueChanged<InstanceProfile> onManagePackages;
   final ValueChanged<InstanceProfile> onUpdateSource;
   final ValueChanged<InstanceProfile> onViewLogs;
@@ -1107,6 +1135,8 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                         widget.onStartLocal(profile),
                                     onStopLocal: () =>
                                         widget.onStopLocal(profile),
+                                    onRenameLocal: () =>
+                                        widget.onRenameLocal(profile),
                                     onManagePackages: () =>
                                         widget.onManagePackages(profile),
                                     onUpdateSource: () =>
@@ -1606,6 +1636,7 @@ class _InstanceCard extends StatelessWidget {
     required this.onExportQr,
     required this.onStartLocal,
     required this.onStopLocal,
+    required this.onRenameLocal,
     required this.onManagePackages,
     required this.onUpdateSource,
     required this.onViewLogs,
@@ -1624,6 +1655,7 @@ class _InstanceCard extends StatelessWidget {
   final VoidCallback onExportQr;
   final VoidCallback onStartLocal;
   final VoidCallback onStopLocal;
+  final VoidCallback onRenameLocal;
   final VoidCallback onManagePackages;
   final VoidCallback onUpdateSource;
   final VoidCallback onViewLogs;
@@ -1736,6 +1768,11 @@ class _InstanceCard extends StatelessWidget {
                           label: l10n.startLocal,
                           onPressed: onStartLocal,
                         ),
+                      AppMenuItemButton(
+                        icon: Icons.drive_file_rename_outline,
+                        label: l10n.localRenameAction,
+                        onPressed: onRenameLocal,
+                      ),
                       if (localInstancesSupported) ...[
                         AppMenuItemButton(
                           icon: Icons.inventory_2_outlined,

@@ -1,15 +1,21 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:olivos_companion/app/theme.dart';
 import 'package:olivos_companion/data/config_transfer.dart';
 import 'package:olivos_companion/data/settings_store.dart';
+import 'package:olivos_companion/data/source_repository.dart';
 import 'package:olivos_companion/features/instances/instance_list_page.dart';
 import 'package:olivos_companion/l10n/app_localizations.dart';
 import 'package:olivos_companion/models/general_settings.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
+import 'package:olivos_companion/models/local_storage_settings.dart';
+import 'package:olivos_companion/models/network_settings.dart';
 import 'package:olivos_companion/state/instances_provider.dart';
+import 'package:olivos_companion/state/local_instances_provider.dart';
 import 'package:olivos_companion/state/theme_mode_provider.dart';
 
 import 'support/memory_instance_store.dart';
@@ -22,6 +28,16 @@ class _MemorySettingsStore extends SettingsStore {
 
   @override
   Future<GeneralSettings> loadGeneralSettings() async => generalSettings;
+
+  @override
+  Future<LocalStorageSettings> loadLocalStorageSettings() async {
+    return const LocalStorageSettings();
+  }
+
+  @override
+  Future<NetworkSettings> loadNetworkSettings() async {
+    return const NetworkSettings();
+  }
 }
 
 Widget _app(
@@ -33,6 +49,12 @@ Widget _app(
       instanceStoreProvider.overrideWithValue(store),
       settingsStoreProvider.overrideWithValue(
         _MemorySettingsStore(generalSettings),
+      ),
+      sourceRepositoryProvider.overrideWithValue(
+        SourceRepository(
+          clientProvider: (_) async =>
+              MockClient((request) async => http.Response('[]', 200)),
+        ),
       ),
     ],
     child: MaterialApp(
@@ -80,6 +102,43 @@ void main() {
 
     expect(find.text('实例一'), findsOneWidget);
     expect(find.text(testBaseUrl), findsOneWidget);
+  });
+
+  testWidgets('本地实例菜单支持重命名', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '旧名称',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: r'D:\OlivOS\sources\1.0.8-beta.10',
+            instanceDir: r'D:\OlivOS\instances\local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('启动'), findsOneWidget);
+    expect(find.text('重命名'), findsOneWidget);
+
+    await tester.tap(find.text('重命名'));
+    await tester.pumpAndSettle();
+    expect(find.text('重命名实例'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('local-rename-field')), '新名称');
+    await tester.tap(find.byKey(const Key('local-rename-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('新名称'), findsOneWidget);
+    expect(store.profiles.single.name, '新名称');
   });
 
   testWidgets('远程实例显示远程与自动登录标签', (tester) async {

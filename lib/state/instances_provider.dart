@@ -94,6 +94,19 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
     state = AsyncData(updated);
   }
 
+  Future<void> renameProfile(String id, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    final store = ref.read(instanceStoreProvider);
+    final current = await store.loadProfiles();
+    final index = current.indexWhere((profile) => profile.id == id);
+    if (index < 0 || current[index].name == trimmed) return;
+    final updated = [...current];
+    updated[index] = current[index].copyWith(name: trimmed);
+    await store.saveProfiles(updated);
+    state = AsyncData(updated);
+  }
+
   Future<void> addPreparedProfile({
     required InstanceProfile profile,
     String? password,
