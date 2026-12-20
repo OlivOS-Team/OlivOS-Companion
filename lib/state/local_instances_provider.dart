@@ -4,12 +4,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/local_instance_runtime.dart';
 import '../data/local_instance_service.dart';
+import '../data/source_repository.dart';
 import '../models/instance_profile.dart';
 import 'instances_provider.dart';
 import 'theme_mode_provider.dart';
 
 final localInstanceServiceProvider = Provider<LocalInstanceService>((ref) {
   return LocalInstanceService(settingsStore: ref.watch(settingsStoreProvider));
+});
+
+final sourceRepositoryProvider = Provider<SourceRepository>((ref) {
+  return SourceRepository();
 });
 
 final localInstanceStatesProvider =

@@ -328,6 +328,73 @@ class AppLocalizations {
   String get startupAnimationLabel =>
       _t('OlivOS Companion 启动动画', 'OlivOS Companion launch animation');
 
+  // Local instances.
+  String get addLocalInstance => _t('添加本地实例', 'Add local instance');
+  String get localTag => _t('本地', 'Local');
+  String get localStatusStopped => _t('已停止', 'Stopped');
+  String get localStatusPreparing => _t('准备中', 'Preparing');
+  String get localStatusStarting => _t('启动中', 'Starting');
+  String get localStatusRunning => _t('运行中', 'Running');
+  String get localStatusStopping => _t('停止中', 'Stopping');
+  String get localStatusError => _t('异常', 'Error');
+  String get startLocal => _t('启动', 'Start');
+  String get stopLocal => _t('停止', 'Stop');
+  String get localCreateTitle => _t('添加本地实例', 'Add local instance');
+  String get localCreateDescription => _t(
+    '从 GitHub tag 下载 OlivOS 源码，并创建独立的 Python 环境与数据目录。',
+    'Download an OlivOS source tag from GitHub and create an isolated '
+        'Python environment and data directory.',
+  );
+  String get localNameLabel => _t('实例名称（可选）', 'Instance name (optional)');
+  String get localTagLabel => _t('OlivOS 源码版本（tag）', 'OlivOS source tag');
+  String get localTagsLoading => _t('正在获取 tag 列表…', 'Loading tags…');
+  String localTagsFailed(String detail) =>
+      _t('获取 tag 列表失败：$detail', 'Failed to load tags: $detail');
+  String get localRetry => _t('重试', 'Retry');
+  String get localPythonLabel => _t('Python 运行时', 'Python runtime');
+  String localManagedPython(String version) =>
+      _t('托管 Python $version', 'Managed Python $version');
+  String get localUseSystemPython => _t('使用系统 Python', 'Use system Python');
+  String get localSystemPythonPath => _t('系统 Python 路径', 'System Python path');
+  String get localPortLabel => _t('本地端口（可选）', 'Local port (optional)');
+  String get localPortInvalid =>
+      _t('端口必须是 1–65535 的整数', 'Port must be an integer between 1 and 65535');
+  String get localInstanceDirLabel =>
+      _t('实例数据目录（可选）', 'Instance data directory (optional)');
+  String get localLeaveEmptyForDefault =>
+      _t('留空使用默认目录', 'Leave empty to use the default directory');
+  String get localCreateAction => _t('创建', 'Create');
+  String get localPreparingInstance =>
+      _t('正在准备本地实例…', 'Preparing local instance…');
+  String localCreateFailed(String detail) =>
+      _t('创建本地实例失败：$detail', 'Failed to create local instance: $detail');
+  String get localStartingInstance =>
+      _t('正在启动本地实例…', 'Starting local instance…');
+  String localStartFailed(String detail) =>
+      _t('启动本地实例失败：$detail', 'Failed to start local instance: $detail');
+  String localStopFailed(String detail) =>
+      _t('停止本地实例失败：$detail', 'Failed to stop local instance: $detail');
+  String get localStopped => _t('已停止本地实例', 'Local instance stopped');
+  String get localExportUnsupported =>
+      _t('本地实例不支持导出为配置', 'Local instances cannot be exported');
+  String get localSettingsTitle => _t('本地实例设置', 'Local instance settings');
+  String get localPathsSection => _t('目录', 'Directories');
+  String get localSourcesDirLabel => _t('源码目录', 'Sources directory');
+  String get localInstancesDirLabel => _t('实例数据目录', 'Instances directory');
+  String get localRuntimeDirLabel => _t('运行时目录', 'Runtime directory');
+  String get localCacheDirLabel => _t('缓存目录', 'Cache directory');
+  String localDefaultPathHint(String path) => _t('默认：$path', 'Default: $path');
+  String get networkSection => _t('网络', 'Network');
+  String get proxyModeLabel => _t('代理模式', 'Proxy mode');
+  String get proxyFollowSystem => _t('跟随系统', 'Follow system');
+  String get proxyDirect => _t('直连', 'Direct');
+  String get proxyManual => _t('指定代理', 'Custom proxy');
+  String get proxyUrlLabel => _t('代理地址', 'Proxy URL');
+  String get proxyBypassLabel =>
+      _t('绕过地址（逗号分隔）', 'Bypass hosts (comma separated)');
+  String get downloadSourceLabel => _t('源码下载源', 'Source download route');
+  String get downloadDirectLabel => _t('GitHub 直连', 'GitHub direct');
+
   // Easter egg.
   String easterEggTapsRemaining(int remaining) {
     if (!_isChinese) {

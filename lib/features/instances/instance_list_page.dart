@@ -6,15 +6,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/url_utils.dart';
 import '../../data/config_transfer.dart';
+import '../../data/local_instance_runtime.dart';
 import '../../l10n/app_error_localizations.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/app_language.dart';
 import '../../models/instance_profile.dart';
 import '../../state/instances_provider.dart';
 import '../../state/language_mode_provider.dart';
+import '../../state/local_instances_provider.dart';
 import '../../state/theme_mode_provider.dart';
 import '../../widgets/app_menu.dart';
 import '../about/about_dialog.dart';
+import '../local/local_dialogs.dart';
 import '../qr/qr_code_dialog.dart';
 import '../qr/qr_image_decoder.dart';
 import '../qr/qr_scanner_page.dart';
@@ -23,6 +26,20 @@ import '../webview/instance_webview_page.dart';
 bool get _supportsQrScanning =>
     defaultTargetPlatform == TargetPlatform.android ||
     defaultTargetPlatform == TargetPlatform.iOS;
+
+String _localStatusLabel(
+  AppLocalizations l10n,
+  LocalInstanceStateStatus? status,
+) {
+  return switch (status) {
+    LocalInstanceStateStatus.preparing => l10n.localStatusPreparing,
+    LocalInstanceStateStatus.starting => l10n.localStatusStarting,
+    LocalInstanceStateStatus.running => l10n.localStatusRunning,
+    LocalInstanceStateStatus.stopping => l10n.localStatusStopping,
+    LocalInstanceStateStatus.error => l10n.localStatusError,
+    _ => l10n.localStatusStopped,
+  };
+}
 
 class InstanceListPage extends ConsumerStatefulWidget {
   const InstanceListPage({super.key});
@@ -39,6 +56,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final instances = ref.watch(instancesProvider);
+    final localStates = ref.watch(localInstanceStatesProvider);
     final appLanguage = ref.watch(appLanguageProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
@@ -131,6 +149,12 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                 ),
                 AppMenu.divider(context),
                 AppMenuItemButton(
+                  key: const Key('local-settings'),
+                  icon: Icons.tune,
+                  label: l10n.localSettingsTitle,
+                  onPressed: () => _showLocalSettingsDialog(context),
+                ),
+                AppMenuItemButton(
                   icon: Icons.info_outline,
                   label: l10n.about,
                   onPressed: () => showOlivOSCompanionAboutDialog(context),
@@ -148,10 +172,12 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           items: items,
           batchMode: _batchMode,
           selectedIds: _selectedIds,
+          localStates: localStates,
           onToggleBatchMode: _toggleBatchMode,
           onToggleSelected: _toggleSelected,
           onDeleteSelected: () => _deleteSelected(context, ref),
           onAdd: () => _showAddDialog(context),
+          onAddLocal: () => _showLocalCreateDialog(context, ref),
           onImport: () => _importFromClipboard(context, ref),
           onPickQrImage: () => _importQrFromGallery(context, ref),
           onScanQr: _supportsQrScanning ? () => _scanQr(context, ref) : null,
@@ -161,6 +187,8 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           onEdit: (profile) => _showEditDialog(context, ref, profile),
           onExport: (profile) => _exportSingle(context, ref, profile),
           onExportQr: (profile) => _exportSingleQr(context, ref, profile),
+          onStartLocal: (profile) => _startLocal(context, ref, profile),
+          onStopLocal: (profile) => _stopLocal(context, ref, profile),
           onDelete: (profile) => _confirmDelete(context, ref, profile),
         ),
       ),
@@ -222,6 +250,13 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     if (confirmed != true) return;
 
     try {
+      for (final profile in profiles.where((profile) => profile.isLocal)) {
+        try {
+          await ref.read(localInstanceStatesProvider.notifier).stop(profile.id);
+        } catch (_) {
+          // Deleting the profile should still succeed if the process is gone.
+        }
+      }
       await ref
           .read(instancesProvider.notifier)
           .removeProfiles(profiles.map((profile) => profile.id));
@@ -247,6 +282,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     final store = ref.read(instanceStoreProvider);
     final entries = <InstanceConfigEntry>[];
     for (final profile in profiles) {
+      if (profile.isLocal) continue;
       entries.add(
         InstanceConfigEntry(
           name: profile.name,
@@ -300,6 +336,11 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     try {
       final entries = await _configEntries(ref, profiles);
       if (!context.mounted) return;
+      if (entries.isEmpty) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.localExportUnsupported)));
+        return;
+      }
       await _copyConfig(
         context,
         entries,
@@ -320,6 +361,11 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     InstanceProfile profile,
   ) async {
     final l10n = AppLocalizations.of(context);
+    if (profile.isLocal) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.localExportUnsupported)));
+      return;
+    }
     try {
       final entries = await _configEntries(ref, [profile]);
       if (!context.mounted) return;
@@ -356,6 +402,11 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     try {
       final entries = await _configEntries(ref, profiles);
       if (!context.mounted) return;
+      if (entries.isEmpty) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.localExportUnsupported)));
+        return;
+      }
       await showConfigQrDialog(
         context,
         data: ConfigTransfer.encode(entries),
@@ -377,6 +428,11 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     InstanceProfile profile,
   ) async {
     final l10n = AppLocalizations.of(context);
+    if (profile.isLocal) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.localExportUnsupported)));
+      return;
+    }
     try {
       final entries = await _configEntries(ref, [profile]);
       if (!context.mounted) return;
@@ -535,6 +591,73 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     );
   }
 
+  Future<void> _showLocalCreateDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final profile = await showDialog<InstanceProfile>(
+      context: context,
+      builder: (_) => const LocalInstanceCreateDialog(),
+    );
+    if (profile == null || !context.mounted) return;
+    await _startLocal(context, ref, profile, openAfterStart: true);
+  }
+
+  Future<void> _showLocalSettingsDialog(BuildContext context) async {
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => const LocalSettingsDialog(),
+    );
+  }
+
+  Future<void> _startLocal(
+    BuildContext context,
+    WidgetRef ref,
+    InstanceProfile profile, {
+    bool openAfterStart = false,
+  }) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(SnackBar(content: Text(l10n.localStartingInstance)));
+    try {
+      final locale = Localizations.localeOf(context);
+      await ref
+          .read(localInstanceStatesProvider.notifier)
+          .start(
+            profile: profile,
+            language: locale.languageCode == 'zh' ? 'zh-CN' : 'en-US',
+          );
+      if (!context.mounted) return;
+      if (openAfterStart) {
+        await _openInstance(context, ref, profile);
+      }
+    } catch (error) {
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.localStartFailed('$error'))),
+      );
+    }
+  }
+
+  Future<void> _stopLocal(
+    BuildContext context,
+    WidgetRef ref,
+    InstanceProfile profile,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    try {
+      await ref.read(localInstanceStatesProvider.notifier).stop(profile.id);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.localStopped)));
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.localStopFailed('$error'))));
+    }
+  }
+
   Future<void> _showEditDialog(
     BuildContext context,
     WidgetRef ref,
@@ -564,6 +687,23 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     WidgetRef ref,
     InstanceProfile profile,
   ) async {
+    if (profile.isLocal) {
+      final state =
+          ref.read(localInstanceStatesProvider)[profile.id] ??
+          LocalInstanceState.stopped;
+      if (!state.isRunning) {
+        if (state.isTransitioning) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(AppLocalizations.of(context).localStartingInstance),
+            ),
+          );
+          return;
+        }
+        await _startLocal(context, ref, profile, openAfterStart: true);
+        return;
+      }
+    }
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => InstanceWebViewPage(profile: profile)),
     );
@@ -600,6 +740,13 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
       ),
     );
     if (confirmed == true) {
+      if (profile.isLocal) {
+        try {
+          await ref.read(localInstanceStatesProvider.notifier).stop(profile.id);
+        } catch (_) {
+          // Removing the profile should still succeed if the process is gone.
+        }
+      }
       await ref.read(instancesProvider.notifier).removeProfile(profile.id);
     }
   }
@@ -610,10 +757,12 @@ class _InstanceListBody extends StatefulWidget {
     required this.items,
     required this.batchMode,
     required this.selectedIds,
+    required this.localStates,
     required this.onToggleBatchMode,
     required this.onToggleSelected,
     required this.onDeleteSelected,
     required this.onAdd,
+    required this.onAddLocal,
     required this.onImport,
     required this.onPickQrImage,
     required this.onScanQr,
@@ -623,16 +772,20 @@ class _InstanceListBody extends StatefulWidget {
     required this.onEdit,
     required this.onExport,
     required this.onExportQr,
+    required this.onStartLocal,
+    required this.onStopLocal,
     required this.onDelete,
   });
 
   final List<InstanceProfile> items;
   final bool batchMode;
   final Set<String> selectedIds;
+  final Map<String, LocalInstanceState> localStates;
   final VoidCallback onToggleBatchMode;
   final ValueChanged<String> onToggleSelected;
   final VoidCallback onDeleteSelected;
   final VoidCallback onAdd;
+  final VoidCallback onAddLocal;
   final VoidCallback onImport;
   final VoidCallback onPickQrImage;
   final VoidCallback? onScanQr;
@@ -642,6 +795,8 @@ class _InstanceListBody extends StatefulWidget {
   final ValueChanged<InstanceProfile> onEdit;
   final ValueChanged<InstanceProfile> onExport;
   final ValueChanged<InstanceProfile> onExportQr;
+  final ValueChanged<InstanceProfile> onStartLocal;
+  final ValueChanged<InstanceProfile> onStopLocal;
   final ValueChanged<InstanceProfile> onDelete;
 
   @override
@@ -685,6 +840,7 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
               onToggleBatchMode: widget.onToggleBatchMode,
               onDeleteSelected: widget.onDeleteSelected,
               onAdd: widget.onAdd,
+              onAddLocal: widget.onAddLocal,
               onImport: widget.onImport,
               onPickQrImage: widget.onPickQrImage,
               onScanQr: widget.onScanQr,
@@ -699,6 +855,7 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                     padding: const EdgeInsets.all(24),
                     child: _EmptyState(
                       onAdd: widget.onAdd,
+                      onAddLocal: widget.onAddLocal,
                       onImport: widget.onImport,
                       onPickQrImage: widget.onPickQrImage,
                       onScanQr: widget.onScanQr,
@@ -729,6 +886,7 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                   ),
                                   child: _InstanceCard(
                                     profile: profile,
+                                    localState: widget.localStates[profile.id],
                                     batchMode: widget.batchMode,
                                     selected: widget.selectedIds.contains(
                                       profile.id,
@@ -740,6 +898,10 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                     onExport: () => widget.onExport(profile),
                                     onExportQr: () =>
                                         widget.onExportQr(profile),
+                                    onStartLocal: () =>
+                                        widget.onStartLocal(profile),
+                                    onStopLocal: () =>
+                                        widget.onStopLocal(profile),
                                     onDelete: () => widget.onDelete(profile),
                                   ),
                                 );
@@ -785,6 +947,7 @@ class _SectionHeader extends StatelessWidget {
     required this.onToggleBatchMode,
     required this.onDeleteSelected,
     required this.onAdd,
+    required this.onAddLocal,
     required this.onImport,
     required this.onPickQrImage,
     required this.onScanQr,
@@ -798,6 +961,7 @@ class _SectionHeader extends StatelessWidget {
   final VoidCallback onToggleBatchMode;
   final VoidCallback onDeleteSelected;
   final VoidCallback onAdd;
+  final VoidCallback onAddLocal;
   final VoidCallback onImport;
   final VoidCallback onPickQrImage;
   final VoidCallback? onScanQr;
@@ -881,6 +1045,7 @@ class _SectionHeader extends StatelessWidget {
             tooltip: l10n.addOptions,
             onPressed: onAdd,
             onAdd: onAdd,
+            onAddLocal: onAddLocal,
             onImport: onImport,
             onPickQrImage: onPickQrImage,
             onScanQr: onScanQr,
@@ -948,6 +1113,7 @@ class _ImportSplitMenuButton extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     required this.onAdd,
+    this.onAddLocal,
     required this.onImport,
     required this.onPickQrImage,
     required this.onScanQr,
@@ -961,6 +1127,7 @@ class _ImportSplitMenuButton extends StatelessWidget {
   final String tooltip;
   final VoidCallback onPressed;
   final VoidCallback onAdd;
+  final VoidCallback? onAddLocal;
   final VoidCallback onImport;
   final VoidCallback onPickQrImage;
   final VoidCallback? onScanQr;
@@ -984,6 +1151,12 @@ class _ImportSplitMenuButton extends StatelessWidget {
             icon: Icons.add,
             label: l10n.addManually,
             onPressed: onAdd,
+          ),
+        if (onAddLocal != null)
+          AppMenuItemButton(
+            icon: Icons.computer_outlined,
+            label: l10n.addLocalInstance,
+            onPressed: onAddLocal!,
           ),
         AppMenuItemButton(
           icon: Icons.content_paste_go,
@@ -1127,12 +1300,14 @@ class _SplitMenuButton extends StatelessWidget {
 class _EmptyState extends StatelessWidget {
   const _EmptyState({
     required this.onAdd,
+    required this.onAddLocal,
     required this.onImport,
     required this.onPickQrImage,
     required this.onScanQr,
   });
 
   final VoidCallback onAdd;
+  final VoidCallback onAddLocal;
   final VoidCallback onImport;
   final VoidCallback onPickQrImage;
   final VoidCallback? onScanQr;
@@ -1190,6 +1365,7 @@ class _EmptyState extends StatelessWidget {
                       tooltip: l10n.importOptions,
                       onPressed: onImport,
                       onAdd: onAdd,
+                      onAddLocal: onAddLocal,
                       onImport: onImport,
                       onPickQrImage: onPickQrImage,
                       onScanQr: onScanQr,
@@ -1208,6 +1384,7 @@ class _EmptyState extends StatelessWidget {
 class _InstanceCard extends StatelessWidget {
   const _InstanceCard({
     required this.profile,
+    this.localState,
     required this.batchMode,
     required this.selected,
     required this.onToggleSelected,
@@ -1215,10 +1392,13 @@ class _InstanceCard extends StatelessWidget {
     required this.onEdit,
     required this.onExport,
     required this.onExportQr,
+    required this.onStartLocal,
+    required this.onStopLocal,
     required this.onDelete,
   });
 
   final InstanceProfile profile;
+  final LocalInstanceState? localState;
   final bool batchMode;
   final bool selected;
   final VoidCallback onToggleSelected;
@@ -1226,6 +1406,8 @@ class _InstanceCard extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onExport;
   final VoidCallback onExportQr;
+  final VoidCallback onStartLocal;
+  final VoidCallback onStopLocal;
   final VoidCallback onDelete;
 
   @override
@@ -1282,7 +1464,19 @@ class _InstanceCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall,
                     ),
-                    if (profile.autoLogin) ...[
+                    if (profile.isLocal) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          _Tag(label: l10n.localTag),
+                          _Tag(
+                            label: _localStatusLabel(l10n, localState?.status),
+                          ),
+                        ],
+                      ),
+                    ] else if (profile.autoLogin) ...[
                       const SizedBox(height: 6),
                       _Tag(label: l10n.autoLoginTag),
                     ],
@@ -1297,28 +1491,48 @@ class _InstanceCard extends StatelessWidget {
                   tooltip: l10n.moreActions,
                   alignmentOffset: const Offset(anchorWidth - AppMenu.width, 0),
                   menuChildren: [
-                    AppMenuItemButton(
-                      icon: Icons.edit_outlined,
-                      label: l10n.editAction,
-                      onPressed: onEdit,
-                    ),
-                    AppMenuSubmenuButton(
-                      icon: Icons.file_upload_outlined,
-                      label: l10n.exportLabel,
-                      menuChildren: [
+                    if (profile.isLocal) ...[
+                      if (localState?.status ==
+                          LocalInstanceStateStatus.running)
                         AppMenuItemButton(
-                          icon: Icons.content_copy,
-                          label: l10n.exportToClipboard,
-                          onPressed: onExport,
+                          icon: Icons.stop_circle_outlined,
+                          label: l10n.stopLocal,
+                          onPressed: onStopLocal,
                         ),
+                      if (localState == null ||
+                          localState?.status ==
+                              LocalInstanceStateStatus.stopped ||
+                          localState?.status == LocalInstanceStateStatus.error)
                         AppMenuItemButton(
-                          icon: Icons.qr_code_2,
-                          label: l10n.exportAsQrCode,
-                          onPressed: onExportQr,
+                          icon: Icons.play_arrow_outlined,
+                          label: l10n.startLocal,
+                          onPressed: onStartLocal,
                         ),
-                      ],
-                    ),
-                    AppMenu.divider(context),
+                      AppMenu.divider(context),
+                    ] else ...[
+                      AppMenuItemButton(
+                        icon: Icons.edit_outlined,
+                        label: l10n.editAction,
+                        onPressed: onEdit,
+                      ),
+                      AppMenuSubmenuButton(
+                        icon: Icons.file_upload_outlined,
+                        label: l10n.exportLabel,
+                        menuChildren: [
+                          AppMenuItemButton(
+                            icon: Icons.content_copy,
+                            label: l10n.exportToClipboard,
+                            onPressed: onExport,
+                          ),
+                          AppMenuItemButton(
+                            icon: Icons.qr_code_2,
+                            label: l10n.exportAsQrCode,
+                            onPressed: onExportQr,
+                          ),
+                        ],
+                      ),
+                      AppMenu.divider(context),
+                    ],
                     AppMenuItemButton(
                       icon: Icons.delete_outline,
                       label: l10n.delete,
