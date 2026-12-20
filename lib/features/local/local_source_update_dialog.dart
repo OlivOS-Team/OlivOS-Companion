@@ -70,9 +70,14 @@ class _LocalSourceUpdateDialogState
       final store = ref.read(settingsStoreProvider);
       final localSettings = await store.loadLocalStorageSettings();
       final network = await store.loadNetworkSettings();
-      final allTags = await ref
+      var allTags = await ref
           .read(sourceRepositoryProvider)
           .listTags(network: network);
+      if (usesAndroidLocalRuntime) {
+        allTags = allTags
+            .where((tag) => androidVerifiedTags.contains(tag.name))
+            .toList();
+      }
       if (!mounted) return;
       final preferred = preferredTagForChannel(
         allTags,
@@ -100,12 +105,13 @@ class _LocalSourceUpdateDialogState
     if (tag == null) return;
     final l10n = AppLocalizations.of(context);
     final isRelease = _runtimeMode == LocalRuntimeMode.release;
-    final pythonSelection = isRelease
+    final pythonSelection = isRelease || usesAndroidLocalRuntime
         ? null
         : (_useSystemPython
               ? _systemPythonController.text.trim()
               : managedPythonTag(_managedPython));
     if (!isRelease &&
+        !usesAndroidLocalRuntime &&
         _useSystemPython &&
         (pythonSelection == null || pythonSelection.isEmpty)) {
       setState(() => _error = l10n.localSystemPythonPath);
@@ -147,7 +153,9 @@ class _LocalSourceUpdateDialogState
     final currentTag = widget.profile.local?.tag ?? '';
     final currentMode =
         widget.profile.local?.runtimeMode ?? LocalRuntimeMode.source;
-    final description = _runtimeMode != currentMode
+    final description = usesAndroidLocalRuntime
+        ? l10n.localUpdateAndroidDescription
+        : _runtimeMode != currentMode
         ? l10n.localUpdateModeSwitchDescription
         : _runtimeMode == LocalRuntimeMode.release
         ? l10n.localUpdateReleaseDescription

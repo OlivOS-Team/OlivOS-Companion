@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:olivos_companion/core/local_paths.dart';
+import 'package:olivos_companion/core/platform_capabilities.dart';
 import 'package:olivos_companion/data/android_local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
@@ -202,5 +203,20 @@ void main() {
     );
     expect(calls, isEmpty);
     await runtime.dispose();
+  });
+
+  test('包管理仅在非 Android 且非发布成品实例中可用', () {
+    expect(
+      localPackageManagementAvailable(isRelease: false, androidRuntime: true),
+      isFalse,
+    );
+    expect(
+      localPackageManagementAvailable(isRelease: true, androidRuntime: false),
+      isFalse,
+    );
+    expect(
+      localPackageManagementAvailable(isRelease: false, androidRuntime: false),
+      isTrue,
+    );
   });
 }

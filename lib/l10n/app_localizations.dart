@@ -718,6 +718,11 @@ class AppLocalizations {
     'Selecting a new version tag or Python runtime downloads, verifies and '
         'reinstalls dependencies. Instance data is preserved.',
   );
+  String get localUpdateAndroidDescription => _t(
+    '选择新的版本 tag 会重新下载并校验源码快照，实例数据保持不变。',
+    'Selecting a new version tag downloads and verifies the source snapshot. '
+        'Instance data is preserved.',
+  );
   String get localUpdateAction => _t('更新', 'Update');
   String localUpdateDone(String tag) => _t('版本已更新到 $tag', 'Updated to $tag');
   String localUpdateFailed(String detail) =>

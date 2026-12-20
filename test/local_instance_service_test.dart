@@ -894,4 +894,108 @@ void main() {
       'release-$_tag',
     );
   });
+
+  test('Android 完整版允许切换已验证版本且保持内置 Python 环境', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = LocalDirectories(
+      root: temp,
+      sources: Directory(p.join(temp.path, 'sources')),
+      instances: Directory(p.join(temp.path, 'instances')),
+      runtimes: Directory(p.join(temp.path, 'runtimes')),
+      cache: Directory(p.join(temp.path, 'cache')),
+    );
+    final runtimeManager = _RecordingRuntimeManager();
+    final runtime = _RecordingRuntime();
+    addTearDown(runtime.dispose);
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      sourceRepository: SourceRepository(client: _fakeGitHub(requests: [])),
+      runtimeManager: runtimeManager,
+      instanceRuntime: runtime,
+      directoriesResolver: (_) async => directories,
+      isWindows: false,
+      androidRuntimeOverride: true,
+    );
+    final instanceDir = p.join(temp.path, 'instances', 'android-1');
+    final profile = InstanceProfile(
+      id: 'android-1',
+      name: 'Android 实例',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: _tag,
+        sourceDir: p.join(temp.path, 'sources', 'old-tag'),
+        instanceDir: instanceDir,
+        port: 20480,
+        python: 'managed:3.11',
+      ),
+    );
+    await Directory(profile.local!.sourceDir).create(recursive: true);
+    runtime.states['android-1'] = LocalInstanceState(
+      status: LocalInstanceStateStatus.running,
+    );
+    final progress = <LocalDeploymentProgress>[];
+
+    final result = await service.updateInstanceSource(
+      profile: profile,
+      tag: _tag,
+      pythonSelection: 'managed:3.10',
+      runtimeMode: LocalRuntimeMode.source,
+      onProgress: progress.add,
+    );
+
+    expect(result.profile.local?.tag, _tag);
+    expect(result.profile.local?.sourceDir, p.join(temp.path, 'sources', _tag));
+    expect(result.profile.local?.python, 'managed:3.11');
+    expect(result.profile.local?.runtimeMode, LocalRuntimeMode.source);
+    expect(result.snapshot?.tag, _tag);
+    expect(result.wasRunning, isTrue);
+    expect(runtime.stops, ['android-1']);
+    expect(runtimeManager.calls, isEmpty);
+    expect(progress.last.isComplete, isTrue);
+    expect(progress.last.steps.map((step) => step.step).toList(), [
+      LocalDeploymentStep.downloadSource,
+    ]);
+
+    await expectLater(
+      service.updateInstanceSource(
+        profile: profile,
+        tag: '9.9.9-not-verified',
+        runtimeMode: LocalRuntimeMode.source,
+      ),
+      throwsA(
+        isA<LocalInstanceException>().having(
+          (error) => error.message,
+          'message',
+          contains('已验证'),
+        ),
+      ),
+    );
+    await expectLater(
+      service.updateInstanceSource(
+        profile: profile,
+        tag: _tag,
+        runtimeMode: LocalRuntimeMode.release,
+      ),
+      throwsA(
+        isA<LocalInstanceException>().having(
+          (error) => error.message,
+          'message',
+          contains('仅支持源码方式'),
+        ),
+      ),
+    );
+    await expectLater(
+      service.listPackages(profile),
+      throwsA(
+        isA<LocalInstanceException>().having(
+          (error) => error.message,
+          'message',
+          contains('内置固定依赖环境'),
+        ),
+      ),
+    );
+  });
 }

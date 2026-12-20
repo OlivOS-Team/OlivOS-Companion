@@ -65,6 +65,7 @@ class LocalInstanceService {
     Future<int> Function()? portAllocator,
     String Function()? idGenerator,
     bool? isWindows,
+    this.androidRuntimeOverride,
   }) : _settingsStore = settingsStore ?? SettingsStore(),
        _sourceRepository = sourceRepository ?? SourceRepository(),
        _runtimeManager = runtimeManager ?? LocalRuntimeManager(),
@@ -88,10 +89,14 @@ class LocalInstanceService {
   final Future<int> Function() _portAllocator;
   final String Function() _idGenerator;
   final bool _isWindows;
+  final bool? androidRuntimeOverride;
+
+  bool get _usesAndroidLocalRuntime =>
+      androidRuntimeOverride ?? usesAndroidLocalRuntime;
 
   LocalInstanceRuntimeContract get _runtime =>
       instanceRuntime ??
-      (_lazyInstanceRuntime ??= usesAndroidLocalRuntime
+      (_lazyInstanceRuntime ??= _usesAndroidLocalRuntime
           ? AndroidLocalInstanceRuntime()
           : LocalInstanceRuntime(bootstrap: _bootstrap, isWindows: _isWindows));
   LocalInstanceRuntimeContract? _lazyInstanceRuntime;
@@ -171,7 +176,7 @@ class LocalInstanceService {
           releaseExecutable: executable,
         );
       }
-      if (usesAndroidLocalRuntime &&
+      if (_usesAndroidLocalRuntime &&
           !androidVerifiedTags.contains(tag.trim())) {
         throw LocalInstanceException(
           'Android 完整版仅支持已验证的版本 tag：${androidVerifiedTags.join(', ')}',
@@ -217,7 +222,7 @@ class LocalInstanceService {
   Future<bool> requiresDeployment(InstanceProfile profile) async {
     final config = profile.local;
     if (config == null) return false;
-    if (!localInstancesSupported || usesAndroidLocalRuntime) return false;
+    if (!localInstancesSupported || _usesAndroidLocalRuntime) return false;
     final paths = LocalInstancePaths(config);
     if (config.isRelease) {
       final executablePath =
@@ -276,12 +281,12 @@ class LocalInstanceService {
       throw const LocalInstanceException('实例缺少本地配置');
     }
     final tracker = LocalDeploymentProgressTracker(
-      steps: usesAndroidLocalRuntime
+      steps: _usesAndroidLocalRuntime
           ? const [LocalDeploymentStep.startInstance]
           : _desktopDeploymentSteps(config),
       onProgress: onProgress ?? (_) {},
     );
-    if (usesAndroidLocalRuntime) {
+    if (_usesAndroidLocalRuntime) {
       tracker.start(
         LocalDeploymentStep.startInstance,
         detail: 'http://127.0.0.1:${config.port}',
@@ -390,21 +395,13 @@ class LocalInstanceService {
   }
 
   void _ensureDesktopEnvironment([InstanceProfile? profile]) {
-    if (usesAndroidLocalRuntime) {
+    if (_usesAndroidLocalRuntime) {
       throw const LocalInstanceException(
         'Android 本地实例使用内置固定依赖环境，不支持修改 Python 环境',
       );
     }
     if (profile?.local?.isRelease == true) {
       throw const LocalInstanceException('发布成品模式不支持包管理或环境修改');
-    }
-  }
-
-  void _ensureUpdateAllowed() {
-    if (usesAndroidLocalRuntime) {
-      throw const LocalInstanceException(
-        'Android 本地实例使用内置固定依赖环境，不支持修改 Python 环境',
-      );
     }
   }
 
@@ -506,9 +503,14 @@ class LocalInstanceService {
     LocalRuntimeMode? runtimeMode,
     LocalDeploymentProgressCallback? onProgress,
   }) async {
-    _ensureUpdateAllowed();
     final context = await _localContext(profile);
-    final targetMode = runtimeMode ?? context.config.runtimeMode;
+    final isAndroidRuntime = _usesAndroidLocalRuntime;
+    if (isAndroidRuntime && runtimeMode == LocalRuntimeMode.release) {
+      throw const LocalInstanceException('Android 完整版仅支持源码方式运行本地实例');
+    }
+    final targetMode = isAndroidRuntime
+        ? LocalRuntimeMode.source
+        : (runtimeMode ?? context.config.runtimeMode);
     final trimmedTag = tag.trim();
     if (trimmedTag.isEmpty) {
       throw const LocalInstanceException('版本 tag 不能为空');
@@ -517,19 +519,28 @@ class LocalInstanceService {
         !localReleaseAssetsSupported) {
       throw const LocalInstanceException('当前平台不支持发布成品运行方式');
     }
+    if (isAndroidRuntime && !androidVerifiedTags.contains(trimmedTag)) {
+      throw LocalInstanceException(
+        'Android 完整版仅支持已验证的版本 tag：${androidVerifiedTags.join(', ')}',
+      );
+    }
     final requestedPython = pythonSelection?.trim();
-    final newPython = requestedPython != null && requestedPython.isNotEmpty
-        ? requestedPython
-        : (context.config.python.trim().isEmpty
-              ? LocalInstanceConfig.defaultPython
-              : context.config.python);
+    final newPython = isAndroidRuntime
+        ? context.config.python
+        : (requestedPython != null && requestedPython.isNotEmpty
+              ? requestedPython
+              : (context.config.python.trim().isEmpty
+                    ? LocalInstanceConfig.defaultPython
+                    : context.config.python));
     final plannedStepsConfig = context.config.copyWith(
       runtimeMode: targetMode,
       python: targetMode == LocalRuntimeMode.source
           ? newPython
           : context.config.python,
     );
-    final steps = targetMode == LocalRuntimeMode.release
+    final steps = isAndroidRuntime
+        ? const <LocalDeploymentStep>[LocalDeploymentStep.downloadSource]
+        : targetMode == LocalRuntimeMode.release
         ? const <LocalDeploymentStep>[LocalDeploymentStep.downloadRelease]
         : _desktopDeploymentSteps(plannedStepsConfig)
               .where((step) => step != LocalDeploymentStep.startInstance)
@@ -608,6 +619,13 @@ class LocalInstanceService {
         executablePath: null,
       );
       final newProfile = profile.copyWith(local: newConfig);
+      if (isAndroidRuntime) {
+        return LocalInstanceUpdateResult(
+          profile: newProfile,
+          snapshot: snapshot,
+          wasRunning: wasRunning,
+        );
+      }
       final paths = LocalInstancePaths(newConfig);
       if (newConfig.python != context.config.python ||
           context.config.isRelease) {
@@ -732,7 +750,7 @@ class LocalInstanceService {
     if (chosenTag.isEmpty) {
       throw const LocalInstanceException('请选择 OlivOS 版本 tag');
     }
-    if (usesAndroidLocalRuntime) {
+    if (_usesAndroidLocalRuntime) {
       if (targetMode == LocalRuntimeMode.release) {
         throw const LocalInstanceException('Android 完整版仅支持源码方式运行本地实例');
       }

@@ -2221,7 +2221,9 @@ class _InstanceCard extends StatelessWidget {
                           label: l10n.localUpdateSourceAction,
                           onPressed: onUpdateSource,
                         ),
-                        if (profile.local?.isRelease != true)
+                        if (localPackageManagementAvailable(
+                          isRelease: profile.local?.isRelease == true,
+                        ))
                           AppMenuItemButton(
                             icon: Icons.inventory_2_outlined,
                             label: l10n.localPackagesAction,

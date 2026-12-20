@@ -21,3 +21,15 @@ bool get localReleaseAssetsSupported =>
 
 bool get androidRemoteBlocked =>
     Platform.isAndroid && (kOlivOSRemoteBuild || !localInstancesSupported);
+
+/// Whether package management is available for a local instance.
+///
+/// Android full builds use a fixed built-in Python environment and release
+/// instances bundle their own Python, so neither supports package management.
+bool localPackageManagementAvailable({
+  required bool isRelease,
+  bool? androidRuntime,
+}) {
+  final android = androidRuntime ?? usesAndroidLocalRuntime;
+  return !android && !isRelease;
+}
