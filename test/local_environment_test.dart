@@ -110,6 +110,37 @@ void main() {
     expect(args, containsAll(<String>['--booter', '--no-gui']));
     expect(args, containsAll(<String>['./conf/basic.json']));
     expect(args, containsAll(<String>['./conf/config.json']));
+    expect(args, isNot(contains('--lang')));
+    expect(
+      buildOlivOSStartArguments(
+        sourceDir: r'D:\OlivOS\sources\1.0.8-beta.10',
+        paths: paths,
+        language: 'zh-CN',
+      ),
+      [...args, '--lang', 'zh-CN'],
+    );
+  });
+
+  test('源码实例环境变量同样设置 WebUI 监听地址、端口与语言', () {
+    final directories = directoriesAt(Directory(r'D:\OlivOS'));
+
+    final env = buildSourceInstanceEnvironment(
+      directories: directories,
+      port: 20999,
+      language: 'zh-CN',
+    );
+
+    expect(env['OLIVOS_WEBUI_HOST'], '127.0.0.1');
+    expect(env['OLIVOS_WEBUI_PORT'], '20999');
+    expect(env['OLIVOS_LANGUAGE'], 'zh-CN');
+    expect(env['UV_CACHE_DIR'], p.join(r'D:\OlivOS', 'cache', 'uv'));
+
+    final noLanguage = buildSourceInstanceEnvironment(
+      directories: directories,
+      port: 20480,
+    );
+    expect(noLanguage.containsKey('OLIVOS_LANGUAGE'), isFalse);
+    expect(noLanguage['OLIVOS_WEBUI_PORT'], '20480');
   });
 
   test('发布成品启动参数包含 --no-gui 与相对配置路径，可按需附带语言', () {

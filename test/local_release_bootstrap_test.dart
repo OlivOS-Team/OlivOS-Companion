@@ -50,6 +50,22 @@ void main() {
     expect(LocalWebUiAuth.verifyPassword('wrong', authRecord), isFalse);
   });
 
+  test('prepare 保留已有的 basic.json 不生成也不修改', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-release-boot-');
+    addTearDown(() => temp.delete(recursive: true));
+    final paths = pathsIn(temp);
+    await Directory(paths.confDirectory).create(recursive: true);
+    await File(paths.basicConfPath).writeAsString('{"custom":true}');
+
+    await const LocalReleaseBootstrap().prepare(
+      paths: paths,
+      port: 20480,
+      password: 'test-password-123',
+    );
+
+    expect(await File(paths.basicConfPath).readAsString(), '{"custom":true}');
+  });
+
   test('保留已有配置字段并关闭自动更新检查', () async {
     final temp = await Directory.systemTemp.createTemp('olivos-release-boot-');
     addTearDown(() => temp.delete(recursive: true));

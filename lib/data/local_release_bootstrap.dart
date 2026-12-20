@@ -4,7 +4,8 @@ import 'dart:io';
 import '../core/local_instance_paths.dart';
 import 'local_webui_auth.dart';
 
-/// Prepares minimal configuration and WebUI credentials for release builds.
+/// Prepares minimal patch configuration and WebUI credentials for release
+/// builds.
 ///
 /// Release CLI executables use OlivOS's built-in default configuration; the
 /// WebUI host/port and language are supplied through environment variables.

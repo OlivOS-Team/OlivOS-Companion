@@ -40,6 +40,8 @@ WebView2 使用 `LocalAppData`，避免把可写 profile 放进只读的安装�
 
 默认子目录结构：`sources/<tag>/`（源码快照）、`runtimes/`（托管 Python 与 uv）、`cache/`（下载与包缓存）、`instances/<id>/`（`data/`、`venv/`、`logs/`）。
 
+实例配置只持久化 `data/conf/config.json` 中的覆盖项；建立新实例时不再生成 `data/conf/basic.json`，每次启动都以当前运行版本内置的 OlivOS 默认配置为基线，WebUI 监听地址、端口与语言通过启动环境传入。已有实例目录中的 `data/conf/basic.json` 不会被自动修改或迁移，OlivOS 仍会读取它。
+
 ## 迁移行为
 
 - 实例数据从旧版 `SharedPreferences`（`instances.v1`）迁移到 `instances.json`，仅在非便携模式首次读取时执行。

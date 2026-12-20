@@ -119,6 +119,10 @@ void main() {
     final started = <String>[];
     final health = _FakeHealthChecker();
     var stopped = 0;
+    final profile = profileFor();
+    final paths = LocalInstancePaths(profile.local!);
+    await Directory(paths.confDirectory).create(recursive: true);
+    await File(paths.basicConfPath).writeAsString('{"custom":true}');
     final runtime = LocalInstanceRuntime(
       isWindows: false,
       readyTimeout: const Duration(seconds: 1),
@@ -131,6 +135,7 @@ void main() {
               p.join(temp.path, 'instances', 'local-1', 'data'),
             );
             expect(arguments, containsAll(<String>['--booter', '--no-gui']));
+            expect(arguments, containsAll(<String>['--lang', 'zh-CN']));
             expect(
               arguments[1].endsWith(
                 p.join('sources', '1.0.8-beta.10', 'main.py'),
@@ -140,6 +145,13 @@ void main() {
             expect(
               environment?['UV_CACHE_DIR'],
               p.join(temp.path, 'cache', 'uv'),
+            );
+            expect(environment?['OLIVOS_WEBUI_HOST'], '127.0.0.1');
+            expect(environment?['OLIVOS_WEBUI_PORT'], '20480');
+            expect(environment?['OLIVOS_LANGUAGE'], 'zh-CN');
+            expect(
+              File(paths.basicConfPath).readAsStringSync(),
+              '{"custom":true}',
             );
             return process;
           },
@@ -152,7 +164,7 @@ void main() {
     );
 
     await runtime.start(
-      profile: profileFor(),
+      profile: profile,
       pythonExecutable: '/venv/bin/python',
       directories: directories(),
       network: const NetworkSettings(proxyMode: ProxyMode.direct),
@@ -161,6 +173,7 @@ void main() {
     );
 
     expect(started, ['/venv/bin/python']);
+    expect(await File(paths.basicConfPath).readAsString(), '{"custom":true}');
     expect(health.urls, ['http://127.0.0.1:20480']);
     expect(runtime.stateOf('local-1').status, LocalInstanceStateStatus.running);
     expect(runtime.stateOf('local-1').pid, 1234);
@@ -292,7 +305,8 @@ void main() {
       executablePath: p.join(instanceDir, 'runtime', 'OlivOS.exe'),
     );
     final paths = LocalInstancePaths(config);
-    await Directory(paths.dataDirectory).create(recursive: true);
+    await Directory(paths.confDirectory).create(recursive: true);
+    await File(paths.basicConfPath).writeAsString('{"custom":true}');
     final staleMei = Directory(p.join(paths.dataDirectory, '_MEIold'));
     await staleMei.create(recursive: true);
     await File(p.join(staleMei.path, 'stale.bin')).writeAsString('x');
@@ -321,6 +335,10 @@ void main() {
             capturedArguments = arguments;
             capturedEnvironment = environment;
             staleMeiSeenAtStart = staleMei.existsSync();
+            expect(
+              File(paths.basicConfPath).readAsStringSync(),
+              '{"custom":true}',
+            );
             expect(workingDirectory, paths.dataDirectory);
             Directory(p.join(workingDirectory!, '_MEInew')).createSync();
             return process;
@@ -355,7 +373,7 @@ void main() {
     expect(capturedEnvironment?['OLIVOS_WEBUI_PORT'], '20999');
     expect(capturedEnvironment?['OLIVOS_LANGUAGE'], 'zh-CN');
     expect(staleMeiSeenAtStart, isFalse);
-    expect(File(paths.basicConfPath).existsSync(), isFalse);
+    expect(await File(paths.basicConfPath).readAsString(), '{"custom":true}');
     expect(File(paths.bootstrapScriptPath).existsSync(), isFalse);
     final patchConfig = jsonDecode(
       await File(paths.patchConfPath).readAsString(),

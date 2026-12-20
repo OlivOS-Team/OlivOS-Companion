@@ -200,34 +200,11 @@ def _install_compat():
         sys.modules['multiprocessing.util'] = util
 
 
-def _prepare_conf(source_dir, data_dir, port, password, language):
+def _prepare_conf(data_dir, password):
     conf_dir = Path(data_dir) / 'conf'
     conf_dir.mkdir(parents=True, exist_ok=True)
-    from OlivOS.core.boot import bootDataAPI
-
-    basic_path = conf_dir / 'basic.json'
-    data = None
-    if basic_path.exists():
-        try:
-            data = json.loads(basic_path.read_text(encoding='utf-8'))
-        except Exception:
-            data = None
-    if not isinstance(data, dict):
-        data = json.loads(json.dumps(bootDataAPI.default_Conf))
-    models = data.get('models')
-    if isinstance(models, dict):
-        for model in models.values():
-            if isinstance(model, dict) and model.get('type') == 'webUI':
-                server = model.setdefault('server', {})
-                if isinstance(server, dict):
-                    server['host'] = '127.0.0.1'
-                    server['port'] = int(port)
-    if language:
-        system = data.setdefault('system', {})
-        if isinstance(system, dict):
-            system['language'] = language
-    basic_path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=4), encoding='utf-8')
+    # Do not generate or modify conf/basic.json: fresh instances use OlivOS's
+    # built-in defaults, while an existing user-maintained file is preserved.
     patch_path = conf_dir / 'config.json'
     if not patch_path.exists():
         patch_path.write_text(
@@ -287,7 +264,7 @@ def start_instance(source_dir, instance_dir, port, password, language=''):
         if source_dir not in sys.path:
             sys.path.insert(0, source_dir)
         import OlivOS  # noqa: F401
-        _prepare_conf(source_dir, str(data_dir), int(port), password, language)
+        _prepare_conf(str(data_dir), password)
         _patch_proc_mode()
         import importlib.util
 
@@ -295,6 +272,8 @@ def start_instance(source_dir, instance_dir, port, password, language=''):
         spec = importlib.util.spec_from_file_location('olivos_main', main_path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        os.environ['OLIVOS_WEBUI_HOST'] = '127.0.0.1'
+        os.environ['OLIVOS_WEBUI_PORT'] = str(int(port))
         if language:
             os.environ['OLIVOS_LANGUAGE'] = language
         module.main([

@@ -5,7 +5,7 @@ import 'dart:math';
 import '../core/local_instance_paths.dart';
 import 'process_command.dart';
 
-/// Generates the initial OlivOS configuration and WebUI credentials.
+/// Prepares the initial OlivOS patch configuration and WebUI credentials.
 class LocalBootstrap {
   LocalBootstrap({ProcessExecutor? executor})
     : _executor = executor ?? runProcessCommand;
@@ -15,19 +15,19 @@ class LocalBootstrap {
 
   final ProcessExecutor _executor;
 
-  /// Prepares `conf/basic.json`, `conf/config.json` and `conf/webui_auth.json`.
+  /// Prepares `conf/config.json` and `conf/webui_auth.json`.
   ///
-  /// Existing files are preserved except that the WebUI port is updated to
-  /// match [port]. An existing WebUI auth file is kept when it matches
-  /// [password]; otherwise it is reset so taking over an old data directory
-  /// uses the password managed by Companion.
+  /// `conf/basic.json` is neither generated nor modified; if an instance
+  /// already contains one, OlivOS continues to read it as before. An existing
+  /// WebUI auth file is kept when it matches [password]; otherwise it is reset
+  /// so taking over an old data directory uses the password managed by
+  /// Companion.
   Future<void> prepare({
     required LocalInstancePaths paths,
     required String pythonExecutable,
     required String sourceDir,
     required int port,
     required String password,
-    String? language,
     Map<String, String>? environment,
   }) async {
     if (port <= 0 || port > 65535) {
@@ -41,7 +41,7 @@ class LocalBootstrap {
     final result = await _executor(
       ProcessCommand(
         executable: pythonExecutable,
-        arguments: ['-u', scriptFile.path, sourceDir, '$port', language ?? ''],
+        arguments: ['-u', scriptFile.path, sourceDir],
         workingDirectory: paths.dataDirectory,
         environment: environment,
         stdinText: '$password\n',
@@ -82,37 +82,12 @@ class LocalBootstrapException implements Exception {
   String toString() => 'LocalBootstrapException: $message';
 }
 
-/// Runs inside the instance venv. Kept in sync with OlivOS `bootDataAPI` and
-/// `webUI.authAPI` (scrypt auth record).
+/// Runs inside the instance venv. Kept in sync with OlivOS `webUI.authAPI`
+/// (scrypt auth record).
 const localBootstrapScript = r'''
 import json
 import sys
 from pathlib import Path
-
-
-def _load_or_create_basic(conf_dir):
-    from OlivOS.core.boot import bootDataAPI
-
-    basic_path = conf_dir / 'basic.json'
-    data = None
-    if basic_path.exists():
-        try:
-            data = json.loads(basic_path.read_text(encoding='utf-8'))
-        except Exception:
-            data = None
-    if not isinstance(data, dict):
-        data = json.loads(json.dumps(bootDataAPI.default_Conf))
-    models = data.get('models')
-    if isinstance(models, dict):
-        for model in models.values():
-            if isinstance(model, dict) and model.get('type') == 'webUI':
-                server = model.setdefault('server', {})
-                if isinstance(server, dict):
-                    server['port'] = int(sys.argv[2])
-    basic_path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=4),
-        encoding='utf-8',
-    )
 
 
 def _ensure_patch(conf_dir):
@@ -143,8 +118,7 @@ def _ensure_auth(conf_dir):
 
 
 def main():
-    source_dir = sys.argv[1]
-    language = sys.argv[3] if len(sys.argv) > 3 else ''
+    source_dir = sys.argv[1] if len(sys.argv) > 1 else ''
     if source_dir and source_dir not in sys.path:
         sys.path.insert(0, source_dir)
     data_dir = Path.cwd()
@@ -152,20 +126,6 @@ def main():
     conf_dir.mkdir(parents=True, exist_ok=True)
     import OlivOS  # noqa: F401  (initializes paths/constants)
 
-    basic_path = conf_dir / 'basic.json'
-    _load_or_create_basic(conf_dir)
-    if language:
-        try:
-            data = json.loads(basic_path.read_text(encoding='utf-8'))
-            system = data.setdefault('system', {})
-            if isinstance(system, dict):
-                system['language'] = language
-            basic_path.write_text(
-                json.dumps(data, ensure_ascii=False, indent=4),
-                encoding='utf-8',
-            )
-        except Exception:
-            pass
     _ensure_patch(conf_dir)
     _ensure_auth(conf_dir)
     print('OLIVOS_COMPANION_BOOTSTRAP_OK')

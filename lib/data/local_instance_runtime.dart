@@ -276,10 +276,12 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
           language: language,
         );
       } else {
-        env = buildLocalInstanceEnvironment(
+        env = buildSourceInstanceEnvironment(
           directories: directories,
           network: network,
           proxyEndpoint: proxyEndpoint,
+          port: config.port,
+          language: language,
         );
         await _bootstrap.prepare(
           paths: paths,
@@ -287,7 +289,6 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
           sourceDir: config.sourceDir,
           port: config.port,
           password: password,
-          language: language,
           environment: env,
         );
       }
@@ -325,6 +326,7 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         arguments = buildOlivOSStartArguments(
           sourceDir: config.sourceDir,
           paths: paths,
+          language: language,
         );
       }
       final process = await _processStarter(

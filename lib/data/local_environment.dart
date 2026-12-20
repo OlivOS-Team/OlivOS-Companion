@@ -55,10 +55,14 @@ Map<String, String> buildLocalInstanceEnvironment({
 /// Arguments used to launch OlivOS for a local instance.
 ///
 /// Callers must start the process with the instance data directory as cwd so
-/// the relative config paths resolve inside that instance.
+/// the relative config paths resolve inside that instance. `conf/basic.json`
+/// is intentionally not generated: with that path missing, OlivOS uses the
+/// running source version's built-in default configuration and applies only
+/// `conf/config.json` overrides.
 List<String> buildOlivOSStartArguments({
   required String sourceDir,
   required LocalInstancePaths paths,
+  String? language,
 }) {
   return <String>[
     '-u',
@@ -69,6 +73,10 @@ List<String> buildOlivOSStartArguments({
     './conf/basic.json',
     '--patch-conf',
     './conf/config.json',
+    if (language != null && language.trim().isNotEmpty) ...[
+      '--lang',
+      language.trim(),
+    ],
   ];
 }
 
@@ -90,6 +98,19 @@ List<String> buildOlivOSReleaseStartArguments({String? language}) {
   ];
 }
 
+Map<String, String> _withOlivOSRuntimeEnvironment(
+  Map<String, String> env, {
+  required int port,
+  String? language,
+}) {
+  env['OLIVOS_WEBUI_HOST'] = '127.0.0.1';
+  env['OLIVOS_WEBUI_PORT'] = '$port';
+  if (language != null && language.trim().isNotEmpty) {
+    env['OLIVOS_LANGUAGE'] = language.trim();
+  }
+  return env;
+}
+
 /// Environment for a release CLI local instance.
 Map<String, String> buildReleaseInstanceEnvironment({
   required LocalDirectories directories,
@@ -99,18 +120,37 @@ Map<String, String> buildReleaseInstanceEnvironment({
   String? language,
   Map<String, String> extra = const {},
 }) {
-  final env = buildLocalInstanceEnvironment(
-    directories: directories,
-    network: network,
-    proxyEndpoint: proxyEndpoint,
-    extra: extra,
+  return _withOlivOSRuntimeEnvironment(
+    buildLocalInstanceEnvironment(
+      directories: directories,
+      network: network,
+      proxyEndpoint: proxyEndpoint,
+      extra: extra,
+    ),
+    port: port,
+    language: language,
   );
-  env['OLIVOS_WEBUI_HOST'] = '127.0.0.1';
-  env['OLIVOS_WEBUI_PORT'] = '$port';
-  if (language != null && language.trim().isNotEmpty) {
-    env['OLIVOS_LANGUAGE'] = language.trim();
-  }
-  return env;
+}
+
+/// Environment for a source local instance.
+Map<String, String> buildSourceInstanceEnvironment({
+  required LocalDirectories directories,
+  NetworkSettings network = const NetworkSettings(),
+  ProxyEndpoint? proxyEndpoint,
+  required int port,
+  String? language,
+  Map<String, String> extra = const {},
+}) {
+  return _withOlivOSRuntimeEnvironment(
+    buildLocalInstanceEnvironment(
+      directories: directories,
+      network: network,
+      proxyEndpoint: proxyEndpoint,
+      extra: extra,
+    ),
+    port: port,
+    language: language,
+  );
 }
 
 /// Extras passed to `uv pip install` / `pip install` for a source tree.

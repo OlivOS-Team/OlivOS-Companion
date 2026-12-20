@@ -37,7 +37,6 @@ void main() {
       sourceDir: '/sources/1.0.8-beta.10',
       port: 20481,
       password: 'secret-password',
-      language: 'zh-CN',
     );
 
     expect(commands, hasLength(1));
@@ -48,19 +47,41 @@ void main() {
       '-u',
       paths.bootstrapScriptPath,
       '/sources/1.0.8-beta.10',
-      '20481',
-      'zh-CN',
     ]);
     expect(command.stdinText, 'secret-password\n');
     final script = await File(paths.bootstrapScriptPath).readAsString();
     expect(script, contains(LocalBootstrap.successMarker));
-    expect(script, contains('default_Conf'));
+    expect(script, isNot(contains('default_Conf')));
+    expect(script, isNot(contains('basic.json')));
+    expect(script, contains('config.json'));
     expect(script, contains('webui_auth.json'));
     expect(script, contains('authAPI.read_record'));
     expect(script, contains('authAPI.verify'));
     expect(script, contains('overwrite=True'));
     expect(Directory(paths.confDirectory).existsSync(), isTrue);
     expect(Directory(paths.logsDirectory).existsSync(), isTrue);
+  });
+
+  test('prepare 不生成也不改动已有的 basic.json', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-bootstrap-');
+    addTearDown(() => temp.delete(recursive: true));
+    final paths = pathsFor(temp);
+    await Directory(paths.confDirectory).create(recursive: true);
+    await File(paths.basicConfPath).writeAsString('{"custom":true}');
+    final bootstrap = LocalBootstrap(
+      executor: (_) async =>
+          ProcessResult(1, 0, '${LocalBootstrap.successMarker}\n', ''),
+    );
+
+    await bootstrap.prepare(
+      paths: paths,
+      pythonExecutable: '/venv/bin/python',
+      sourceDir: '/sources/1.0.8-beta.10',
+      port: 20480,
+      password: 'secret-password',
+    );
+
+    expect(await File(paths.basicConfPath).readAsString(), '{"custom":true}');
   });
 
   test('prepare 在脚本失败时抛出异常并带上 stderr', () async {

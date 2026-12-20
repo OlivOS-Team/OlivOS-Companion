@@ -172,6 +172,7 @@ void main() {
     expect(manifestJson['version'], 1);
     expect(manifestJson['runtimeMode'], 'source');
     expect(manifestJson['includedRoots'], ['conf', 'plugin', 'data']);
+    expect(manifestJson['excludedPaths'], isNot(contains('conf/basic.json')));
     expect(manifestJson['excludedPaths'], contains('conf/webui_auth.json'));
     await input.close();
 
@@ -241,6 +242,7 @@ void main() {
         _manifestBytes(extra: {'runtimeMode': null}),
       ),
       ArchiveFile.bytes('conf/config.json', utf8.encode('{"ok":true}')),
+      ArchiveFile.bytes('conf/basic.json', utf8.encode('{"legacy":true}')),
       ArchiveFile.bytes('conf/webui_auth.json', utf8.encode('old-auth')),
       ArchiveFile.bytes('conf/webui_token.txt', utf8.encode('old-token')),
       ArchiveFile.bytes('data/webui/listen.json', utf8.encode('{}')),
@@ -249,9 +251,12 @@ void main() {
     final archive = const LocalInstanceDataArchive();
     final info = await archive.inspectArchive(archivePath: archivePath);
     expect(info.manifest.runtimeMode, LocalRuntimeMode.source);
-    expect(info.fileCount, 1);
+    expect(info.fileCount, 2);
     expect(info.skippedCount, 3);
-    expect(info.files, ['conf/config.json']);
+    expect(
+      info.files,
+      unorderedEquals(['conf/config.json', 'conf/basic.json']),
+    );
 
     final extractDir = p.join(temp.path, 'extract');
     await archive.extractArchiveData(
@@ -261,6 +266,10 @@ void main() {
     expect(
       File(p.join(extractDir, 'conf', 'config.json')).existsSync(),
       isTrue,
+    );
+    expect(
+      await File(p.join(extractDir, 'conf', 'basic.json')).readAsString(),
+      '{"legacy":true}',
     );
     expect(
       File(p.join(extractDir, 'conf', 'webui_auth.json')).existsSync(),

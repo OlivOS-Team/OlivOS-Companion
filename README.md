@@ -46,6 +46,7 @@ OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端与本地实例管�
   - 创建时从 GitHub 仅下载选定 tag 的源码归档，并用 GitHub 树 SHA 逐文件校验内容；创建与切换版本时列表同时包含正式版与 beta（预发布）tag，可直接选择；设置中的 stable / beta 渠道仅决定默认推荐和自动检查更新的优先项（没有正式 tag 时会回退到最新 beta tag）。
   - 桌面端每个实例使用独立 venv，默认自动下载 python-build-standalone 的 Python 3.11（可在 3.10～3.15 中选择或使用系统 Python，创建与切换版本时均可选择，不再使用 uv 的托管 Python 版本链接/junction）；Android 完整版使用 Chaquopy 内置 Python 3.10 与固定依赖环境。
   - 桌面三平台支持「发布成品（CLI）」运行方式：从所选 tag 的 GitHub Release 下载官方 CLI PyInstaller 成品（仅走 GitHub API、Release 下载地址及现有代理站，不访问 OlivOS 官方更新源），校验 SHA-256 与大小后解压到实例目录启动，无需源码、uv 或 Python 环境；已有实例可在“切换版本”弹窗中原地切换运行方式与版本。发布成品实例不显示包管理入口，其 WebUI 配置会关闭自动更新检查，且在应用内嵌 WebView 中 OlivOS 的更新按钮显示为不可用；但直接用外部浏览器打开 WebUI 时该入口仍可能存在。
+  - 实例配置只持久化 `conf/config.json` 覆盖项，建立新实例时不再生成 `conf/basic.json`，每次启动使用当前所选 OlivOS 版本的内置默认配置（WebUI 端口/地址与语言通过启动环境传递）；已有实例目录中的 `conf/basic.json` 会原样保留并由 OlivOS 读取，不再自动生成、修改或迁移。
   - 支持实例启动、停止、状态显示、日志查看、版本切换与系统托盘；桌面端多个窗口通过同一个本地实例管理服务共享状态，不会重复启动同一实例。
   - 桌面端源码模式提供包管理：查看包列表、安装/卸载/升级、换源、重建环境、导出 requirements 和查看 venv 占用。
   - 支持将单个本地实例的核心运行数据导出为 `.zip` 数据包（`conf` 排除认证文件、`plugin/app|conf|data` 排除缓存/临时文件、`data` 排除 `webui/listen.json`；不包含 `lib/`、`logfile/`、源码、venv 与发布成品可执行文件）。导入数据包可建立新的本地实例：校验清单与路径安全、要求目标目录为空、自动生成新密码并重置 WebUI 认证，同时立即下载校验所选运行方式的源码快照或 Release CLI 成品；失败会回滚清理，不留下半成品实例。
