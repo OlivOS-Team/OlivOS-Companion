@@ -95,12 +95,35 @@ class LocalRuntimeManager {
           : config.python.trim();
       final managedVersion = managedPythonVersion(selection);
       if (managedVersion != null) {
-        onProgress?.call('Installing Python $managedVersion');
-        await _runUv(uv, ['python', 'install', managedVersion], env: env);
+        var concretePython = await _findInstalledManagedPython(
+          directories,
+          managedVersion,
+        );
+        if (concretePython == null) {
+          onProgress?.call('Installing Python $managedVersion');
+          try {
+            await _runUv(uv, ['python', 'install', managedVersion], env: env);
+          } on LocalRuntimeException {
+            // On Windows under RedirectionGuard (e.g. launched elevated or
+            // from an installer), uv can fail while creating its minor
+            // version junction after the concrete patch directory is ready.
+            concretePython = await _findInstalledManagedPython(
+              directories,
+              managedVersion,
+            );
+            if (concretePython == null) rethrow;
+          }
+          concretePython ??= await _findInstalledManagedPython(
+            directories,
+            managedVersion,
+          );
+        }
+        // Prefer the concrete patch directory so venv creation never needs to
+        // traverse uv's minor version junction/symlink.
         await _runUv(uv, [
           'venv',
           '--python',
-          managedVersion,
+          concretePython ?? managedVersion,
           '--python-preference',
           'only-managed',
           paths.venvDirectory,
@@ -131,6 +154,37 @@ class LocalRuntimeManager {
       onProgress: onProgress,
     );
     return venvPython;
+  }
+
+  /// Locates a concrete managed CPython installation for [version] under the
+  /// managed Python directory, ignoring uv's minor-version junction/symlink.
+  Future<String?> _findInstalledManagedPython(
+    LocalDirectories directories,
+    String version,
+  ) async {
+    final root = Directory(p.join(directories.runtimes.path, 'python'));
+    if (!await root.exists()) return null;
+    final pattern = RegExp('^cpython-${RegExp.escape(version)}\\.(\\d+)-');
+    final candidates = <({int patch, String name})>[];
+    await for (final entity in root.list(followLinks: false)) {
+      if (entity is! Directory) continue;
+      final name = p.basename(entity.path);
+      final match = pattern.firstMatch(name);
+      if (match == null) continue;
+      final patch = int.tryParse(match.group(1) ?? '') ?? 0;
+      candidates.add((patch: patch, name: name));
+    }
+    candidates.sort((a, b) => b.patch.compareTo(a.patch));
+    for (final candidate in candidates) {
+      final directory = Directory(p.join(root.path, candidate.name));
+      final executable = File(
+        _isWindows
+            ? p.join(directory.path, 'python.exe')
+            : p.join(directory.path, 'bin', 'python3'),
+      );
+      if (await executable.exists()) return executable.path;
+    }
+    return null;
   }
 
   Future<({String uv, Map<String, String> env, String python})>

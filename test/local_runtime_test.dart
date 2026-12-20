@@ -179,6 +179,126 @@ void main() {
     );
   });
 
+  test('uv 创建版本链接目录失败但托管 Python 已落盘时回退到具体解释器', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp);
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    final concretePython = File(
+      p.join(
+        directories.runtimes.path,
+        'python',
+        'cpython-3.11.18-linux-x86_64-gnu',
+        'bin',
+        'python3',
+      ),
+    );
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      uvExecutableOverride: '/fake/uv',
+      executor: (command) async {
+        commands.add(command);
+        if (command.arguments.first == 'python') {
+          await concretePython.parent.create(recursive: true);
+          await concretePython.create(recursive: true);
+          return ProcessResult(
+            1,
+            1,
+            '',
+            'error: Failed to create Python minor version link directory',
+          );
+        }
+        if (command.arguments.first == 'venv') {
+          await File(venvPython).create(recursive: true);
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    expect(commands[0].arguments, ['python', 'install', '3.11']);
+    expect(commands[1].arguments, [
+      'venv',
+      '--python',
+      concretePython.path,
+      '--python-preference',
+      'only-managed',
+      paths.venvDirectory,
+    ]);
+    expect(commands[2].arguments.first, 'pip');
+  });
+
+  test('已存在具体托管 Python 时跳过 uv python install 并复用最高补丁版本', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp);
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    final older = File(
+      p.join(
+        directories.runtimes.path,
+        'python',
+        'cpython-3.11.9-linux-x86_64-gnu',
+        'bin',
+        'python3',
+      ),
+    );
+    final newer = File(
+      p.join(
+        directories.runtimes.path,
+        'python',
+        'cpython-3.11.18-linux-x86_64-gnu',
+        'bin',
+        'python3',
+      ),
+    );
+    await older.parent.create(recursive: true);
+    await older.create(recursive: true);
+    await newer.parent.create(recursive: true);
+    await newer.create(recursive: true);
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      uvExecutableOverride: '/fake/uv',
+      executor: (command) async {
+        commands.add(command);
+        if (command.arguments.first == 'venv') {
+          await File(venvPython).create(recursive: true);
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    expect(commands[0].arguments, [
+      'venv',
+      '--python',
+      newer.path,
+      '--python-preference',
+      'only-managed',
+      paths.venvDirectory,
+    ]);
+    expect(commands[1].arguments.first, 'pip');
+  });
+
   test('系统 Python 使用指定解释器创建 venv', () async {
     final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
     addTearDown(() => temp.delete(recursive: true));
