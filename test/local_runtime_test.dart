@@ -281,4 +281,124 @@ void main() {
     expect(runtime, isNotNull);
     expect(const NetworkSettings().proxyMode, ProxyMode.system);
   });
+
+  test('包管理：列出、安装、升级、卸载与导出 requirements', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-packages-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp);
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await File(venvPython).create(recursive: true);
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      uvExecutableOverride: '/fake/uv',
+      executor: (command) async {
+        commands.add(command);
+        if (command.arguments.length >= 2 &&
+            command.arguments[0] == 'pip' &&
+            command.arguments[1] == 'list') {
+          return ProcessResult(
+            1,
+            0,
+            '[{"name":"zeta","version":"1.0"},'
+                '{"name":"Alpha","version":"2.0"}]',
+            '',
+          );
+        }
+        if (command.arguments.length >= 2 &&
+            command.arguments[0] == 'pip' &&
+            command.arguments[1] == 'freeze') {
+          return ProcessResult(1, 0, 'Alpha==2.0\nzeta==1.0\n', '');
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+    const network = NetworkSettings(
+      proxyMode: ProxyMode.direct,
+      pypiIndexUrl: 'https://pypi.tuna.tsinghua.edu.cn/simple',
+    );
+
+    final packages = await runtime.listPackages(
+      paths: paths,
+      directories: directories,
+      network: network,
+    );
+    expect(packages.map((p) => p.name), ['Alpha', 'zeta']);
+    expect(packages.first.version, '2.0');
+    expect(commands.last.arguments, [
+      'pip',
+      'list',
+      '--python',
+      venvPython,
+      '--format',
+      'json',
+    ]);
+    expect(
+      commands.last.environment?['UV_DEFAULT_INDEX'],
+      'https://pypi.tuna.tsinghua.edu.cn/simple',
+    );
+
+    final requirements = await runtime.exportRequirements(
+      paths: paths,
+      directories: directories,
+      network: network,
+    );
+    expect(requirements, contains('Alpha==2.0'));
+
+    await runtime.installPackage(
+      paths: paths,
+      directories: directories,
+      network: network,
+      specifier: 'requests==2.32.0',
+    );
+    expect(commands.last.arguments, [
+      'pip',
+      'install',
+      '--python',
+      venvPython,
+      'requests==2.32.0',
+    ]);
+
+    await runtime.upgradePackage(
+      paths: paths,
+      directories: directories,
+      network: network,
+      specifier: 'requests',
+    );
+    expect(commands.last.arguments, [
+      'pip',
+      'install',
+      '--python',
+      venvPython,
+      '--upgrade',
+      'requests',
+    ]);
+
+    await runtime.uninstallPackage(
+      paths: paths,
+      directories: directories,
+      network: network,
+      package: 'zeta',
+    );
+    expect(commands.last.arguments, [
+      'pip',
+      'uninstall',
+      '--python',
+      venvPython,
+      'zeta',
+    ]);
+  });
+
+  test('目录大小计算递归统计文件字节数', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-size-');
+    addTearDown(() => temp.delete(recursive: true));
+    await Directory(p.join(temp.path, 'a')).create(recursive: true);
+    await File(p.join(temp.path, 'a', 'x')).writeAsBytes([1, 2, 3]);
+    await File(p.join(temp.path, 'y')).writeAsBytes([1, 2]);
+    expect(await directorySizeBytes(temp), 5);
+    expect(await directorySizeBytes(Directory(p.join(temp.path, 'none'))), 0);
+  });
 }

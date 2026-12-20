@@ -23,6 +23,13 @@ class LocalRuntimeException implements Exception {
   String toString() => 'LocalRuntimeException: $message';
 }
 
+class LocalPackageInfo {
+  const LocalPackageInfo({required this.name, required this.version});
+
+  final String name;
+  final String version;
+}
+
 typedef NetworkClientProvider = Future<http.Client> Function(
   NetworkSettings settings,
 );
@@ -124,6 +131,163 @@ class LocalRuntimeManager {
       onProgress: onProgress,
     );
     return venvPython;
+  }
+
+  Future<({String uv, Map<String, String> env, String python})>
+  _packageContext({
+    required LocalInstancePaths paths,
+    required LocalDirectories directories,
+    required NetworkSettings network,
+  }) async {
+    final python = paths.pythonExecutable(isWindows: _isWindows);
+    if (!await File(python).exists()) {
+      throw LocalRuntimeException('Python environment is not ready: $python');
+    }
+    final proxyEndpoint = await resolveProxyEndpoint(network);
+    final env = buildLocalInstanceEnvironment(
+      directories: directories,
+      network: network,
+      proxyEndpoint: proxyEndpoint,
+    );
+    final uv = await _ensureUv(
+      directories: directories,
+      network: network,
+      env: env,
+      onProgress: null,
+    );
+    return (uv: uv, env: env, python: python);
+  }
+
+  Future<List<LocalPackageInfo>> listPackages({
+    required LocalInstancePaths paths,
+    required LocalDirectories directories,
+    NetworkSettings network = const NetworkSettings(),
+  }) async {
+    final context = await _packageContext(
+      paths: paths,
+      directories: directories,
+      network: network,
+    );
+    final output = await _runUv(context.uv, [
+      'pip',
+      'list',
+      '--python',
+      context.python,
+      '--format',
+      'json',
+    ], env: context.env);
+    try {
+      final decoded = jsonDecode(output);
+      if (decoded is! List) {
+        throw const FormatException('Expected a JSON array');
+      }
+      final packages = <LocalPackageInfo>[];
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        final name = item['name'];
+        final version = item['version'];
+        if (name is String && version is String) {
+          packages.add(LocalPackageInfo(name: name, version: version));
+        }
+      }
+      packages.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+      return packages;
+    } catch (error) {
+      throw LocalRuntimeException('Failed to parse package list: $error');
+    }
+  }
+
+  Future<String> exportRequirements({
+    required LocalInstancePaths paths,
+    required LocalDirectories directories,
+    NetworkSettings network = const NetworkSettings(),
+  }) async {
+    final context = await _packageContext(
+      paths: paths,
+      directories: directories,
+      network: network,
+    );
+    return _runUv(context.uv, [
+      'pip',
+      'freeze',
+      '--python',
+      context.python,
+    ], env: context.env);
+  }
+
+  Future<void> installPackage({
+    required LocalInstancePaths paths,
+    required LocalDirectories directories,
+    NetworkSettings network = const NetworkSettings(),
+    required String specifier,
+  }) async {
+    final spec = specifier.trim();
+    if (spec.isEmpty) {
+      throw const LocalRuntimeException('Package specifier must not be empty');
+    }
+    final context = await _packageContext(
+      paths: paths,
+      directories: directories,
+      network: network,
+    );
+    await _runUv(context.uv, [
+      'pip',
+      'install',
+      '--python',
+      context.python,
+      spec,
+    ], env: context.env);
+  }
+
+  Future<void> upgradePackage({
+    required LocalInstancePaths paths,
+    required LocalDirectories directories,
+    NetworkSettings network = const NetworkSettings(),
+    required String specifier,
+  }) async {
+    final spec = specifier.trim();
+    if (spec.isEmpty) {
+      throw const LocalRuntimeException('Package specifier must not be empty');
+    }
+    final context = await _packageContext(
+      paths: paths,
+      directories: directories,
+      network: network,
+    );
+    await _runUv(context.uv, [
+      'pip',
+      'install',
+      '--python',
+      context.python,
+      '--upgrade',
+      spec,
+    ], env: context.env);
+  }
+
+  Future<void> uninstallPackage({
+    required LocalInstancePaths paths,
+    required LocalDirectories directories,
+    NetworkSettings network = const NetworkSettings(),
+    required String package,
+  }) async {
+    final name = package.trim();
+    if (name.isEmpty) {
+      throw const LocalRuntimeException('Package name must not be empty');
+    }
+    final context = await _packageContext(
+      paths: paths,
+      directories: directories,
+      network: network,
+    );
+    await _runUv(context.uv, [
+      'pip',
+      'uninstall',
+      '--python',
+      context.python,
+      name,
+    ], env: context.env);
   }
 
   Future<void> _ensureDependencies({
@@ -302,7 +466,7 @@ class LocalRuntimeManager {
     throw const LocalRuntimeException('uv binary not found in archive');
   }
 
-  Future<void> _runUv(
+  Future<String> _runUv(
     String uv,
     List<String> arguments, {
     required Map<String, String> env,
@@ -321,7 +485,27 @@ class LocalRuntimeManager {
         'uv ${arguments.join(' ')} failed: ${result.stderr}${result.stdout}',
       );
     }
+    return '${result.stdout}';
   }
+}
+
+/// Recursively computes the size of [directory] in bytes.
+Future<int> directorySizeBytes(Directory directory) async {
+  if (!await directory.exists()) return 0;
+  var total = 0;
+  await for (final entity in directory.list(
+    recursive: true,
+    followLinks: false,
+  )) {
+    if (entity is File) {
+      try {
+        total += await entity.length();
+      } catch (_) {
+        // Skip files that disappear or cannot be read.
+      }
+    }
+  }
+  return total;
 }
 
 /// Maps platform/architecture to the release asset name of uv.

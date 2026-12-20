@@ -422,6 +422,70 @@ class AppLocalizations {
       _t('请填写名称和 https:// 开头的地址', 'Enter a name and an https:// URL');
   String get autoFallbackLabel => _t('失败自动回退', 'Automatic fallback');
   String get proxySettingsSection => _t('代理配置', 'Proxy');
+  String get sourceChannelLabel => _t('源码渠道', 'Source channel');
+  String get sourceChannelStable => _t('稳定版（正式 tag）', 'Stable (formal tags)');
+  String get sourceChannelBeta => _t('测试版（预发布 tag）', 'Beta (pre-release tags)');
+  String get autoCheckUpdatesLabel =>
+      _t('自动检查源码更新', 'Check source updates automatically');
+  String get localPackagesAction => _t('包管理', 'Packages');
+  String get localLogsAction => _t('查看日志', 'View logs');
+  String get localUpdateSourceAction => _t('切换源码版本…', 'Switch source tag…');
+  String localPackageManagerTitle(String name) =>
+      _t('包管理 - $name', 'Packages - $name');
+  String localLogsTitle(String name) => _t('$name 的日志', '$name logs');
+  String get localPackagesLoading =>
+      _t('正在读取已安装包…', 'Loading installed packages…');
+  String localPackagesLoadFailed(String detail) =>
+      _t('读取包列表失败：$detail', 'Failed to load packages: $detail');
+  String get localInstallPackageLabel =>
+      _t('包名或 包名==版本', 'Package or package==version');
+  String get localInstallAction => _t('安装', 'Install');
+  String localUninstallConfirm(String name) =>
+      _t('确定从该实例环境卸载 $name？', 'Uninstall $name from this environment?');
+  String get localUpgradeAction => _t('升级', 'Upgrade');
+  String get localUninstallAction => _t('卸载', 'Uninstall');
+  String get localExportRequirements =>
+      _t('导出 requirements', 'Export requirements');
+  String get localRequirementsCopied =>
+      _t('已将 requirements.txt 复制到剪贴板', 'requirements.txt copied');
+  String get localRebuildEnv => _t('重建环境', 'Rebuild environment');
+  String get localRebuildEnvConfirm => _t(
+    '重建会删除当前 venv 并重新安装依赖，确定继续？',
+    'Rebuilding deletes the current venv and reinstalls dependencies. Continue?',
+  );
+  String get localRebuildEnvDone => _t('环境已重建', 'Environment rebuilt');
+  String localRebuildEnvFailed(String detail) =>
+      _t('重建环境失败：$detail', 'Failed to rebuild environment: $detail');
+  String localPackageActionFailed(String detail) =>
+      _t('操作失败：$detail', 'Operation failed: $detail');
+  String get localPackageActionDone => _t('操作完成', 'Done');
+  String localVenvSize(String size) => _t('venv 占用：$size', 'venv size: $size');
+  String localPythonExecutable(String path) =>
+      _t('Python：$path', 'Python: $path');
+  String get localLogsEmpty => _t('暂无日志', 'No logs yet');
+  String get localRefresh => _t('刷新', 'Refresh');
+  String localCurrentTag(String tag) =>
+      _t('当前源码版本：$tag', 'Current source tag: $tag');
+  String localUpdateSourceTitle(String name) =>
+      _t('切换源码版本 - $name', 'Switch source tag - $name');
+  String get localUpdateSourceDescription => _t(
+    '选择新的源码 tag 后会重新下载校验并安装依赖，实例数据保持不变。',
+    'Selecting a new source tag downloads, verifies and reinstalls '
+        'dependencies. Instance data is preserved.',
+  );
+  String get localUpdateAction => _t('更新', 'Update');
+  String localUpdateDone(String tag) =>
+      _t('源码已更新到 $tag', 'Source updated to $tag');
+  String localUpdateFailed(String detail) =>
+      _t('更新源码失败：$detail', 'Failed to update source: $detail');
+  String get localUpdateNoStableTag => _t(
+    '当前没有可用的正式 tag（stable），请切换渠道或选择测试 tag。',
+    'No formal stable tag is available. Switch the channel or pick a beta tag.',
+  );
+  String get localUpdateNoTags => _t('没有可用的 tag', 'No tags available');
+  String localUpdateAvailable(String tag) =>
+      _t('有可用的 OlivOS 源码更新：$tag', 'OlivOS source update available: $tag');
+  String get localUpdateView => _t('查看', 'View');
 
   // Easter egg.
   String easterEggTapsRemaining(int remaining) {

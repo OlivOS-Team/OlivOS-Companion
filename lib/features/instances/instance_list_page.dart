@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/source_channel.dart';
 import '../../core/url_utils.dart';
 import '../../data/config_transfer.dart';
 import '../../data/local_instance_runtime.dart';
@@ -18,7 +19,9 @@ import '../../state/theme_mode_provider.dart';
 import '../../widgets/app_menu.dart';
 import '../about/about_dialog.dart';
 import '../local/local_dialogs.dart';
+import '../local/local_package_dialog.dart';
 import '../local/local_settings_dialog.dart';
+import '../local/local_source_update_dialog.dart';
 import '../qr/qr_code_dialog.dart';
 import '../qr/qr_image_decoder.dart';
 import '../qr/qr_scanner_page.dart';
@@ -52,6 +55,49 @@ class InstanceListPage extends ConsumerStatefulWidget {
 class _InstanceListPageState extends ConsumerState<InstanceListPage> {
   bool _batchMode = false;
   final Set<String> _selectedIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _maybeCheckLocalUpdates();
+    });
+  }
+
+  Future<void> _maybeCheckLocalUpdates() async {
+    try {
+      final profiles = await ref.read(instancesProvider.future);
+      final locals = profiles.where((profile) => profile.isLocal).toList();
+      if (locals.isEmpty) return;
+      final store = ref.read(settingsStoreProvider);
+      final settings = await store.loadLocalStorageSettings();
+      if (!settings.autoCheckUpdates) return;
+      final network = await store.loadNetworkSettings();
+      final tags = await ref
+          .read(sourceRepositoryProvider)
+          .listTags(network: network);
+      final preferred = preferredTagForChannel(tags, settings.sourceChannel);
+      if (preferred == null || !mounted) return;
+      final outdated = locals
+          .where((profile) => profile.local?.tag != preferred.name)
+          .toList();
+      if (outdated.isEmpty || !mounted) return;
+      final l10n = AppLocalizations.of(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(l10n.localUpdateAvailable(preferred.name)),
+          action: SnackBarAction(
+            label: l10n.localUpdateView,
+            onPressed: () {
+              _showLocalSourceUpdateDialog(context, ref, outdated.first);
+            },
+          ),
+        ),
+      );
+    } catch (_) {
+      // Background update checks are best-effort.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -190,6 +236,11 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           onExportQr: (profile) => _exportSingleQr(context, ref, profile),
           onStartLocal: (profile) => _startLocal(context, ref, profile),
           onStopLocal: (profile) => _stopLocal(context, ref, profile),
+          onManagePackages: (profile) =>
+              _showLocalPackagesDialog(context, profile),
+          onUpdateSource: (profile) =>
+              _showLocalSourceUpdateDialog(context, ref, profile),
+          onViewLogs: (profile) => _showLocalLogsDialog(context, profile),
           onDelete: (profile) => _confirmDelete(context, ref, profile),
         ),
       ),
@@ -611,6 +662,42 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     );
   }
 
+  Future<void> _showLocalPackagesDialog(
+    BuildContext context,
+    InstanceProfile profile,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => LocalPackageDialog(profile: profile),
+    );
+  }
+
+  Future<void> _showLocalLogsDialog(
+    BuildContext context,
+    InstanceProfile profile,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => LocalLogsDialog(profile: profile),
+    );
+  }
+
+  Future<void> _showLocalSourceUpdateDialog(
+    BuildContext context,
+    WidgetRef ref,
+    InstanceProfile profile,
+  ) async {
+    final updatedTag = await showDialog<String>(
+      context: context,
+      builder: (_) => LocalSourceUpdateDialog(profile: profile),
+    );
+    if (updatedTag == null || !context.mounted) return;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(l10n.localUpdateDone(updatedTag))));
+  }
+
   Future<void> _startLocal(
     BuildContext context,
     WidgetRef ref,
@@ -775,6 +862,9 @@ class _InstanceListBody extends StatefulWidget {
     required this.onExportQr,
     required this.onStartLocal,
     required this.onStopLocal,
+    required this.onManagePackages,
+    required this.onUpdateSource,
+    required this.onViewLogs,
     required this.onDelete,
   });
 
@@ -798,6 +888,9 @@ class _InstanceListBody extends StatefulWidget {
   final ValueChanged<InstanceProfile> onExportQr;
   final ValueChanged<InstanceProfile> onStartLocal;
   final ValueChanged<InstanceProfile> onStopLocal;
+  final ValueChanged<InstanceProfile> onManagePackages;
+  final ValueChanged<InstanceProfile> onUpdateSource;
+  final ValueChanged<InstanceProfile> onViewLogs;
   final ValueChanged<InstanceProfile> onDelete;
 
   @override
@@ -903,6 +996,12 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                         widget.onStartLocal(profile),
                                     onStopLocal: () =>
                                         widget.onStopLocal(profile),
+                                    onManagePackages: () =>
+                                        widget.onManagePackages(profile),
+                                    onUpdateSource: () =>
+                                        widget.onUpdateSource(profile),
+                                    onViewLogs: () =>
+                                        widget.onViewLogs(profile),
                                     onDelete: () => widget.onDelete(profile),
                                   ),
                                 );
@@ -1395,6 +1494,9 @@ class _InstanceCard extends StatelessWidget {
     required this.onExportQr,
     required this.onStartLocal,
     required this.onStopLocal,
+    required this.onManagePackages,
+    required this.onUpdateSource,
+    required this.onViewLogs,
     required this.onDelete,
   });
 
@@ -1409,6 +1511,9 @@ class _InstanceCard extends StatelessWidget {
   final VoidCallback onExportQr;
   final VoidCallback onStartLocal;
   final VoidCallback onStopLocal;
+  final VoidCallback onManagePackages;
+  final VoidCallback onUpdateSource;
+  final VoidCallback onViewLogs;
   final VoidCallback onDelete;
 
   @override
@@ -1509,6 +1614,21 @@ class _InstanceCard extends StatelessWidget {
                           label: l10n.startLocal,
                           onPressed: onStartLocal,
                         ),
+                      AppMenuItemButton(
+                        icon: Icons.inventory_2_outlined,
+                        label: l10n.localPackagesAction,
+                        onPressed: onManagePackages,
+                      ),
+                      AppMenuItemButton(
+                        icon: Icons.swap_horiz,
+                        label: l10n.localUpdateSourceAction,
+                        onPressed: onUpdateSource,
+                      ),
+                      AppMenuItemButton(
+                        icon: Icons.article_outlined,
+                        label: l10n.localLogsAction,
+                        onPressed: onViewLogs,
+                      ),
                       AppMenu.divider(context),
                     ] else ...[
                       AppMenuItemButton(

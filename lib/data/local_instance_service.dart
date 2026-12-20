@@ -26,6 +26,18 @@ class LocalInstanceCreation {
   final SourceSnapshot snapshot;
 }
 
+class LocalInstanceUpdateResult {
+  const LocalInstanceUpdateResult({
+    required this.profile,
+    required this.snapshot,
+    required this.wasRunning,
+  });
+
+  final InstanceProfile profile;
+  final SourceSnapshot snapshot;
+  final bool wasRunning;
+}
+
 /// High-level orchestration for creating and running local OlivOS instances.
 class LocalInstanceService {
   LocalInstanceService({
@@ -143,6 +155,139 @@ class LocalInstanceService {
       network: network,
       password: password,
       language: language,
+    );
+  }
+
+  Future<
+    ({
+      LocalInstanceConfig config,
+      LocalInstancePaths paths,
+      LocalDirectories directories,
+      NetworkSettings network,
+    })
+  >
+  _localContext(InstanceProfile profile) async {
+    final config = profile.local;
+    if (config == null) {
+      throw const LocalInstanceException('实例缺少本地配置');
+    }
+    final localStorage = await _settingsStore.loadLocalStorageSettings();
+    final network = await _settingsStore.loadNetworkSettings();
+    final directories = await _directoriesResolver(localStorage);
+    return (
+      config: config,
+      paths: LocalInstancePaths(config),
+      directories: directories,
+      network: network,
+    );
+  }
+
+  Future<List<LocalPackageInfo>> listPackages(InstanceProfile profile) async {
+    final context = await _localContext(profile);
+    return _runtimeManager.listPackages(
+      paths: context.paths,
+      directories: context.directories,
+      network: context.network,
+    );
+  }
+
+  Future<String> exportRequirements(InstanceProfile profile) async {
+    final context = await _localContext(profile);
+    return _runtimeManager.exportRequirements(
+      paths: context.paths,
+      directories: context.directories,
+      network: context.network,
+    );
+  }
+
+  Future<void> installPackage(InstanceProfile profile, String specifier) async {
+    final context = await _localContext(profile);
+    await _runtimeManager.installPackage(
+      paths: context.paths,
+      directories: context.directories,
+      network: context.network,
+      specifier: specifier,
+    );
+  }
+
+  Future<void> upgradePackage(InstanceProfile profile, String specifier) async {
+    final context = await _localContext(profile);
+    await _runtimeManager.upgradePackage(
+      paths: context.paths,
+      directories: context.directories,
+      network: context.network,
+      specifier: specifier,
+    );
+  }
+
+  Future<void> uninstallPackage(InstanceProfile profile, String package) async {
+    final context = await _localContext(profile);
+    await _runtimeManager.uninstallPackage(
+      paths: context.paths,
+      directories: context.directories,
+      network: context.network,
+      package: package,
+    );
+  }
+
+  Future<int> venvSizeBytes(InstanceProfile profile) async {
+    final context = await _localContext(profile);
+    return directorySizeBytes(Directory(context.paths.venvDirectory));
+  }
+
+  Future<void> rebuildEnvironment(
+    InstanceProfile profile, {
+    void Function(String message)? onProgress,
+  }) async {
+    final context = await _localContext(profile);
+    final venvDirectory = Directory(context.paths.venvDirectory);
+    if (await venvDirectory.exists()) {
+      await venvDirectory.delete(recursive: true);
+    }
+    await _runtimeManager.prepareEnvironment(
+      paths: context.paths,
+      config: context.config,
+      directories: context.directories,
+      network: context.network,
+      forceDependencies: true,
+      onProgress: onProgress,
+    );
+  }
+
+  Future<LocalInstanceUpdateResult> updateInstanceSource({
+    required InstanceProfile profile,
+    required String tag,
+    void Function(String message)? onProgress,
+  }) async {
+    final context = await _localContext(profile);
+    final state = _runtime.stateOf(profile.id);
+    final wasRunning = state.isRunning;
+    if (state.isRunning || state.isTransitioning) {
+      await _runtime.stop(profile.id);
+    }
+    final snapshot = await _sourceRepository.ensureSnapshot(
+      tag: tag,
+      directories: context.directories,
+      network: context.network,
+      onProgress: onProgress,
+    );
+    final newConfig = context.config.copyWith(
+      tag: snapshot.tag,
+      sourceDir: snapshot.directory,
+    );
+    final newProfile = profile.copyWith(local: newConfig);
+    await _runtimeManager.prepareEnvironment(
+      paths: LocalInstancePaths(newConfig),
+      config: newConfig,
+      directories: context.directories,
+      network: context.network,
+      forceDependencies: true,
+      onProgress: onProgress,
+    );
+    return LocalInstanceUpdateResult(
+      profile: newProfile,
+      snapshot: snapshot,
+      wasRunning: wasRunning,
     );
   }
 

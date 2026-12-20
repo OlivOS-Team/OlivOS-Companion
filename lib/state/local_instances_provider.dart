@@ -91,5 +91,21 @@ class LocalInstanceStatesNotifier
   Future<void> stop(String instanceId) =>
       ref.read(localInstanceServiceProvider).stopInstance(instanceId);
 
+  Future<void> updateSource({
+    required InstanceProfile profile,
+    required String tag,
+    void Function(String message)? onProgress,
+  }) async {
+    final service = ref.read(localInstanceServiceProvider);
+    final result = await service.updateInstanceSource(
+      profile: profile,
+      tag: tag,
+      onProgress: onProgress,
+    );
+    await ref
+        .read(instancesProvider.notifier)
+        .addPreparedProfile(profile: result.profile);
+  }
+
   Future<void> stopAll() => ref.read(localInstanceServiceProvider).stopAll();
 }

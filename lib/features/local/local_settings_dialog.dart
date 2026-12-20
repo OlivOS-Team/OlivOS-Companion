@@ -35,6 +35,8 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
   List<ProxyStation> _stations = builtinProxyStations;
   bool _autoFallback = true;
   String _pypiMirrorId = 'pypi';
+  SourceChannel _sourceChannel = SourceChannel.stable;
+  bool _autoCheckUpdates = true;
 
   @override
   void initState() {
@@ -94,6 +96,8 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
       _autoFallback = network.autoFallback;
       _pypiMirrorId = pypiId;
       _pypiCustomController.text = pypiCustom;
+      _sourceChannel = localStorage.sourceChannel;
+      _autoCheckUpdates = localStorage.autoCheckUpdates;
     });
   }
 
@@ -135,6 +139,8 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
           instancesDir: _instancesController.text.trim(),
           runtimeDir: _runtimeController.text.trim(),
           cacheDir: _cacheController.text.trim(),
+          sourceChannel: _sourceChannel,
+          autoCheckUpdates: _autoCheckUpdates,
         ),
       );
       await store.saveNetworkSettings(
@@ -321,6 +327,38 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                       onChanged: _saving
                           ? null
                           : (value) => setState(() => _autoFallback = value),
+                    ),
+                    DropdownButtonFormField<SourceChannel>(
+                      initialValue: _sourceChannel,
+                      decoration: InputDecoration(
+                        labelText: l10n.sourceChannelLabel,
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: SourceChannel.stable,
+                          child: Text(l10n.sourceChannelStable),
+                        ),
+                        DropdownMenuItem(
+                          value: SourceChannel.beta,
+                          child: Text(l10n.sourceChannelBeta),
+                        ),
+                      ],
+                      onChanged: _saving
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() => _sourceChannel = value);
+                              }
+                            },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(l10n.autoCheckUpdatesLabel),
+                      value: _autoCheckUpdates,
+                      onChanged: _saving
+                          ? null
+                          : (value) =>
+                                setState(() => _autoCheckUpdates = value),
                     ),
                     const SizedBox(height: 4),
                     Text(

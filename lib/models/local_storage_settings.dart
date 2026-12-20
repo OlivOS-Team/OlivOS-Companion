@@ -1,6 +1,9 @@
-/// User overrides for local OlivOS instance directories.
+/// OlivOS source release channel.
+enum SourceChannel { stable, beta }
+
+/// User settings and overrides for local OlivOS instances.
 ///
-/// Null or empty values mean the platform default is used (see
+/// Null or empty paths mean the platform default is used (see
 /// `AppPaths.defaultLocalRootDirectory` and `LocalDirectories.resolve`).
 class LocalStorageSettings {
   const LocalStorageSettings({
@@ -8,12 +11,16 @@ class LocalStorageSettings {
     this.instancesDir,
     this.runtimeDir,
     this.cacheDir,
+    this.sourceChannel = SourceChannel.stable,
+    this.autoCheckUpdates = true,
   });
 
   final String? sourcesDir;
   final String? instancesDir;
   final String? runtimeDir;
   final String? cacheDir;
+  final SourceChannel sourceChannel;
+  final bool autoCheckUpdates;
 
   bool get hasOverrides =>
       _nonEmpty(sourcesDir) != null ||
@@ -26,12 +33,16 @@ class LocalStorageSettings {
     String? instancesDir,
     String? runtimeDir,
     String? cacheDir,
+    SourceChannel? sourceChannel,
+    bool? autoCheckUpdates,
   }) {
     return LocalStorageSettings(
       sourcesDir: sourcesDir ?? this.sourcesDir,
       instancesDir: instancesDir ?? this.instancesDir,
       runtimeDir: runtimeDir ?? this.runtimeDir,
       cacheDir: cacheDir ?? this.cacheDir,
+      sourceChannel: sourceChannel ?? this.sourceChannel,
+      autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
     );
   }
 
@@ -45,6 +56,8 @@ class LocalStorageSettings {
     if (instances != null) json['instancesDir'] = instances;
     if (runtime != null) json['runtimeDir'] = runtime;
     if (cache != null) json['cacheDir'] = cache;
+    json['sourceChannel'] = sourceChannel.name;
+    json['autoCheckUpdates'] = autoCheckUpdates;
     return json;
   }
 
@@ -59,6 +72,12 @@ class LocalStorageSettings {
       instancesDir: read('instancesDir'),
       runtimeDir: read('runtimeDir'),
       cacheDir: read('cacheDir'),
+      sourceChannel: json['sourceChannel'] == SourceChannel.beta.name
+          ? SourceChannel.beta
+          : SourceChannel.stable,
+      autoCheckUpdates: json['autoCheckUpdates'] is bool
+          ? json['autoCheckUpdates'] as bool
+          : true,
     );
   }
 
