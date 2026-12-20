@@ -497,7 +497,7 @@ class AppLocalizations {
       _t('自动检查版本更新', 'Check for updates automatically');
   String get localPackagesAction => _t('包管理', 'Packages');
   String get localLogsAction => _t('查看日志', 'View logs');
-  String get localUpdateSourceAction => _t('切换版本…', 'Switch version…');
+  String get localUpdateSourceAction => _t('切换版本', 'Switch version');
   String localPackageManagerTitle(String name) =>
       _t('包管理 - $name', 'Packages - $name');
   String localLogsTitle(String name) => _t('$name 的日志', '$name logs');
