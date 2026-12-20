@@ -11,6 +11,7 @@ import '../../core/source_channel.dart';
 import '../../data/local_environment.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/instance_profile.dart';
 import '../../models/local_deployment_progress.dart';
 import '../../state/directory_picker_provider.dart';
 import '../../state/local_instances_provider.dart';
@@ -116,6 +117,7 @@ class _LocalInstanceCreateDialogState
   String? _selectedTag;
   String _managedPython = defaultManagedPythonVersion;
   bool _useSystemPython = false;
+  LocalRuntimeMode _runtimeMode = LocalRuntimeMode.source;
   String _defaultInstanceDir = '';
   bool _existingAuthDetected = false;
 
@@ -252,10 +254,13 @@ class _LocalInstanceCreateDialogState
       }
       port = parsed;
     }
-    final pythonSelection = _useSystemPython
-        ? _systemPythonController.text.trim()
-        : 'managed:$_managedPython';
-    if (pythonSelection.isEmpty) {
+    final isRelease = _runtimeMode == LocalRuntimeMode.release;
+    final pythonSelection = isRelease
+        ? ''
+        : (_useSystemPython
+              ? _systemPythonController.text.trim()
+              : 'managed:$_managedPython');
+    if (!isRelease && pythonSelection.isEmpty) {
       setState(() => _error = l10n.localSystemPythonPath);
       return;
     }
@@ -273,6 +278,7 @@ class _LocalInstanceCreateDialogState
             name: _nameController.text,
             tag: tag,
             pythonSelection: pythonSelection,
+            runtimeMode: _runtimeMode,
             port: port,
             instanceDir: _instanceDirController.text.trim().isEmpty
                 ? null
@@ -308,7 +314,9 @@ class _LocalInstanceCreateDialogState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                l10n.localCreateDescription,
+                _runtimeMode == LocalRuntimeMode.release
+                    ? l10n.localCreateReleaseDescription
+                    : l10n.localCreateDescription,
                 style: theme.textTheme.bodySmall,
               ),
               const SizedBox(height: 16),
@@ -320,9 +328,43 @@ class _LocalInstanceCreateDialogState
               const SizedBox(height: 12),
               _buildTagField(l10n),
               const SizedBox(height: 12),
+              if (localReleaseAssetsSupported && !usesAndroidLocalRuntime) ...[
+                DropdownButtonFormField<LocalRuntimeMode>(
+                  key: const Key('local-runtime-mode-dropdown'),
+                  initialValue: _runtimeMode,
+                  isExpanded: true,
+                  style: theme.textTheme.bodyLarge,
+                  decoration: InputDecoration(
+                    labelText: l10n.localRuntimeModeLabel,
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: LocalRuntimeMode.source,
+                      child: Text(l10n.localRuntimeModeSource),
+                    ),
+                    DropdownMenuItem(
+                      value: LocalRuntimeMode.release,
+                      child: Text(l10n.localRuntimeModeRelease),
+                    ),
+                  ],
+                  onChanged: _creating
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setState(() => _runtimeMode = value);
+                          }
+                        },
+                ),
+                const SizedBox(height: 8),
+              ],
               if (usesAndroidLocalRuntime)
                 Text(
                   l10n.androidBuiltInPython,
+                  style: theme.textTheme.bodySmall,
+                )
+              else if (_runtimeMode == LocalRuntimeMode.release)
+                Text(
+                  l10n.localRuntimeModeReleaseHint,
                   style: theme.textTheme.bodySmall,
                 )
               else ...[

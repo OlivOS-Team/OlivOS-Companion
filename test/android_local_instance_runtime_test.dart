@@ -165,4 +165,42 @@ void main() {
     expect(runtime.stateOf('a').status, LocalInstanceStateStatus.error);
     await runtime.dispose();
   });
+
+  test('Android 完整版拒绝发布成品运行方式', () async {
+    final runtime = AndroidLocalInstanceRuntime(
+      healthChecker: _FakeHealthChecker(),
+    );
+    final profile = InstanceProfile(
+      id: 'release',
+      name: '发布成品',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: const LocalInstanceConfig(
+        tag: '1.0.8-beta.10',
+        sourceDir: '',
+        instanceDir: '/inst/release',
+        port: 20480,
+        runtimeMode: LocalRuntimeMode.release,
+        executablePath: '/inst/release/runtime/OlivOS',
+      ),
+    );
+
+    await expectLater(
+      runtime.start(
+        profile: profile,
+        pythonExecutable: '',
+        directories: _directories(),
+        password: 'secret',
+      ),
+      throwsA(
+        isA<LocalInstanceException>().having(
+          (error) => error.message,
+          'message',
+          contains('仅支持源码方式'),
+        ),
+      ),
+    );
+    expect(calls, isEmpty);
+    await runtime.dispose();
+  });
 }

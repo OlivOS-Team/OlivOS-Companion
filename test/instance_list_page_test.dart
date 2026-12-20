@@ -144,6 +144,62 @@ void main() {
     expect(store.profiles.single.name, '新名称');
   });
 
+  testWidgets('发布成品本地实例菜单隐藏包管理并保留切换版本', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'release-1',
+          name: '发布成品实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: '',
+            instanceDir: r'D:\OlivOS\instances\release-1',
+            port: 20480,
+            runtimeMode: LocalRuntimeMode.release,
+            executablePath: r'D:\OlivOS\instances\release-1\runtime\OlivOS.exe',
+          ),
+        ),
+      ],
+    );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('切换版本'), findsOneWidget);
+    expect(find.text('包管理'), findsNothing);
+    expect(find.text('重命名'), findsOneWidget);
+    expect(find.text('删除'), findsOneWidget);
+  });
+
+  testWidgets('源码本地实例菜单保留包管理', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'source-1',
+          name: '源码实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: r'D:\OlivOS\sources\1.0.8-beta.10',
+            instanceDir: r'D:\OlivOS\instances\source-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('切换版本'), findsOneWidget);
+    expect(find.text('包管理'), findsOneWidget);
+  });
+
   testWidgets('远程实例显示远程与自动登录标签', (tester) async {
     final store = MemoryInstanceStore(
       initialProfiles: const [

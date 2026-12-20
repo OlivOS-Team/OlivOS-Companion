@@ -3,6 +3,18 @@ import '../core/url_utils.dart';
 /// Whether an instance points at an existing WebUI or is managed locally.
 enum InstanceKind { remote, local }
 
+/// How a local OlivOS instance obtains its runnable application code.
+enum LocalRuntimeMode {
+  source,
+  release;
+
+  static LocalRuntimeMode parse(Object? value) => value == release.name
+      ? LocalRuntimeMode.release
+      : LocalRuntimeMode.source;
+}
+
+const Object _unset = Object();
+
 /// Configuration for an OlivOS instance managed by this app.
 ///
 /// All paths are stored as absolute paths so moving global defaults does not
@@ -14,6 +26,8 @@ class LocalInstanceConfig {
     required this.instanceDir,
     required this.port,
     this.python = defaultPython,
+    this.runtimeMode = LocalRuntimeMode.source,
+    this.executablePath,
   });
 
   static const defaultPython = 'managed:3.11';
@@ -22,9 +36,10 @@ class LocalInstanceConfig {
   final String tag;
 
   /// Directory of the verified source snapshot used by this instance.
+  /// Empty for release-mode instances.
   final String sourceDir;
 
-  /// Directory holding this instance's data/venv/logs.
+  /// Directory holding this instance's data/venv/runtime/logs.
   final String instanceDir;
 
   /// Local WebUI port on 127.0.0.1.
@@ -33,12 +48,22 @@ class LocalInstanceConfig {
   /// `managed:<version>` for managed CPython, or an absolute interpreter path.
   final String python;
 
+  /// Source-tree runtime or downloaded CLI release executable.
+  final LocalRuntimeMode runtimeMode;
+
+  /// Absolute CLI executable path for [LocalRuntimeMode.release].
+  final String? executablePath;
+
+  bool get isRelease => runtimeMode == LocalRuntimeMode.release;
+
   LocalInstanceConfig copyWith({
     String? tag,
     String? sourceDir,
     String? instanceDir,
     int? port,
     String? python,
+    LocalRuntimeMode? runtimeMode,
+    Object? executablePath = _unset,
   }) {
     return LocalInstanceConfig(
       tag: tag ?? this.tag,
@@ -46,6 +71,10 @@ class LocalInstanceConfig {
       instanceDir: instanceDir ?? this.instanceDir,
       port: port ?? this.port,
       python: python ?? this.python,
+      runtimeMode: runtimeMode ?? this.runtimeMode,
+      executablePath: identical(executablePath, _unset)
+          ? this.executablePath
+          : executablePath as String?,
     );
   }
 
@@ -56,6 +85,8 @@ class LocalInstanceConfig {
       'instanceDir': instanceDir,
       'port': port,
       'python': python,
+      'runtimeMode': runtimeMode.name,
+      'executablePath': ?executablePath,
     };
   }
 
@@ -65,20 +96,27 @@ class LocalInstanceConfig {
     final instanceDir = json['instanceDir'];
     final port = json['port'];
     final python = json['python'];
-    if (tag is! String ||
-        sourceDir is! String ||
-        instanceDir is! String ||
-        port is! int) {
+    final runtimeMode = LocalRuntimeMode.parse(json['runtimeMode']);
+    final executablePath = json['executablePath'];
+    if (tag is! String || instanceDir is! String || port is! int) {
+      throw const FormatException('Invalid local instance configuration');
+    }
+    if (runtimeMode == LocalRuntimeMode.source && sourceDir is! String) {
       throw const FormatException('Invalid local instance configuration');
     }
     return LocalInstanceConfig(
       tag: tag,
-      sourceDir: sourceDir,
+      sourceDir: sourceDir is String ? sourceDir : '',
       instanceDir: instanceDir,
       port: port,
       python: python is String && python.trim().isNotEmpty
           ? python.trim()
           : defaultPython,
+      runtimeMode: runtimeMode,
+      executablePath:
+          executablePath is String && executablePath.trim().isNotEmpty
+          ? executablePath.trim()
+          : null,
     );
   }
 }

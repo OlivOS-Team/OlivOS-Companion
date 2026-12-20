@@ -37,7 +37,7 @@
 
 </div>
 
-OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端与本地实例管理器，用桌面或移动设备快速进入、切换甚至在本机搭建多个 OlivOS 实例。它不修改 OlivOS 源代码：既可以连接已经部署好的远端 OlivOS WebUI，也可以在桌面三平台和 Android 完整版中拉取 OlivOS 官方 tag 源码并在本机运行。Android 远程版（OlivOS Companion Remote / OlivOS 远程托盘）不包含 OlivOS 本体，仅保留远端 WebUI 客户端功能，并使用独立应用 ID 与完整版共存。
+OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端与本地实例管理器，用桌面或移动设备快速进入、切换甚至在本机搭建多个 OlivOS 实例。它不修改 OlivOS 源代码：既可以连接已经部署好的远端 OlivOS WebUI，也可以在桌面三平台和 Android 完整版中拉取 OlivOS 官方 tag 源码并在本机运行，桌面端还可直接下载官方 Release CLI 成品启动。Android 远程版（OlivOS Companion Remote / OlivOS 远程托盘）不包含 OlivOS 本体，仅保留远端 WebUI 客户端功能，并使用独立应用 ID 与完整版共存。
 
 ## 功能
 
@@ -45,8 +45,9 @@ OlivOS Companion 是一个跨平台的 OlivOS WebUI 客户端与本地实例管�
 - **本地 OlivOS 实例**（桌面三平台与 Android 完整版）：
   - 创建时从 GitHub 仅下载选定 tag 的源码归档，并用 GitHub 树 SHA 逐文件校验内容；创建与切换版本时列表同时包含正式版与 beta（预发布）tag，可直接选择；设置中的 stable / beta 渠道仅决定默认推荐和自动检查更新的优先项（没有正式 tag 时会回退到最新 beta tag）。
   - 桌面端每个实例使用独立 venv，默认自动下载 python-build-standalone 的 Python 3.11（可在 3.10～3.15 中选择或使用系统 Python，创建与切换版本时均可选择，不再使用 uv 的托管 Python 版本链接/junction）；Android 完整版使用 Chaquopy 内置 Python 3.10 与固定依赖环境。
+  - 桌面三平台支持「发布成品（CLI）」运行方式：从所选 tag 的 GitHub Release 下载官方 CLI PyInstaller 成品（仅走 GitHub API、Release 下载地址及现有代理站，不访问 OlivOS 官方更新源），校验 SHA-256 与大小后解压到实例目录启动，无需源码、uv 或 Python 环境；已有实例可在“切换版本”弹窗中原地切换运行方式与版本。发布成品实例不显示包管理入口，其 WebUI 配置会关闭自动更新检查，且在应用内嵌 WebView 中 OlivOS 的更新按钮显示为不可用；但直接用外部浏览器打开 WebUI 时该入口仍可能存在。
   - 支持实例启动、停止、状态显示、日志查看、版本切换与系统托盘；桌面端多个窗口通过同一个本地实例管理服务共享状态，不会重复启动同一实例。
-  - 桌面端提供包管理：查看包列表、安装/卸载/升级、换源、重建环境、导出 requirements 和查看 venv 占用。
+  - 桌面端源码模式提供包管理：查看包列表、安装/卸载/升级、换源、重建环境、导出 requirements 和查看 venv 占用。
 - **网络设置**：分为「Python 相关下载」「GitHub 相关下载」「代理配置」三块。可配置 PyPI 镜像站（内置 TUNA/Aliyun/Tencent/USTC 与自定义）；GitHub API 与源码下载共用下载源，支持代理站增删、启用、测速并选用最快站点，以及失败自动回退；代理支持跟随系统、直连或指定 HTTP/HTTPS 代理。
 - **桌面集成**：系统托盘菜单可显示/隐藏主窗口、退出及启停本地实例；关闭窗口可最小化到托盘；有本地实例运行时退出会询问停止还是保留运行；支持开机自启动。同时打开多个 Companion 窗口时只显示一个共享托盘图标（由最先启动的窗口持有，该窗口退出后自动交接给其它窗口）；未持有托盘的窗口关闭时直接按退出流程处理，不会隐藏后无法找回。
 - **界面语言**：内置简体中文与 English，可跟随系统或手动切换。
@@ -91,8 +92,8 @@ Linux 目前为开发预览，已提供 `.deb`、AppImage 和通用 tar.gz；Fla
 
 1. 在实例列表右上角“添加”菜单中选择“创建本地实例”（桌面三平台与 Android 完整版可用；Android 远程版不显示该入口，iOS 不支持）。
 2. 选择版本 tag（默认 stable 渠道；上游目前只有预发布 tag 时可选择 1.0.8-beta.10 等版本）、填写名称与可选端口。
-3. 桌面端默认自动下载 uv 与托管 Python 3.11 并创建独立 venv 安装依赖，也可改用其它托管版本或本机已安装的 Python；Android 完整版仅允许内置白名单中已验证的版本 tag，并使用应用内置的 Python 依赖环境。
-4. 创建完成后点击实例卡片上的启动按钮，就绪后即可进入该本地实例的 WebUI；在实例菜单中可查看日志、切换版本（桌面端）和进行包管理（桌面端）。
+3. 桌面端可在“运行方式”中选择“源码”（默认，自动下载 uv 与托管 Python 3.11 并创建独立 venv 安装依赖，也可改用其它托管版本或本机已安装的 Python）或“发布成品（CLI）”（直接下载所选 tag 的官方 CLI Release 成品并校验）；Android 完整版仅允许内置白名单中已验证的版本 tag，并使用应用内置的 Python 依赖环境。
+4. 创建完成后点击实例卡片上的启动按钮，就绪后即可进入该本地实例的 WebUI；在实例菜单中可查看日志、切换版本（桌面端，可同时切换运行方式），源码模式实例还可进行包管理（桌面端）。
 5. 首次使用本地实例前，建议在“本地实例设置”中按所在网络选择 PyPI 镜像站、GitHub 下载源（可测速）以及代理模式。Windows 上本地实例数据默认保存在安装目录的 `userdata\olivos` 下，安装器已授予当前用户修改权限。
 
 ## 导入与导出

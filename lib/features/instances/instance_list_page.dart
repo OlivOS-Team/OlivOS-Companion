@@ -1974,11 +1974,12 @@ class _InstanceCard extends StatelessWidget {
                           label: l10n.localUpdateSourceAction,
                           onPressed: onUpdateSource,
                         ),
-                        AppMenuItemButton(
-                          icon: Icons.inventory_2_outlined,
-                          label: l10n.localPackagesAction,
-                          onPressed: onManagePackages,
-                        ),
+                        if (profile.local?.isRelease != true)
+                          AppMenuItemButton(
+                            icon: Icons.inventory_2_outlined,
+                            label: l10n.localPackagesAction,
+                            onPressed: onManagePackages,
+                          ),
                       ],
                       AppMenuItemButton(
                         icon: Icons.article_outlined,

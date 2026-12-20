@@ -292,6 +292,7 @@ class LocalRuntimeServiceHost {
             name: params['name'] as String? ?? '',
             tag: params['tag'] as String? ?? '',
             pythonSelection: params['pythonSelection'] as String? ?? '',
+            runtimeMode: LocalRuntimeMode.parse(params['runtimeMode']),
             port: params['port'] is int ? params['port'] as int : null,
             instanceDir: params['instanceDir'] as String?,
             onProgress: onProgress,
@@ -299,7 +300,12 @@ class LocalRuntimeServiceHost {
           return <String, Object?>{
             'profile': creation.profile.toJson(),
             'password': creation.password,
-            'snapshot': encodeSourceSnapshot(creation.snapshot),
+            'snapshot': creation.snapshot == null
+                ? null
+                : encodeSourceSnapshot(creation.snapshot!),
+            'releaseExecutable': creation.releaseExecutable == null
+                ? null
+                : encodeReleaseExecutableInfo(creation.releaseExecutable!),
           };
         });
       case 'startInstance':
@@ -334,11 +340,19 @@ class LocalRuntimeServiceHost {
             profile: profile,
             tag: params['tag'] as String? ?? '',
             pythonSelection: params['pythonSelection'] as String?,
+            runtimeMode: params['runtimeMode'] is String
+                ? LocalRuntimeMode.parse(params['runtimeMode'])
+                : null,
             onProgress: onProgress,
           );
           return <String, Object?>{
             'profile': result.profile.toJson(),
-            'snapshot': encodeSourceSnapshot(result.snapshot),
+            'snapshot': result.snapshot == null
+                ? null
+                : encodeSourceSnapshot(result.snapshot!),
+            'releaseExecutable': result.releaseExecutable == null
+                ? null
+                : encodeReleaseExecutableInfo(result.releaseExecutable!),
             'wasRunning': result.wasRunning,
           };
         });

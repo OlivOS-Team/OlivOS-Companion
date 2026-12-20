@@ -35,10 +35,12 @@ class _LocalSourceUpdateDialogState
   String? _selectedTag;
   String _managedPython = defaultManagedPythonVersion;
   bool _useSystemPython = false;
+  LocalRuntimeMode _runtimeMode = LocalRuntimeMode.source;
 
   @override
   void initState() {
     super.initState();
+    _runtimeMode = widget.profile.local?.runtimeMode ?? LocalRuntimeMode.source;
     final pythonSelection = widget.profile.local?.python.trim() ?? '';
     final managedVersion = managedPythonVersion(pythonSelection);
     if (pythonSelection.isNotEmpty && managedVersion == null) {
@@ -97,10 +99,15 @@ class _LocalSourceUpdateDialogState
     final tag = _selectedTag;
     if (tag == null) return;
     final l10n = AppLocalizations.of(context);
-    final pythonSelection = _useSystemPython
-        ? _systemPythonController.text.trim()
-        : managedPythonTag(_managedPython);
-    if (_useSystemPython && pythonSelection.isEmpty) {
+    final isRelease = _runtimeMode == LocalRuntimeMode.release;
+    final pythonSelection = isRelease
+        ? null
+        : (_useSystemPython
+              ? _systemPythonController.text.trim()
+              : managedPythonTag(_managedPython));
+    if (!isRelease &&
+        _useSystemPython &&
+        (pythonSelection == null || pythonSelection.isEmpty)) {
       setState(() => _error = l10n.localSystemPythonPath);
       return;
     }
@@ -116,6 +123,7 @@ class _LocalSourceUpdateDialogState
             profile: widget.profile,
             tag: tag,
             pythonSelection: pythonSelection,
+            runtimeMode: _runtimeMode,
             onProgress: (progress) {
               if (mounted) {
                 setState(() => _deploymentProgress = progress);
@@ -137,6 +145,13 @@ class _LocalSourceUpdateDialogState
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final currentTag = widget.profile.local?.tag ?? '';
+    final currentMode =
+        widget.profile.local?.runtimeMode ?? LocalRuntimeMode.source;
+    final description = _runtimeMode != currentMode
+        ? l10n.localUpdateModeSwitchDescription
+        : _runtimeMode == LocalRuntimeMode.release
+        ? l10n.localUpdateReleaseDescription
+        : l10n.localUpdateSourceDescription;
     return AlertDialog(
       title: Text(l10n.localUpdateSourceTitle(widget.profile.name)),
       content: SizedBox(
@@ -151,10 +166,7 @@ class _LocalSourceUpdateDialogState
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      l10n.localUpdateSourceDescription,
-                      style: theme.textTheme.bodySmall,
-                    ),
+                    Text(description, style: theme.textTheme.bodySmall),
                     const SizedBox(height: 8),
                     Text(
                       l10n.localCurrentTag(currentTag),
@@ -195,9 +207,44 @@ class _LocalSourceUpdateDialogState
                             : (value) => setState(() => _selectedTag = value),
                       ),
                     const SizedBox(height: 12),
+                    if (localReleaseAssetsSupported &&
+                        !usesAndroidLocalRuntime) ...[
+                      DropdownButtonFormField<LocalRuntimeMode>(
+                        key: const Key('local-update-runtime-mode-dropdown'),
+                        initialValue: _runtimeMode,
+                        isExpanded: true,
+                        style: theme.textTheme.bodyLarge,
+                        decoration: InputDecoration(
+                          labelText: l10n.localRuntimeModeLabel,
+                        ),
+                        items: [
+                          DropdownMenuItem(
+                            value: LocalRuntimeMode.source,
+                            child: Text(l10n.localRuntimeModeSource),
+                          ),
+                          DropdownMenuItem(
+                            value: LocalRuntimeMode.release,
+                            child: Text(l10n.localRuntimeModeRelease),
+                          ),
+                        ],
+                        onChanged: _updating
+                            ? null
+                            : (value) {
+                                if (value != null) {
+                                  setState(() => _runtimeMode = value);
+                                }
+                              },
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     if (usesAndroidLocalRuntime)
                       Text(
                         l10n.androidBuiltInPython,
+                        style: theme.textTheme.bodySmall,
+                      )
+                    else if (_runtimeMode == LocalRuntimeMode.release)
+                      Text(
+                        l10n.localRuntimeModeReleaseHint,
                         style: theme.textTheme.bodySmall,
                       )
                     else ...[

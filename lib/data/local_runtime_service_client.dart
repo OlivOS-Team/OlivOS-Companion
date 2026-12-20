@@ -314,6 +314,7 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     required String name,
     required String tag,
     required String pythonSelection,
+    LocalRuntimeMode runtimeMode = LocalRuntimeMode.source,
     int? port,
     String? instanceDir,
     LocalDeploymentProgressCallback? onProgress,
@@ -323,6 +324,7 @@ class LocalInstanceServiceClient extends LocalInstanceService {
       'name': name,
       'tag': tag,
       'pythonSelection': pythonSelection,
+      'runtimeMode': runtimeMode.name,
       'port': ?port,
       'instanceDir': ?instanceDir,
     }, onProgress: onProgress);
@@ -334,7 +336,10 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     return LocalInstanceCreation(
       profile: InstanceProfile.fromJson(Map<String, dynamic>.from(profileRaw)),
       password: map['password'] as String? ?? '',
-      snapshot: decodeSourceSnapshot(map['snapshot']),
+      snapshot: map['snapshot'] == null
+          ? null
+          : decodeSourceSnapshot(map['snapshot']),
+      releaseExecutable: decodeReleaseExecutableInfo(map['releaseExecutable']),
     );
   }
 
@@ -375,12 +380,14 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     required InstanceProfile profile,
     required String tag,
     String? pythonSelection,
+    LocalRuntimeMode? runtimeMode,
     LocalDeploymentProgressCallback? onProgress,
   }) async {
     final result = await _request('updateInstanceSource', <String, Object?>{
       'profile': profile.toJson(),
       'tag': tag,
       'pythonSelection': ?pythonSelection,
+      'runtimeMode': ?runtimeMode?.name,
     }, onProgress: onProgress);
     final map = result is Map ? Map<String, dynamic>.from(result) : const {};
     final profileRaw = map['profile'];
@@ -389,7 +396,10 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     }
     return LocalInstanceUpdateResult(
       profile: InstanceProfile.fromJson(Map<String, dynamic>.from(profileRaw)),
-      snapshot: decodeSourceSnapshot(map['snapshot']),
+      snapshot: map['snapshot'] == null
+          ? null
+          : decodeSourceSnapshot(map['snapshot']),
+      releaseExecutable: decodeReleaseExecutableInfo(map['releaseExecutable']),
       wasRunning: map['wasRunning'] == true,
     );
   }

@@ -48,6 +48,7 @@ class LocalInstanceStatesNotifier
     required String name,
     required String tag,
     required String pythonSelection,
+    LocalRuntimeMode runtimeMode = LocalRuntimeMode.source,
     int? port,
     String? instanceDir,
     LocalDeploymentProgressCallback? onProgress,
@@ -58,6 +59,7 @@ class LocalInstanceStatesNotifier
       name: name,
       tag: tag,
       pythonSelection: pythonSelection,
+      runtimeMode: runtimeMode,
       port: port,
       instanceDir: instanceDir,
       onProgress: onProgress,
@@ -98,6 +100,7 @@ class LocalInstanceStatesNotifier
     required InstanceProfile profile,
     required String tag,
     String? pythonSelection,
+    LocalRuntimeMode? runtimeMode,
     LocalDeploymentProgressCallback? onProgress,
   }) async {
     final service = ref.read(localInstanceServiceProvider);
@@ -105,6 +108,7 @@ class LocalInstanceStatesNotifier
       profile: profile,
       tag: tag,
       pythonSelection: pythonSelection,
+      runtimeMode: runtimeMode,
       onProgress: onProgress,
     );
     await ref

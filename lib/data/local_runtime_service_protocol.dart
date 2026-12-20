@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../models/local_deployment_progress.dart';
 import 'local_instance_runtime.dart';
+import 'release_assets.dart';
 import 'source_repository.dart';
 
 /// Command-line flag used to start the desktop local runtime service process.
@@ -177,6 +178,44 @@ SourceSnapshot decodeSourceSnapshot(Object? raw) {
         DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
     fileCount: map['fileCount'] is int ? map['fileCount'] as int : 0,
     archiveSha256: map['archiveSha256'] as String? ?? '',
+  );
+}
+
+Map<String, Object?> encodeReleaseExecutableInfo(ReleaseExecutableInfo info) {
+  return <String, Object?>{
+    'tag': info.tag,
+    'assetName': info.assetName,
+    'sha256Digest': info.sha256Digest,
+    'size': info.size,
+    'routeId': info.routeId,
+    'executablePath': info.executablePath,
+  };
+}
+
+ReleaseExecutableInfo? decodeReleaseExecutableInfo(Object? raw) {
+  if (raw is! Map) return null;
+  final map = Map<String, dynamic>.from(raw);
+  final tag = map['tag'];
+  final assetName = map['assetName'];
+  final sha256Digest = map['sha256Digest'];
+  final size = map['size'];
+  final routeId = map['routeId'];
+  final executablePath = map['executablePath'];
+  if (tag is! String ||
+      assetName is! String ||
+      sha256Digest is! String ||
+      size is! int ||
+      routeId is! String ||
+      executablePath is! String) {
+    return null;
+  }
+  return ReleaseExecutableInfo(
+    tag: tag,
+    assetName: assetName,
+    sha256Digest: sha256Digest,
+    size: size,
+    routeId: routeId,
+    executablePath: executablePath,
   );
 }
 

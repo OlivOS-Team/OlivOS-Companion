@@ -57,6 +57,9 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
     if (config == null) {
       throw LocalInstanceException('实例缺少本地配置');
     }
+    if (config.isRelease) {
+      throw const LocalInstanceException('Android 完整版仅支持源码方式运行本地实例');
+    }
     for (final entry in _states.entries) {
       if (entry.key != profile.id &&
           (entry.value.isRunning || entry.value.isTransitioning)) {

@@ -119,6 +119,61 @@ const _webUiThemeBridge = r'''
 })();
 ''';
 
+/// Release-mode instances manage upgrades in Companion; keep WebUI's native
+/// update controls visible but disabled using the WebUI's own `:disabled` style.
+const _webUiDisableUpdateBridge = r'''
+(function () {
+  if (window.__olivosReleaseUpdateDisabled) return;
+  window.__olivosReleaseUpdateDisabled = true;
+  var selectors = [
+    '#check-update',
+    '#update-channel-toggle',
+    '#update-install',
+    '#update-stop'
+  ];
+  function disableControls() {
+    for (var i = 0; i < selectors.length; i++) {
+      var nodes = document.querySelectorAll(selectors[i]);
+      for (var j = 0; j < nodes.length; j++) {
+        var node = nodes[j];
+        if (!node.disabled) node.disabled = true;
+        if (node.getAttribute('aria-disabled') !== 'true') {
+          node.setAttribute('aria-disabled', 'true');
+        }
+      }
+    }
+  }
+  var scheduled = false;
+  function scheduleDisable() {
+    if (scheduled) return;
+    scheduled = true;
+    Promise.resolve().then(function () {
+      scheduled = false;
+      disableControls();
+    });
+  }
+  function blockEvent(event) {
+    var target = event.target;
+    if (!target || !target.closest) return;
+    if (!target.closest(selectors.join(','))) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+  document.addEventListener('click', blockEvent, true);
+  document.addEventListener('keydown', blockEvent, true);
+  new MutationObserver(scheduleDisable).observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['disabled']
+  });
+  disableControls();
+  document.addEventListener('DOMContentLoaded', disableControls);
+  window.addEventListener('load', disableControls);
+  setTimeout(disableControls, 0);
+})();
+''';
+
 /// Easter-egg diagnostics: reports the WebUI's requestAnimationFrame rate.
 const _webUiFpsBridge = r'''
 (function () {
@@ -501,6 +556,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
       token: _token,
       darkMode: Theme.of(context).brightness == Brightness.dark,
     );
+    final isReleaseInstance = widget.profile.local?.isRelease ?? false;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
@@ -552,6 +608,12 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
                                         injectionTime: UserScriptInjectionTime
                                             .AT_DOCUMENT_START,
                                       ),
+                                      if (isReleaseInstance)
+                                        UserScript(
+                                          source: _webUiDisableUpdateBridge,
+                                          injectionTime: UserScriptInjectionTime
+                                              .AT_DOCUMENT_END,
+                                        ),
                                     ]),
                                 onWebViewCreated: (controller) {
                                   _controller = controller;
@@ -604,6 +666,11 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
                                   controller.evaluateJavascript(
                                     source: _webUiThemeBridge,
                                   );
+                                  if (isReleaseInstance) {
+                                    controller.evaluateJavascript(
+                                      source: _webUiDisableUpdateBridge,
+                                    );
+                                  }
                                   if (_diagnosticsEnabled) {
                                     controller.evaluateJavascript(
                                       source: _webUiFpsBridge,

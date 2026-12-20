@@ -1,5 +1,6 @@
 enum LocalDeploymentStep {
   downloadSource,
+  downloadRelease,
   prepareUv,
   downloadPython,
   createVenv,
@@ -264,6 +265,7 @@ class LocalDeploymentProgressTracker implements LocalDeploymentProgressSink {
   double _stepWeight(LocalDeploymentStep step) {
     return switch (step) {
       LocalDeploymentStep.downloadSource => 25,
+      LocalDeploymentStep.downloadRelease => 70,
       LocalDeploymentStep.prepareUv => 5,
       LocalDeploymentStep.downloadPython => 30,
       LocalDeploymentStep.createVenv => 5,

@@ -134,5 +134,117 @@ void main() {
       ),
       findsOneWidget,
     );
+
+    final modeDropdown = find.byKey(
+      const Key('local-update-runtime-mode-dropdown'),
+    );
+    expect(modeDropdown, findsOneWidget);
+    await tester.ensureVisible(modeDropdown);
+    await tester.tap(modeDropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('发布成品（CLI）').last);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('local-update-python-dropdown')), findsNothing);
+    expect(find.text('使用系统 Python'), findsNothing);
+    expect(find.text('切换运行方式会下载并校验目标版本对应的运行文件，实例数据保持不变。'), findsOneWidget);
+    expect(
+      find.textContaining('使用所选版本的 GitHub Release CLI 成品'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('发布成品实例打开版本切换弹窗时隐藏 Python 配置', (tester) async {
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8-beta.10',
+              'commit': {'sha': 'a'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+    const profile = InstanceProfile(
+      id: 'release-1',
+      name: 'test',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: '1.0.8-beta.10',
+        sourceDir: '',
+        instanceDir: '/inst',
+        port: 20480,
+        runtimeMode: LocalRuntimeMode.release,
+        executablePath: '/inst/runtime/OlivOS',
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsStoreProvider.overrideWithValue(_MemorySettingsStore()),
+          sourceRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: MaterialApp(
+          locale: const Locale('zh', 'CN'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: [
+            ...GlobalMaterialLocalizations.delegates,
+            AppLocalizations.delegate,
+          ],
+          theme: buildOlivOSTheme(Brightness.light),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: FilledButton(
+                  key: const Key('open-source-update'),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) =>
+                        const LocalSourceUpdateDialog(profile: profile),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('open-source-update')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final modeDropdown = find.byKey(
+      const Key('local-update-runtime-mode-dropdown'),
+    );
+    expect(modeDropdown, findsOneWidget);
+    expect(
+      find.descendant(of: modeDropdown, matching: find.text('发布成品（CLI）')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('local-update-python-dropdown')), findsNothing);
+    expect(find.text('选择新版本将重新下载并校验 CLI 发布成品，实例数据保持不变。'), findsOneWidget);
+    expect(
+      find.textContaining('使用所选版本的 GitHub Release CLI 成品'),
+      findsOneWidget,
+    );
+
+    await tester.ensureVisible(modeDropdown);
+    await tester.tap(modeDropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('源码').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('local-update-python-dropdown')),
+      findsOneWidget,
+    );
+    expect(find.text('切换运行方式会下载并校验目标版本对应的运行文件，实例数据保持不变。'), findsOneWidget);
   });
 }

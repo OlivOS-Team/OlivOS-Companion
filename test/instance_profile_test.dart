@@ -96,4 +96,67 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('旧版本地配置默认按源码方式解析', () {
+    final config = LocalInstanceConfig.fromJson(<String, dynamic>{
+      'tag': '1.0.8-beta.10',
+      'sourceDir': r'D:\OlivOS\sources\1.0.8-beta.10',
+      'instanceDir': r'D:\OlivOS\instances\local-1',
+      'port': 20480,
+    });
+
+    expect(config.runtimeMode, LocalRuntimeMode.source);
+    expect(config.isRelease, isFalse);
+    expect(config.executablePath, isNull);
+  });
+
+  test('发布成品配置可往返序列化且允许缺少源码目录', () {
+    const config = LocalInstanceConfig(
+      tag: '1.0.8-beta.10',
+      sourceDir: '',
+      instanceDir: '/inst',
+      port: 20480,
+      runtimeMode: LocalRuntimeMode.release,
+      executablePath: '/inst/runtime/OlivOS',
+    );
+
+    final restored = LocalInstanceConfig.fromJson(
+      Map<String, dynamic>.from(config.toJson()),
+    );
+
+    expect(restored.runtimeMode, LocalRuntimeMode.release);
+    expect(restored.isRelease, isTrue);
+    expect(restored.sourceDir, '');
+    expect(restored.executablePath, '/inst/runtime/OlivOS');
+  });
+
+  test('发布成品配置允许省略可执行路径并由实例目录推导', () {
+    final config = LocalInstanceConfig.fromJson(<String, dynamic>{
+      'tag': '1.0.8-beta.10',
+      'instanceDir': '/inst',
+      'port': 20480,
+      'runtimeMode': 'release',
+    });
+
+    expect(config.runtimeMode, LocalRuntimeMode.release);
+    expect(config.sourceDir, '');
+    expect(config.executablePath, isNull);
+    expect(config.toJson().containsKey('executablePath'), isFalse);
+  });
+
+  test('copyWith 支持清空可执行路径', () {
+    const config = LocalInstanceConfig(
+      tag: '1.0.8-beta.10',
+      sourceDir: '',
+      instanceDir: '/inst',
+      port: 20480,
+      runtimeMode: LocalRuntimeMode.release,
+      executablePath: '/inst/runtime/OlivOS',
+    );
+
+    final cleared = config.copyWith(executablePath: null);
+
+    expect(cleared.executablePath, isNull);
+    expect(config.executablePath, '/inst/runtime/OlivOS');
+  });
 }

@@ -112,6 +112,67 @@ void main() {
     expect(args, containsAll(<String>['./conf/config.json']));
   });
 
+  test('发布成品启动参数包含 --no-gui 与相对配置路径，可按需附带语言', () {
+    final base = buildOlivOSReleaseStartArguments();
+    expect(base, [
+      '--no-gui',
+      '--basic-conf',
+      './conf/basic.json',
+      '--patch-conf',
+      './conf/config.json',
+    ]);
+    expect(buildOlivOSReleaseStartArguments(language: 'zh-CN'), [
+      ...base,
+      '--lang',
+      'zh-CN',
+    ]);
+    expect(buildOlivOSReleaseStartArguments(language: '  '), base);
+  });
+
+  test('发布成品环境变量设置 WebUI 监听地址、端口与语言', () {
+    final directories = directoriesAt(Directory(r'D:\OlivOS'));
+
+    final env = buildReleaseInstanceEnvironment(
+      directories: directories,
+      port: 20999,
+      language: 'zh-CN',
+    );
+
+    expect(env['OLIVOS_WEBUI_HOST'], '127.0.0.1');
+    expect(env['OLIVOS_WEBUI_PORT'], '20999');
+    expect(env['OLIVOS_LANGUAGE'], 'zh-CN');
+    expect(env['UV_CACHE_DIR'], p.join(r'D:\OlivOS', 'cache', 'uv'));
+
+    final noLanguage = buildReleaseInstanceEnvironment(
+      directories: directories,
+      port: 20480,
+    );
+    expect(noLanguage.containsKey('OLIVOS_LANGUAGE'), isFalse);
+    expect(noLanguage['OLIVOS_WEBUI_PORT'], '20480');
+  });
+
+  test('清理 _MEI 临时目录时只删除匹配目录', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-mei-');
+    addTearDown(() => temp.delete(recursive: true));
+    final staleOne = Directory(p.join(temp.path, '_MEI12345'));
+    await staleOne.create(recursive: true);
+    await File(p.join(staleOne.path, 'lib.bin')).writeAsString('x');
+    final staleTwo = Directory(p.join(temp.path, '_MEIabcde'));
+    await staleTwo.create(recursive: true);
+    final keepDir = Directory(p.join(temp.path, 'keep'));
+    await keepDir.create(recursive: true);
+    final keepFile = File(p.join(temp.path, '_MEI_not_a_dir'));
+    await keepFile.writeAsString('keep');
+
+    await cleanupMeiTempDirectories(temp.path);
+
+    expect(await staleOne.exists(), isFalse);
+    expect(await staleTwo.exists(), isFalse);
+    expect(await keepDir.exists(), isTrue);
+    expect(await keepFile.exists(), isTrue);
+    await cleanupMeiTempDirectories(p.join(temp.path, 'missing'));
+  });
+
   test('各平台依赖组合与 Python 选择解析', () {
     expect(dependencyExtrasForPlatform(isWindows: true), ['win', 'extend']);
     expect(dependencyExtrasForPlatform(isWindows: false), ['extend']);

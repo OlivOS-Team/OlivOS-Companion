@@ -358,10 +358,38 @@ class AppLocalizations {
   String get localRenameEmptyError =>
       _t('实例名称不能为空', 'Instance name must not be empty');
   String get localCreateTitle => _t('创建本地实例', 'Create local instance');
+  String get localRuntimeModeLabel => _t('运行方式', 'Runtime');
+  String get localRuntimeModeSource => _t('源码', 'Source');
+  String get localRuntimeModeRelease => _t('发布成品（CLI）', 'Release build (CLI)');
+  String get localRuntimeModeReleaseHint => _t(
+    '使用所选版本的 GitHub Release CLI 成品（内置 Python 与依赖），无需下载源码和配置 Python；不支持包管理。',
+    'Uses the selected GitHub Release CLI build (bundled Python and '
+        'dependencies) without source or Python setup; package management is '
+        'unavailable.',
+  );
+  String get localReleaseAssetsUnsupported => _t(
+    '当前平台不支持发布成品运行方式',
+    'Release build runtime is not supported on this platform',
+  );
+  String get localUpdateReleaseDescription => _t(
+    '选择新版本将重新下载并校验 CLI 发布成品，实例数据保持不变。',
+    'Selecting a new version downloads and verifies the CLI release build. '
+        'Instance data is preserved.',
+  );
+  String get localUpdateModeSwitchDescription => _t(
+    '切换运行方式会下载并校验目标版本对应的运行文件，实例数据保持不变。',
+    'Switching runtime downloads and verifies the selected version files. '
+        'Instance data is preserved.',
+  );
   String get localCreateDescription => _t(
     '从 GitHub 下载所选版本的 OlivOS 源码，并创建独立的 Python 环境与数据目录。',
     'Download the selected OlivOS version (tag) from GitHub and create an '
         'isolated Python environment and data directory.',
+  );
+  String get localCreateReleaseDescription => _t(
+    '从 GitHub 下载所选版本的 OlivOS CLI 发布成品并创建独立数据目录，无需下载源码或配置 Python。',
+    'Download the selected OlivOS CLI release build from GitHub and create an '
+        'isolated data directory without source or Python setup.',
   );
   String get localNameLabel => _t('实例名称（可选）', 'Instance name (optional)');
   String get localTagLabel => _t('OlivOS 版本（tag）', 'OlivOS version (tag)');
@@ -402,6 +430,8 @@ class AppLocalizations {
       _t('已完成 $done/$total 步', '$done of $total steps done');
   String get localDeployStepDownloadSource =>
       _t('下载 OlivOS', 'Download OlivOS');
+  String get localDeployStepDownloadRelease =>
+      _t('下载发布成品', 'Download release build');
   String get localDeployStepPrepareUv => _t('准备 uv', 'Prepare uv');
   String get localDeployStepDownloadPython =>
       _t('下载 Python', 'Download Python');

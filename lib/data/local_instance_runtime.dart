@@ -6,10 +6,12 @@ import 'package:http/http.dart' as http;
 
 import '../core/local_instance_paths.dart';
 import '../core/local_paths.dart';
+import '../core/platform_capabilities.dart';
 import '../models/instance_profile.dart';
 import '../models/network_settings.dart';
 import 'local_bootstrap.dart';
 import 'local_environment.dart';
+import 'local_release_bootstrap.dart';
 import 'network_client.dart';
 
 enum LocalInstanceStateStatus {
@@ -177,6 +179,7 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
     InstanceHealthChecker? healthChecker,
     ProcessTreeStopper? processTreeStopper,
     LocalBootstrap? bootstrap,
+    LocalReleaseBootstrap? releaseBootstrap,
     this.readyTimeout = const Duration(seconds: 120),
     this.pollInterval = const Duration(milliseconds: 500),
     bool? isWindows,
@@ -184,18 +187,21 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
        _healthChecker = healthChecker ?? HttpInstanceHealthChecker(),
        _processTreeStopper = processTreeStopper ?? _defaultProcessTreeStopper,
        _bootstrap = bootstrap ?? LocalBootstrap(),
+       _releaseBootstrap = releaseBootstrap ?? const LocalReleaseBootstrap(),
        _isWindows = isWindows ?? Platform.isWindows;
 
   final ProcessStarter _processStarter;
   final InstanceHealthChecker _healthChecker;
   final ProcessTreeStopper _processTreeStopper;
   final LocalBootstrap _bootstrap;
+  final LocalReleaseBootstrap _releaseBootstrap;
   final Duration readyTimeout;
   final Duration pollInterval;
   final bool _isWindows;
 
   final Map<String, LocalInstanceState> _states = {};
   final Map<String, Process> _processes = {};
+  final Map<String, LocalInstanceConfig> _configs = {};
   final Map<String, _LogCapture> _logCaptures = {};
   final StreamController<Map<String, LocalInstanceState>> _stateController =
       StreamController<Map<String, LocalInstanceState>>.broadcast();
@@ -241,7 +247,11 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
       throw LocalInstanceException('Instance ${profile.id} is already running');
     }
     final paths = LocalInstancePaths(config);
+    final isRelease = config.isRelease;
     try {
+      if (isRelease && !localReleaseAssetsSupported) {
+        throw const LocalInstanceException('当前平台不支持发布成品运行方式');
+      }
       _setState(
         profile.id,
         const LocalInstanceState(
@@ -250,20 +260,37 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         ),
       );
       final proxyEndpoint = await resolveProxyEndpoint(network);
-      final env = buildLocalInstanceEnvironment(
-        directories: directories,
-        network: network,
-        proxyEndpoint: proxyEndpoint,
-      );
-      await _bootstrap.prepare(
-        paths: paths,
-        pythonExecutable: pythonExecutable,
-        sourceDir: config.sourceDir,
-        port: config.port,
-        password: password,
-        language: language,
-        environment: env,
-      );
+      final Map<String, String> env;
+      if (isRelease) {
+        env = buildReleaseInstanceEnvironment(
+          directories: directories,
+          network: network,
+          proxyEndpoint: proxyEndpoint,
+          port: config.port,
+          language: language,
+        );
+        await _releaseBootstrap.prepare(
+          paths: paths,
+          port: config.port,
+          password: password,
+          language: language,
+        );
+      } else {
+        env = buildLocalInstanceEnvironment(
+          directories: directories,
+          network: network,
+          proxyEndpoint: proxyEndpoint,
+        );
+        await _bootstrap.prepare(
+          paths: paths,
+          pythonExecutable: pythonExecutable,
+          sourceDir: config.sourceDir,
+          port: config.port,
+          password: password,
+          language: language,
+          environment: env,
+        );
+      }
 
       _setState(
         profile.id,
@@ -273,13 +300,41 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         ),
       );
       await Directory(paths.logsDirectory).create(recursive: true);
+      final String executable;
+      final List<String> arguments;
+      if (isRelease) {
+        final configuredPath = config.executablePath?.trim();
+        executable = configuredPath != null && configuredPath.isNotEmpty
+            ? configuredPath
+            : paths.releaseExecutablePath(isWindows: _isWindows);
+        if (!await File(executable).exists()) {
+          final message = 'Release executable is missing: $executable';
+          _setState(
+            profile.id,
+            LocalInstanceState(
+              status: LocalInstanceStateStatus.error,
+              error: message,
+            ),
+          );
+          throw LocalInstanceException(message);
+        }
+        await cleanupMeiTempDirectories(paths.dataDirectory);
+        arguments = buildOlivOSReleaseStartArguments(language: language);
+      } else {
+        executable = pythonExecutable;
+        arguments = buildOlivOSStartArguments(
+          sourceDir: config.sourceDir,
+          paths: paths,
+        );
+      }
       final process = await _processStarter(
-        pythonExecutable,
-        buildOlivOSStartArguments(sourceDir: config.sourceDir, paths: paths),
+        executable,
+        arguments,
         workingDirectory: paths.dataDirectory,
         environment: env,
       );
       _processes[profile.id] = process;
+      _configs[profile.id] = config;
       final capture = _LogCapture(
         instanceId: profile.id,
         logFile: File(paths.logFilePath),
@@ -329,7 +384,11 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         await stderrSub.cancel();
         await capture.close();
         _processes.remove(profile.id);
+        _configs.remove(profile.id);
         _logCaptures.remove(profile.id);
+        if (isRelease) {
+          await cleanupMeiTempDirectories(paths.dataDirectory);
+        }
         final detail = exited
             ? 'OlivOS exited before becoming ready (exit $exitCode)'
             : 'Timed out waiting for OlivOS WebUI';
@@ -362,7 +421,11 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
           await capture.close();
           if (_processes[profile.id] != process) return;
           _processes.remove(profile.id);
+          _configs.remove(profile.id);
           _logCaptures.remove(profile.id);
+          if (isRelease) {
+            await cleanupMeiTempDirectories(paths.dataDirectory);
+          }
           final current = stateOf(profile.id);
           if (current.status == LocalInstanceStateStatus.stopping ||
               current.status == LocalInstanceStateStatus.stopped) {
@@ -399,6 +462,7 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
   Future<void> stop(String instanceId) async {
     final process = _processes[instanceId];
     if (process == null) {
+      _configs.remove(instanceId);
       _setState(instanceId, LocalInstanceState.stopped);
       return;
     }
@@ -415,8 +479,14 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
       process.kill();
     }
     _processes.remove(instanceId);
+    final config = _configs.remove(instanceId);
     final capture = _logCaptures.remove(instanceId);
     if (capture != null) await capture.close();
+    if (config?.isRelease == true) {
+      await cleanupMeiTempDirectories(
+        LocalInstancePaths(config!).dataDirectory,
+      );
+    }
     _setState(instanceId, LocalInstanceState.stopped);
   }
 

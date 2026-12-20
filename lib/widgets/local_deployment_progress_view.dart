@@ -224,6 +224,8 @@ class LocalDeploymentProgressView extends StatelessWidget {
   String _stepLabel(AppLocalizations l10n, LocalDeploymentStep step) {
     return switch (step) {
       LocalDeploymentStep.downloadSource => l10n.localDeployStepDownloadSource,
+      LocalDeploymentStep.downloadRelease =>
+        l10n.localDeployStepDownloadRelease,
       LocalDeploymentStep.prepareUv => l10n.localDeployStepPrepareUv,
       LocalDeploymentStep.downloadPython => l10n.localDeployStepDownloadPython,
       LocalDeploymentStep.createVenv => l10n.localDeployStepCreateVenv,

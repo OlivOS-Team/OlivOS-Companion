@@ -22,6 +22,14 @@ class LocalInstancePaths {
 
   String get venvDirectory => p.join(root, 'venv');
 
+  String get runtimeDirectory => p.join(root, 'runtime');
+
+  String get releaseMetadataPath => p.join(runtimeDirectory, 'metadata.json');
+
+  String releaseExecutablePath({required bool isWindows}) {
+    return p.join(runtimeDirectory, isWindows ? 'OlivOS.exe' : 'OlivOS');
+  }
+
   String get logsDirectory => p.join(root, 'logs');
 
   String get logFilePath => p.join(logsDirectory, 'instance.log');

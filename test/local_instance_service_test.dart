@@ -13,6 +13,7 @@ import 'package:olivos_companion/core/local_paths.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_service.dart';
 import 'package:olivos_companion/data/local_runtime.dart';
+import 'package:olivos_companion/data/release_assets.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/data/source_repository.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
@@ -141,6 +142,123 @@ class _RecordingRuntimeManager extends LocalRuntimeManager {
   }
 }
 
+class _FakeReleaseAssets extends ReleaseAssetRepository {
+  _FakeReleaseAssets({this.failMessage})
+    : super(isWindows: false, isMacOS: false, abi: Abi.linuxX64);
+
+  final String? failMessage;
+  final calls = <String>[];
+  void Function()? onInstall;
+
+  @override
+  Future<ReleaseExecutableInfo> ensureExecutable({
+    required String tag,
+    required LocalInstancePaths paths,
+    required LocalDirectories directories,
+    NetworkSettings network = const NetworkSettings(),
+    bool force = false,
+    Future<void> Function()? beforeInstall,
+    LocalDeploymentProgressSink? progress,
+  }) async {
+    calls.add(tag);
+    progress?.start(
+      LocalDeploymentStep.downloadRelease,
+      progress: 0.5,
+      detail: tag,
+    );
+    if (failMessage != null) {
+      progress?.fail(LocalDeploymentStep.downloadRelease, detail: failMessage);
+      throw ReleaseAssetException(failMessage!);
+    }
+    if (beforeInstall != null) await beforeInstall();
+    onInstall?.call();
+    final executablePath = paths.releaseExecutablePath(isWindows: false);
+    await Directory(p.dirname(executablePath)).create(recursive: true);
+    await File(executablePath).writeAsString('release-$tag');
+    await File(paths.releaseMetadataPath).writeAsString(
+      jsonEncode({
+        'version': 1,
+        'tag': tag,
+        'assetName': 'OlivOS-Linux.zip',
+        'sha256': 'a' * 64,
+        'size': 10,
+        'platform': 'linux-x64',
+        'routeId': 'direct',
+        'executableName': 'OlivOS',
+        'installedAt': DateTime.now().toUtc().toIso8601String(),
+      }),
+    );
+    progress?.complete(LocalDeploymentStep.downloadRelease, detail: tag);
+    return ReleaseExecutableInfo(
+      tag: tag,
+      assetName: 'OlivOS-Linux.zip',
+      sha256Digest: 'a' * 64,
+      size: 10,
+      routeId: 'direct',
+      executablePath: executablePath,
+    );
+  }
+}
+
+class _RecordingRuntime extends _FakeRuntime {
+  final starts =
+      <
+        ({
+          InstanceProfile profile,
+          String pythonExecutable,
+          String? language,
+          String password,
+        })
+      >[];
+  final stops = <String>[];
+  final Map<String, LocalInstanceState> states = {};
+  void Function(String instanceId)? onStop;
+
+  @override
+  LocalInstanceState stateOf(String instanceId) =>
+      states[instanceId] ?? LocalInstanceState.stopped;
+
+  @override
+  Future<void> start({
+    required InstanceProfile profile,
+    required String pythonExecutable,
+    required LocalDirectories directories,
+    NetworkSettings network = const NetworkSettings(),
+    required String password,
+    String? language,
+  }) async {
+    starts.add((
+      profile: profile,
+      pythonExecutable: pythonExecutable,
+      language: language,
+      password: password,
+    ));
+    states[profile.id] = LocalInstanceState(
+      status: LocalInstanceStateStatus.running,
+    );
+  }
+
+  @override
+  Future<void> stop(String instanceId) async {
+    stops.add(instanceId);
+    onStop?.call(instanceId);
+    states[instanceId] = LocalInstanceState.stopped;
+  }
+}
+
+LocalInstancePaths _releasePaths(Directory temp, String id) {
+  return LocalInstancePaths(
+    LocalInstanceConfig(
+      tag: _tag,
+      sourceDir: '',
+      instanceDir: p.join(temp.path, 'instances', id),
+      port: 20480,
+      runtimeMode: LocalRuntimeMode.release,
+      executablePath: p.join(temp.path, 'instances', id, 'runtime', 'OlivOS'),
+    ),
+  );
+}
+
 void main() {
   test('findAvailableLocalPort 跳过被占用端口', () async {
     final port = await findAvailableLocalPort(
@@ -204,7 +322,7 @@ void main() {
       p.join(temp.path, 'instances', 'local-test-id'),
     );
     expect(creation.password.length, greaterThanOrEqualTo(24));
-    expect(creation.snapshot.commitSha, 'commit-sha');
+    expect(creation.snapshot?.commitSha, 'commit-sha');
     expect(Directory(p.join(temp.path, 'sources', _tag)).existsSync(), isTrue);
   });
 
@@ -298,5 +416,482 @@ void main() {
     expect(runtimeManager.calls.single.config.python, 'managed:3.10');
     expect(runtimeManager.calls.single.venvExisted, isFalse);
     expect(marker.existsSync(), isFalse);
+  });
+
+  test('createInstance 发布成品模式跳过源码下载并记录运行文件', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = LocalDirectories(
+      root: temp,
+      sources: Directory(p.join(temp.path, 'sources')),
+      instances: Directory(p.join(temp.path, 'instances')),
+      runtimes: Directory(p.join(temp.path, 'runtimes')),
+      cache: Directory(p.join(temp.path, 'cache')),
+    );
+    final requests = <Uri>[];
+    final releaseAssets = _FakeReleaseAssets();
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      sourceRepository: SourceRepository(
+        client: _fakeGitHub(requests: requests),
+      ),
+      releaseAssetRepository: releaseAssets,
+      directoriesResolver: (_) async => directories,
+      portAllocator: () async => 20490,
+      idGenerator: () => 'release-id',
+      isWindows: false,
+    );
+    final progress = <LocalDeploymentProgress>[];
+
+    final creation = await service.createInstance(
+      name: '   ',
+      tag: _tag,
+      pythonSelection: '',
+      runtimeMode: LocalRuntimeMode.release,
+      onProgress: progress.add,
+    );
+
+    final config = creation.profile.local!;
+    expect(creation.profile.id, 'release-id');
+    expect(creation.profile.name, 'OlivOS $_tag');
+    expect(config.runtimeMode, LocalRuntimeMode.release);
+    expect(config.isRelease, isTrue);
+    expect(config.sourceDir, '');
+    expect(config.tag, _tag);
+    expect(config.port, 20490);
+    expect(config.executablePath, isNotNull);
+    expect(File(config.executablePath!).existsSync(), isTrue);
+    expect(
+      File(LocalInstancePaths(config).releaseMetadataPath).existsSync(),
+      isTrue,
+    );
+    expect(creation.snapshot, isNull);
+    expect(creation.releaseExecutable?.assetName, 'OlivOS-Linux.zip');
+    expect(creation.password.length, greaterThanOrEqualTo(24));
+    expect(requests, isEmpty);
+    expect(releaseAssets.calls, [_tag]);
+    expect(progress.last.isComplete, isTrue);
+  });
+
+  test('requiresDeployment 发布成品检查可执行文件与 metadata tag', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final paths = _releasePaths(temp, 'release-check');
+    final profile = InstanceProfile(
+      id: 'release-check',
+      name: '发布成品',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: _tag,
+        sourceDir: '',
+        instanceDir: p.join(temp.path, 'instances', 'release-check'),
+        port: 20480,
+        runtimeMode: LocalRuntimeMode.release,
+        executablePath: paths.releaseExecutablePath(isWindows: false),
+      ),
+    );
+    final service = LocalInstanceService(isWindows: false);
+
+    expect(await service.requiresDeployment(profile), isTrue);
+
+    await Directory(p.dirname(paths.releaseExecutablePath(isWindows: false)))
+        .create(recursive: true);
+    await File(paths.releaseExecutablePath(isWindows: false))
+        .writeAsString('fake');
+    expect(await service.requiresDeployment(profile), isTrue);
+
+    await File(paths.releaseMetadataPath)
+        .writeAsString(jsonEncode({'tag': _tag}));
+    expect(await service.requiresDeployment(profile), isFalse);
+
+    await File(paths.releaseMetadataPath)
+        .writeAsString(jsonEncode({'tag': 'other-tag'}));
+    expect(await service.requiresDeployment(profile), isTrue);
+
+    await File(paths.releaseMetadataPath).writeAsString('{broken');
+    expect(await service.requiresDeployment(profile), isTrue);
+  });
+
+  test('startInstance 发布成品只下载并启动，不准备 Python 环境', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = LocalDirectories(
+      root: temp,
+      sources: Directory(p.join(temp.path, 'sources')),
+      instances: Directory(p.join(temp.path, 'instances')),
+      runtimes: Directory(p.join(temp.path, 'runtimes')),
+      cache: Directory(p.join(temp.path, 'cache')),
+    );
+    final releaseAssets = _FakeReleaseAssets();
+    final runtimeManager = _RecordingRuntimeManager();
+    final runtime = _RecordingRuntime();
+    addTearDown(runtime.dispose);
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      releaseAssetRepository: releaseAssets,
+      runtimeManager: runtimeManager,
+      instanceRuntime: runtime,
+      directoriesResolver: (_) async => directories,
+      isWindows: false,
+    );
+    final instanceDir = p.join(temp.path, 'instances', 'release-start');
+    final profile = InstanceProfile(
+      id: 'release-start',
+      name: '发布成品',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: _tag,
+        sourceDir: '',
+        instanceDir: instanceDir,
+        port: 20480,
+        runtimeMode: LocalRuntimeMode.release,
+      ),
+    );
+    final progress = <LocalDeploymentProgress>[];
+
+    await service.startInstance(
+      profile: profile,
+      password: 'secret-password',
+      language: 'zh-CN',
+      onProgress: progress.add,
+    );
+
+    expect(releaseAssets.calls, [_tag]);
+    expect(runtimeManager.calls, isEmpty);
+    expect(runtime.starts, hasLength(1));
+    expect(runtime.starts.single.pythonExecutable, '');
+    expect(runtime.starts.single.language, 'zh-CN');
+    expect(runtime.starts.single.password, 'secret-password');
+    expect(
+      runtime.starts.single.profile.local!.executablePath,
+      _releasePaths(
+        temp,
+        'release-start',
+      ).releaseExecutablePath(isWindows: false),
+    );
+    expect(progress.last.isComplete, isTrue);
+    expect(progress.last.steps.map((step) => step.step).toList(), [
+      LocalDeploymentStep.downloadRelease,
+      LocalDeploymentStep.startInstance,
+    ]);
+  });
+
+  test('发布成品模式拒绝包管理与环境重建', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = LocalInstanceService(isWindows: false);
+    final profile = InstanceProfile(
+      id: 'release-guard',
+      name: '发布成品',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: _tag,
+        sourceDir: '',
+        instanceDir: p.join(temp.path, 'instances', 'release-guard'),
+        port: 20480,
+        runtimeMode: LocalRuntimeMode.release,
+      ),
+    );
+
+    Future<void> expectRejected(Future<Object?> Function() action) async {
+      await expectLater(
+        action(),
+        throwsA(
+          isA<LocalInstanceException>().having(
+            (error) => error.message,
+            'message',
+            contains('发布成品'),
+          ),
+        ),
+      );
+    }
+
+    await expectRejected(() => service.listPackages(profile));
+    await expectRejected(() => service.exportRequirements(profile));
+    await expectRejected(() => service.installPackage(profile, 'requests'));
+    await expectRejected(() => service.upgradePackage(profile, 'requests'));
+    await expectRejected(() => service.uninstallPackage(profile, 'requests'));
+    await expectRejected(() => service.venvSizeBytes(profile));
+    await expectRejected(() => service.rebuildEnvironment(profile));
+  });
+
+  test('updateInstanceSource 源码切换到发布成品清理旧运行文件', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = LocalDirectories(
+      root: temp,
+      sources: Directory(p.join(temp.path, 'sources')),
+      instances: Directory(p.join(temp.path, 'instances')),
+      runtimes: Directory(p.join(temp.path, 'runtimes')),
+      cache: Directory(p.join(temp.path, 'cache')),
+    );
+    final releaseAssets = _FakeReleaseAssets();
+    final runtime = _RecordingRuntime();
+    addTearDown(runtime.dispose);
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      releaseAssetRepository: releaseAssets,
+      sourceRepository: SourceRepository(client: _fakeGitHub(requests: [])),
+      instanceRuntime: runtime,
+      directoriesResolver: (_) async => directories,
+      isWindows: false,
+    );
+    final instanceDir = p.join(temp.path, 'instances', 'switch-release');
+    final oldConfig = LocalInstanceConfig(
+      tag: _tag,
+      sourceDir: p.join(temp.path, 'sources', _tag),
+      instanceDir: instanceDir,
+      port: 20480,
+      python: 'managed:3.11',
+    );
+    final oldPaths = LocalInstancePaths(oldConfig);
+    final profile = InstanceProfile(
+      id: 'switch-release',
+      name: '切换实例',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: oldConfig,
+    );
+    await Directory(oldPaths.venvDirectory).create(recursive: true);
+    await File(p.join(oldPaths.venvDirectory, 'marker')).writeAsString('venv');
+    await File(oldPaths.bootstrapScriptPath).writeAsString('bootstrap');
+    final dataFile = File(p.join(oldPaths.dataDirectory, 'keep.txt'));
+    await dataFile.parent.create(recursive: true);
+    await dataFile.writeAsString('keep');
+
+    final result = await service.updateInstanceSource(
+      profile: profile,
+      tag: _tag,
+      runtimeMode: LocalRuntimeMode.release,
+    );
+
+    final newConfig = result.profile.local!;
+    expect(newConfig.runtimeMode, LocalRuntimeMode.release);
+    expect(newConfig.sourceDir, '');
+    expect(newConfig.executablePath, isNotNull);
+    expect(File(newConfig.executablePath!).existsSync(), isTrue);
+    expect(result.snapshot, isNull);
+    expect(result.releaseExecutable, isNotNull);
+    expect(result.wasRunning, isFalse);
+    expect(Directory(oldPaths.venvDirectory).existsSync(), isFalse);
+    expect(File(oldPaths.bootstrapScriptPath).existsSync(), isFalse);
+    expect(dataFile.readAsStringSync(), 'keep');
+    expect(releaseAssets.calls, [_tag]);
+  });
+
+  test('updateInstanceSource 发布成品切换源码清理 runtime 与 _MEI 目录', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = LocalDirectories(
+      root: temp,
+      sources: Directory(p.join(temp.path, 'sources')),
+      instances: Directory(p.join(temp.path, 'instances')),
+      runtimes: Directory(p.join(temp.path, 'runtimes')),
+      cache: Directory(p.join(temp.path, 'cache')),
+    );
+    final runtimeManager = _RecordingRuntimeManager();
+    final runtime = _RecordingRuntime();
+    addTearDown(runtime.dispose);
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      sourceRepository: SourceRepository(client: _fakeGitHub(requests: [])),
+      runtimeManager: runtimeManager,
+      instanceRuntime: runtime,
+      directoriesResolver: (_) async => directories,
+      isWindows: false,
+    );
+    final instanceDir = p.join(temp.path, 'instances', 'switch-source');
+    final oldConfig = LocalInstanceConfig(
+      tag: _tag,
+      sourceDir: '',
+      instanceDir: instanceDir,
+      port: 20480,
+      runtimeMode: LocalRuntimeMode.release,
+      executablePath: p.join(instanceDir, 'runtime', 'OlivOS'),
+    );
+    final oldPaths = LocalInstancePaths(oldConfig);
+    final profile = InstanceProfile(
+      id: 'switch-source',
+      name: '切换实例',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: oldConfig,
+    );
+    await Directory(p.dirname(oldConfig.executablePath!))
+        .create(recursive: true);
+    await File(oldConfig.executablePath!).writeAsString('old-exe');
+    await File(oldPaths.releaseMetadataPath).writeAsString('{}');
+    final meiDir = Directory(p.join(oldPaths.dataDirectory, '_MEIold'));
+    await meiDir.create(recursive: true);
+    await File(p.join(meiDir.path, 'x')).writeAsString('x');
+    final dataFile = File(p.join(oldPaths.dataDirectory, 'keep.txt'));
+    await dataFile.writeAsString('keep');
+    runtime.states['switch-source'] = LocalInstanceState(
+      status: LocalInstanceStateStatus.running,
+    );
+
+    final result = await service.updateInstanceSource(
+      profile: profile,
+      tag: _tag,
+      pythonSelection: 'managed:3.12',
+      runtimeMode: LocalRuntimeMode.source,
+    );
+
+    final newConfig = result.profile.local!;
+    expect(newConfig.runtimeMode, LocalRuntimeMode.source);
+    expect(newConfig.isRelease, isFalse);
+    expect(newConfig.sourceDir, p.join(temp.path, 'sources', _tag));
+    expect(newConfig.python, 'managed:3.12');
+    expect(newConfig.executablePath, isNull);
+    expect(result.snapshot?.tag, _tag);
+    expect(result.releaseExecutable, isNull);
+    expect(result.wasRunning, isTrue);
+    expect(runtime.stops, ['switch-source']);
+    expect(runtimeManager.calls, hasLength(1));
+    expect(
+      runtimeManager.calls.single.config.runtimeMode,
+      LocalRuntimeMode.source,
+    );
+    expect(Directory(oldPaths.runtimeDirectory).existsSync(), isFalse);
+    expect(meiDir.existsSync(), isFalse);
+    expect(dataFile.readAsStringSync(), 'keep');
+  });
+
+  test('updateInstanceSource 发布成品切换失败时保留旧运行文件', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = LocalDirectories(
+      root: temp,
+      sources: Directory(p.join(temp.path, 'sources')),
+      instances: Directory(p.join(temp.path, 'instances')),
+      runtimes: Directory(p.join(temp.path, 'runtimes')),
+      cache: Directory(p.join(temp.path, 'cache')),
+    );
+    final releaseAssets = _FakeReleaseAssets(failMessage: 'download failed');
+    final runtime = _RecordingRuntime();
+    addTearDown(runtime.dispose);
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      releaseAssetRepository: releaseAssets,
+      instanceRuntime: runtime,
+      directoriesResolver: (_) async => directories,
+      isWindows: false,
+    );
+    final paths = _releasePaths(temp, 'switch-fail');
+    final profile = InstanceProfile(
+      id: 'switch-fail',
+      name: '切换实例',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: 'old-tag',
+        sourceDir: '',
+        instanceDir: p.join(temp.path, 'instances', 'switch-fail'),
+        port: 20480,
+        runtimeMode: LocalRuntimeMode.release,
+        executablePath: paths.releaseExecutablePath(isWindows: false),
+      ),
+    );
+    await Directory(p.dirname(profile.local!.executablePath!))
+        .create(recursive: true);
+    await File(profile.local!.executablePath!).writeAsString('old-exe');
+    await File(paths.releaseMetadataPath)
+        .writeAsString(jsonEncode({'tag': 'old-tag'}));
+    runtime.states['switch-fail'] = LocalInstanceState(
+      status: LocalInstanceStateStatus.running,
+    );
+
+    await expectLater(
+      service.updateInstanceSource(
+        profile: profile,
+        tag: _tag,
+        runtimeMode: LocalRuntimeMode.release,
+      ),
+      throwsA(isA<ReleaseAssetException>()),
+    );
+
+    expect(
+      await File(profile.local!.executablePath!).readAsString(),
+      'old-exe',
+    );
+    expect(
+      jsonDecode(await File(paths.releaseMetadataPath).readAsString())['tag'],
+      'old-tag',
+    );
+    expect(runtime.stops, isEmpty);
+  });
+
+  test('updateInstanceSource 发布成品原地更新时先停止运行中的实例', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = LocalDirectories(
+      root: temp,
+      sources: Directory(p.join(temp.path, 'sources')),
+      instances: Directory(p.join(temp.path, 'instances')),
+      runtimes: Directory(p.join(temp.path, 'runtimes')),
+      cache: Directory(p.join(temp.path, 'cache')),
+    );
+    final releaseAssets = _FakeReleaseAssets();
+    final runtime = _RecordingRuntime();
+    addTearDown(runtime.dispose);
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      releaseAssetRepository: releaseAssets,
+      instanceRuntime: runtime,
+      directoriesResolver: (_) async => directories,
+      isWindows: false,
+    );
+    final paths = _releasePaths(temp, 'switch-inplace');
+    final profile = InstanceProfile(
+      id: 'switch-inplace',
+      name: '释放成品',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: 'old-tag',
+        sourceDir: '',
+        instanceDir: p.join(temp.path, 'instances', 'switch-inplace'),
+        port: 20480,
+        runtimeMode: LocalRuntimeMode.release,
+        executablePath: paths.releaseExecutablePath(isWindows: false),
+      ),
+    );
+    await Directory(p.dirname(profile.local!.executablePath!))
+        .create(recursive: true);
+    await File(profile.local!.executablePath!).writeAsString('old-exe');
+    final events = <String>[];
+    releaseAssets.onInstall = () => events.add('install');
+    runtime.onStop = (id) => events.add('stop:$id');
+    runtime.states['switch-inplace'] = LocalInstanceState(
+      status: LocalInstanceStateStatus.running,
+    );
+
+    final result = await service.updateInstanceSource(
+      profile: profile,
+      tag: _tag,
+      runtimeMode: LocalRuntimeMode.release,
+    );
+
+    expect(result.wasRunning, isTrue);
+    expect(runtime.stops, ['switch-inplace']);
+    expect(events, ['stop:switch-inplace', 'install']);
+    expect(
+      File(profile.local!.executablePath!).readAsStringSync(),
+      'release-$_tag',
+    );
+    expect(result.profile.local!.tag, _tag);
+    expect(
+      await File(paths.releaseExecutablePath(isWindows: false)).readAsString(),
+      'release-$_tag',
+    );
   });
 }

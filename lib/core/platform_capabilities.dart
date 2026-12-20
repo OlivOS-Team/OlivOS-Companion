@@ -15,5 +15,9 @@ bool get localInstancesSupported {
 
 bool get usesAndroidLocalRuntime => Platform.isAndroid && !kOlivOSRemoteBuild;
 
+/// Desktop platforms can run official GitHub Release CLI builds.
+bool get localReleaseAssetsSupported =>
+    Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
 bool get androidRemoteBlocked =>
     Platform.isAndroid && (kOlivOSRemoteBuild || !localInstancesSupported);

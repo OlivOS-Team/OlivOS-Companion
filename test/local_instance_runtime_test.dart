@@ -1,10 +1,15 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:olivos_companion/core/local_instance_paths.dart';
 import 'package:olivos_companion/core/local_paths.dart';
 import 'package:olivos_companion/data/local_bootstrap.dart';
+import 'package:olivos_companion/data/local_environment.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
+import 'package:olivos_companion/data/local_webui_auth.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
 import 'package:olivos_companion/models/network_settings.dart';
 import 'package:path/path.dart' as p;
@@ -273,6 +278,161 @@ void main() {
     expect(starts, 1);
     await Future<void>.delayed(const Duration(milliseconds: 10));
     expect(starts, 1);
+    await runtime.dispose();
+  });
+
+  test('发布成品模式直接启动 CLI、准备配置认证并清理 _MEI 目录', () async {
+    final instanceDir = p.join(temp.path, 'instances', 'release-1');
+    final config = LocalInstanceConfig(
+      tag: '1.0.8-beta.10',
+      sourceDir: '',
+      instanceDir: instanceDir,
+      port: 20999,
+      runtimeMode: LocalRuntimeMode.release,
+      executablePath: p.join(instanceDir, 'runtime', 'OlivOS.exe'),
+    );
+    final paths = LocalInstancePaths(config);
+    await Directory(paths.dataDirectory).create(recursive: true);
+    final staleMei = Directory(p.join(paths.dataDirectory, '_MEIold'));
+    await staleMei.create(recursive: true);
+    await File(p.join(staleMei.path, 'stale.bin')).writeAsString('x');
+    await Directory(p.dirname(config.executablePath!)).create(recursive: true);
+    await File(config.executablePath!).writeAsString('fake-exe');
+    final profile = InstanceProfile(
+      id: 'release-1',
+      name: '发布成品实例',
+      baseUrl: 'http://127.0.0.1:20999',
+      kind: InstanceKind.local,
+      local: config,
+    );
+    final process = _FakeProcess(555);
+    late String capturedExecutable;
+    late List<String> capturedArguments;
+    Map<String, String>? capturedEnvironment;
+    var stopped = 0;
+    var staleMeiSeenAtStart = true;
+    final runtime = LocalInstanceRuntime(
+      isWindows: false,
+      readyTimeout: const Duration(seconds: 1),
+      pollInterval: const Duration(milliseconds: 1),
+      processStarter:
+          (executable, arguments, {workingDirectory, environment}) async {
+            capturedExecutable = executable;
+            capturedArguments = arguments;
+            capturedEnvironment = environment;
+            staleMeiSeenAtStart = staleMei.existsSync();
+            expect(workingDirectory, paths.dataDirectory);
+            Directory(p.join(workingDirectory!, '_MEInew')).createSync();
+            return process;
+          },
+      healthChecker: _FakeHealthChecker(),
+      processTreeStopper: (p, isWindows) async {
+        stopped++;
+        process.completeExit(-1);
+      },
+      bootstrap: LocalBootstrap(
+        executor: (_) async {
+          throw StateError('bootstrap should not run for release builds');
+        },
+      ),
+    );
+
+    await runtime.start(
+      profile: profile,
+      pythonExecutable: '/should/not/be/used/python',
+      directories: directories(),
+      network: const NetworkSettings(proxyMode: ProxyMode.direct),
+      password: 'test-password-123',
+      language: 'zh-CN',
+    );
+
+    expect(capturedExecutable, config.executablePath);
+    expect(
+      capturedArguments,
+      buildOlivOSReleaseStartArguments(language: 'zh-CN'),
+    );
+    expect(capturedEnvironment?['OLIVOS_WEBUI_HOST'], '127.0.0.1');
+    expect(capturedEnvironment?['OLIVOS_WEBUI_PORT'], '20999');
+    expect(capturedEnvironment?['OLIVOS_LANGUAGE'], 'zh-CN');
+    expect(staleMeiSeenAtStart, isFalse);
+    expect(File(paths.basicConfPath).existsSync(), isFalse);
+    expect(File(paths.bootstrapScriptPath).existsSync(), isFalse);
+    final patchConfig = jsonDecode(
+      await File(paths.patchConfPath).readAsString(),
+    ) as Map<String, dynamic>;
+    expect(patchConfig['models']['OlivOS_update_check']['enable'], isFalse);
+    expect(
+      LocalWebUiAuth.verifyPassword(
+        'test-password-123',
+        jsonDecode(await File(paths.authPath).readAsString()),
+      ),
+      isTrue,
+    );
+    expect(
+      runtime.stateOf('release-1').status,
+      LocalInstanceStateStatus.running,
+    );
+
+    await runtime.stop('release-1');
+    expect(stopped, 1);
+    expect(
+      runtime.stateOf('release-1').status,
+      LocalInstanceStateStatus.stopped,
+    );
+    expect(
+      Directory(p.join(paths.dataDirectory, '_MEInew')).existsSync(),
+      isFalse,
+    );
+    await runtime.dispose();
+  });
+
+  test('发布成品可执行文件缺失时不启动进程并进入错误状态', () async {
+    final instanceDir = p.join(temp.path, 'instances', 'release-missing');
+    final config = LocalInstanceConfig(
+      tag: '1.0.8-beta.10',
+      sourceDir: '',
+      instanceDir: instanceDir,
+      port: 20480,
+      runtimeMode: LocalRuntimeMode.release,
+      executablePath: p.join(instanceDir, 'runtime', 'OlivOS.exe'),
+    );
+    final profile = InstanceProfile(
+      id: 'release-missing',
+      name: '发布成品实例',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: config,
+    );
+    var starts = 0;
+    final runtime = LocalInstanceRuntime(
+      isWindows: false,
+      processStarter:
+          (executable, arguments, {workingDirectory, environment}) async {
+            starts++;
+            return _FakeProcess(1);
+          },
+      healthChecker: _FakeHealthChecker(),
+    );
+
+    await expectLater(
+      runtime.start(
+        profile: profile,
+        pythonExecutable: '',
+        directories: directories(),
+        network: const NetworkSettings(proxyMode: ProxyMode.direct),
+        password: 'test-password-123',
+      ),
+      throwsA(isA<LocalInstanceException>()),
+    );
+    expect(starts, 0);
+    expect(
+      runtime.stateOf('release-missing').status,
+      LocalInstanceStateStatus.error,
+    );
+    expect(
+      runtime.stateOf('release-missing').error,
+      contains('Release executable is missing'),
+    );
     await runtime.dispose();
   });
 

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -15,6 +16,7 @@ import 'local_bootstrap.dart';
 import 'local_environment.dart';
 import 'local_instance_runtime.dart';
 import 'local_runtime.dart';
+import 'release_assets.dart';
 import 'settings_store.dart';
 import 'source_repository.dart';
 
@@ -22,23 +24,27 @@ class LocalInstanceCreation {
   const LocalInstanceCreation({
     required this.profile,
     required this.password,
-    required this.snapshot,
+    this.snapshot,
+    this.releaseExecutable,
   });
 
   final InstanceProfile profile;
   final String password;
-  final SourceSnapshot snapshot;
+  final SourceSnapshot? snapshot;
+  final ReleaseExecutableInfo? releaseExecutable;
 }
 
 class LocalInstanceUpdateResult {
   const LocalInstanceUpdateResult({
     required this.profile,
-    required this.snapshot,
+    this.snapshot,
+    this.releaseExecutable,
     required this.wasRunning,
   });
 
   final InstanceProfile profile;
-  final SourceSnapshot snapshot;
+  final SourceSnapshot? snapshot;
+  final ReleaseExecutableInfo? releaseExecutable;
   final bool wasRunning;
 }
 
@@ -48,6 +54,7 @@ class LocalInstanceService {
     SettingsStore? settingsStore,
     SourceRepository? sourceRepository,
     LocalRuntimeManager? runtimeManager,
+    ReleaseAssetRepository? releaseAssetRepository,
     this.instanceRuntime,
     LocalBootstrap? bootstrap,
     Future<LocalDirectories> Function(LocalStorageSettings settings)?
@@ -58,6 +65,7 @@ class LocalInstanceService {
   }) : _settingsStore = settingsStore ?? SettingsStore(),
        _sourceRepository = sourceRepository ?? SourceRepository(),
        _runtimeManager = runtimeManager ?? LocalRuntimeManager(),
+       _releaseAssets = releaseAssetRepository ?? ReleaseAssetRepository(),
        _bootstrap = bootstrap ?? LocalBootstrap(),
        _directoriesResolver = directoriesResolver ?? LocalDirectories.resolve,
        _portAllocator = portAllocator ?? findAvailableLocalPort,
@@ -67,6 +75,7 @@ class LocalInstanceService {
   final SettingsStore _settingsStore;
   final SourceRepository _sourceRepository;
   final LocalRuntimeManager _runtimeManager;
+  final ReleaseAssetRepository _releaseAssets;
   final LocalInstanceRuntimeContract? instanceRuntime;
   final LocalBootstrap _bootstrap;
   final Future<LocalDirectories> Function(LocalStorageSettings settings)
@@ -87,6 +96,7 @@ class LocalInstanceService {
     required String name,
     required String tag,
     required String pythonSelection,
+    LocalRuntimeMode runtimeMode = LocalRuntimeMode.source,
     int? port,
     String? instanceDir,
     LocalDeploymentProgressCallback? onProgress,
@@ -94,15 +104,68 @@ class LocalInstanceService {
     if (!localInstancesSupported) {
       throw const LocalInstanceException('当前版本或平台不支持本地 OlivOS 实例');
     }
+    if (runtimeMode == LocalRuntimeMode.release &&
+        !localReleaseAssetsSupported) {
+      throw const LocalInstanceException('当前平台不支持发布成品运行方式');
+    }
+    final step = runtimeMode == LocalRuntimeMode.release
+        ? LocalDeploymentStep.downloadRelease
+        : LocalDeploymentStep.downloadSource;
     final tracker = LocalDeploymentProgressTracker(
-      steps: const [LocalDeploymentStep.downloadSource],
+      steps: [step],
       onProgress: onProgress ?? (_) {},
     );
-    tracker.start(LocalDeploymentStep.downloadSource, detail: tag.trim());
+    tracker.start(step, detail: tag.trim());
     try {
       final localStorage = await _settingsStore.loadLocalStorageSettings();
       final network = await _settingsStore.loadNetworkSettings();
       final directories = await _directoriesResolver(localStorage);
+      final requestedId = instanceId?.trim();
+      final id = requestedId != null && requestedId.isNotEmpty
+          ? requestedId
+          : _idGenerator();
+      final chosenPort = port ?? await _portAllocator();
+      final selectedInstanceDir =
+          instanceDir != null && instanceDir.trim().isNotEmpty
+          ? instanceDir.trim()
+          : directories.instanceDirectory(id).path;
+      final selectedPython = pythonSelection.trim().isEmpty
+          ? LocalInstanceConfig.defaultPython
+          : pythonSelection.trim();
+      if (runtimeMode == LocalRuntimeMode.release) {
+        final baseConfig = LocalInstanceConfig(
+          tag: tag.trim(),
+          sourceDir: '',
+          instanceDir: selectedInstanceDir,
+          port: chosenPort,
+          python: selectedPython,
+          runtimeMode: LocalRuntimeMode.release,
+        );
+        final executable = await _releaseAssets.ensureExecutable(
+          tag: tag.trim(),
+          paths: LocalInstancePaths(baseConfig),
+          directories: directories,
+          network: network,
+          progress: tracker,
+        );
+        final config = baseConfig.copyWith(
+          tag: executable.tag,
+          executablePath: executable.executablePath,
+        );
+        final profile = InstanceProfile(
+          id: id,
+          name: name.trim().isEmpty ? 'OlivOS ${executable.tag}' : name.trim(),
+          baseUrl: 'http://127.0.0.1:$chosenPort',
+          autoLogin: true,
+          kind: InstanceKind.local,
+          local: config,
+        );
+        return LocalInstanceCreation(
+          profile: profile,
+          password: LocalBootstrap.generatePassword(),
+          releaseExecutable: executable,
+        );
+      }
       if (usesAndroidLocalRuntime &&
           !androidVerifiedTags.contains(tag.trim())) {
         throw LocalInstanceException(
@@ -119,23 +182,12 @@ class LocalInstanceService {
         LocalDeploymentStep.downloadSource,
         detail: snapshot.tag,
       );
-      final requestedId = instanceId?.trim();
-      final id = requestedId != null && requestedId.isNotEmpty
-          ? requestedId
-          : _idGenerator();
-      final chosenPort = port ?? await _portAllocator();
-      final selectedInstanceDir =
-          instanceDir != null && instanceDir.trim().isNotEmpty
-          ? instanceDir.trim()
-          : directories.instanceDirectory(id).path;
       final config = LocalInstanceConfig(
         tag: snapshot.tag,
         sourceDir: snapshot.directory,
         instanceDir: selectedInstanceDir,
         port: chosenPort,
-        python: pythonSelection.trim().isEmpty
-            ? LocalInstanceConfig.defaultPython
-            : pythonSelection.trim(),
+        python: selectedPython,
       );
       final profile = InstanceProfile(
         id: id,
@@ -156,12 +208,27 @@ class LocalInstanceService {
     }
   }
 
-  /// Whether starting [profile] still needs to deploy the Python environment.
+  /// Whether starting [profile] still needs to deploy missing runtime files.
   Future<bool> requiresDeployment(InstanceProfile profile) async {
     final config = profile.local;
     if (config == null) return false;
     if (!localInstancesSupported || usesAndroidLocalRuntime) return false;
     final paths = LocalInstancePaths(config);
+    if (config.isRelease) {
+      final executablePath =
+          config.executablePath ??
+          paths.releaseExecutablePath(isWindows: _isWindows);
+      if (!await File(executablePath).exists()) return true;
+      try {
+        final metadataFile = File(paths.releaseMetadataPath);
+        if (!await metadataFile.exists()) return true;
+        final decoded = jsonDecode(await metadataFile.readAsString());
+        if (decoded is! Map) return true;
+        return decoded['tag'] != config.tag;
+      } catch (_) {
+        return true;
+      }
+    }
     final venvPython = File(paths.pythonExecutable(isWindows: _isWindows));
     if (!await venvPython.exists()) return true;
     final marker = File(p.join(paths.venvDirectory, '.deps.json'));
@@ -172,6 +239,12 @@ class LocalInstanceService {
   List<LocalDeploymentStep> _desktopDeploymentSteps(
     LocalInstanceConfig config,
   ) {
+    if (config.isRelease) {
+      return const <LocalDeploymentStep>[
+        LocalDeploymentStep.downloadRelease,
+        LocalDeploymentStep.startInstance,
+      ];
+    }
     final selection = config.python.trim().isEmpty
         ? managedPythonTag(LocalRuntimeManager.defaultManagedPython)
         : config.python.trim();
@@ -227,12 +300,40 @@ class LocalInstanceService {
       }
       return;
     }
-    tracker.complete(LocalDeploymentStep.downloadSource, detail: config.tag);
     try {
       final localStorage = await _settingsStore.loadLocalStorageSettings();
       final network = await _settingsStore.loadNetworkSettings();
       final directories = await _directoriesResolver(localStorage);
       final paths = LocalInstancePaths(config);
+      if (config.isRelease) {
+        tracker.start(LocalDeploymentStep.downloadRelease, detail: config.tag);
+        final executable = await _releaseAssets.ensureExecutable(
+          tag: config.tag,
+          paths: paths,
+          directories: directories,
+          network: network,
+          progress: tracker,
+        );
+        final effectiveConfig = config.copyWith(
+          executablePath: executable.executablePath,
+        );
+        final effectiveProfile = profile.copyWith(local: effectiveConfig);
+        tracker.start(
+          LocalDeploymentStep.startInstance,
+          detail: 'http://127.0.0.1:${config.port}',
+        );
+        await _runtime.start(
+          profile: effectiveProfile,
+          pythonExecutable: '',
+          directories: directories,
+          network: network,
+          password: password,
+          language: language,
+        );
+        tracker.complete(LocalDeploymentStep.startInstance);
+        return;
+      }
+      tracker.complete(LocalDeploymentStep.downloadSource, detail: config.tag);
       final pythonExecutable = await _runtimeManager.prepareEnvironment(
         paths: paths,
         config: config,
@@ -283,7 +384,18 @@ class LocalInstanceService {
     );
   }
 
-  void _ensureDesktopEnvironment() {
+  void _ensureDesktopEnvironment([InstanceProfile? profile]) {
+    if (usesAndroidLocalRuntime) {
+      throw const LocalInstanceException(
+        'Android 本地实例使用内置固定依赖环境，不支持修改 Python 环境',
+      );
+    }
+    if (profile?.local?.isRelease == true) {
+      throw const LocalInstanceException('发布成品模式不支持包管理或环境修改');
+    }
+  }
+
+  void _ensureUpdateAllowed() {
     if (usesAndroidLocalRuntime) {
       throw const LocalInstanceException(
         'Android 本地实例使用内置固定依赖环境，不支持修改 Python 环境',
@@ -292,7 +404,7 @@ class LocalInstanceService {
   }
 
   Future<List<LocalPackageInfo>> listPackages(InstanceProfile profile) async {
-    _ensureDesktopEnvironment();
+    _ensureDesktopEnvironment(profile);
     final context = await _localContext(profile);
     return _runtimeManager.listPackages(
       paths: context.paths,
@@ -302,7 +414,7 @@ class LocalInstanceService {
   }
 
   Future<String> exportRequirements(InstanceProfile profile) async {
-    _ensureDesktopEnvironment();
+    _ensureDesktopEnvironment(profile);
     final context = await _localContext(profile);
     return _runtimeManager.exportRequirements(
       paths: context.paths,
@@ -312,7 +424,7 @@ class LocalInstanceService {
   }
 
   Future<void> installPackage(InstanceProfile profile, String specifier) async {
-    _ensureDesktopEnvironment();
+    _ensureDesktopEnvironment(profile);
     final context = await _localContext(profile);
     await _runtimeManager.installPackage(
       paths: context.paths,
@@ -323,7 +435,7 @@ class LocalInstanceService {
   }
 
   Future<void> upgradePackage(InstanceProfile profile, String specifier) async {
-    _ensureDesktopEnvironment();
+    _ensureDesktopEnvironment(profile);
     final context = await _localContext(profile);
     await _runtimeManager.upgradePackage(
       paths: context.paths,
@@ -334,7 +446,7 @@ class LocalInstanceService {
   }
 
   Future<void> uninstallPackage(InstanceProfile profile, String package) async {
-    _ensureDesktopEnvironment();
+    _ensureDesktopEnvironment(profile);
     final context = await _localContext(profile);
     await _runtimeManager.uninstallPackage(
       paths: context.paths,
@@ -345,7 +457,7 @@ class LocalInstanceService {
   }
 
   Future<int> venvSizeBytes(InstanceProfile profile) async {
-    _ensureDesktopEnvironment();
+    _ensureDesktopEnvironment(profile);
     final context = await _localContext(profile);
     return directorySizeBytes(Directory(context.paths.venvDirectory));
   }
@@ -354,7 +466,7 @@ class LocalInstanceService {
     InstanceProfile profile, {
     LocalDeploymentProgressCallback? onProgress,
   }) async {
-    _ensureDesktopEnvironment();
+    _ensureDesktopEnvironment(profile);
     final context = await _localContext(profile);
     final steps = _desktopDeploymentSteps(context.config)
         .where((step) => step != LocalDeploymentStep.startInstance)
@@ -386,31 +498,95 @@ class LocalInstanceService {
     required InstanceProfile profile,
     required String tag,
     String? pythonSelection,
+    LocalRuntimeMode? runtimeMode,
     LocalDeploymentProgressCallback? onProgress,
   }) async {
-    _ensureDesktopEnvironment();
+    _ensureUpdateAllowed();
     final context = await _localContext(profile);
+    final targetMode = runtimeMode ?? context.config.runtimeMode;
+    final trimmedTag = tag.trim();
+    if (trimmedTag.isEmpty) {
+      throw const LocalInstanceException('版本 tag 不能为空');
+    }
+    if (targetMode == LocalRuntimeMode.release &&
+        !localReleaseAssetsSupported) {
+      throw const LocalInstanceException('当前平台不支持发布成品运行方式');
+    }
     final requestedPython = pythonSelection?.trim();
     final newPython = requestedPython != null && requestedPython.isNotEmpty
         ? requestedPython
-        : context.config.python;
-    final plannedConfig = context.config.copyWith(python: newPython);
-    final steps = _desktopDeploymentSteps(plannedConfig)
-        .where((step) => step != LocalDeploymentStep.startInstance)
-        .toList();
+        : (context.config.python.trim().isEmpty
+              ? LocalInstanceConfig.defaultPython
+              : context.config.python);
+    final plannedStepsConfig = context.config.copyWith(
+      runtimeMode: targetMode,
+      python: targetMode == LocalRuntimeMode.source
+          ? newPython
+          : context.config.python,
+    );
+    final steps = targetMode == LocalRuntimeMode.release
+        ? const <LocalDeploymentStep>[LocalDeploymentStep.downloadRelease]
+        : _desktopDeploymentSteps(plannedStepsConfig)
+              .where((step) => step != LocalDeploymentStep.startInstance)
+              .toList();
     final tracker = LocalDeploymentProgressTracker(
       steps: steps,
       onProgress: onProgress ?? (_) {},
     );
-    tracker.start(LocalDeploymentStep.downloadSource, detail: tag.trim());
+    final initialStep = targetMode == LocalRuntimeMode.release
+        ? LocalDeploymentStep.downloadRelease
+        : LocalDeploymentStep.downloadSource;
+    tracker.start(initialStep, detail: trimmedTag);
     try {
       final state = _runtime.stateOf(profile.id);
       final wasRunning = state.isRunning;
+      if (targetMode == LocalRuntimeMode.release) {
+        final targetBaseConfig = context.config.copyWith(
+          runtimeMode: LocalRuntimeMode.release,
+          tag: trimmedTag,
+          sourceDir: '',
+          executablePath: null,
+        );
+        final executable = await _releaseAssets.ensureExecutable(
+          tag: trimmedTag,
+          paths: LocalInstancePaths(targetBaseConfig),
+          directories: context.directories,
+          network: context.network,
+          progress: tracker,
+          beforeInstall: () async {
+            final current = _runtime.stateOf(profile.id);
+            if (current.isRunning || current.isTransitioning) {
+              await _runtime.stop(profile.id);
+            }
+          },
+        );
+        final current = _runtime.stateOf(profile.id);
+        if (current.isRunning || current.isTransitioning) {
+          await _runtime.stop(profile.id);
+        }
+        final newConfig = context.config.copyWith(
+          runtimeMode: LocalRuntimeMode.release,
+          tag: executable.tag,
+          sourceDir: '',
+          executablePath: executable.executablePath,
+        );
+        final newProfile = profile.copyWith(local: newConfig);
+        if (!context.config.isRelease) {
+          await _deletePath(context.paths.venvDirectory);
+          await _deletePath(context.paths.bootstrapScriptPath);
+        }
+        return LocalInstanceUpdateResult(
+          profile: newProfile,
+          releaseExecutable: executable,
+          wasRunning: wasRunning,
+        );
+      }
+
       if (state.isRunning || state.isTransitioning) {
         await _runtime.stop(profile.id);
       }
       final snapshot = await _sourceRepository.ensureSnapshot(
-        tag: tag,
+        tag: trimmedTag,
         directories: context.directories,
         network: context.network,
         progress: tracker,
@@ -420,17 +596,17 @@ class LocalInstanceService {
         detail: snapshot.tag,
       );
       final newConfig = context.config.copyWith(
+        runtimeMode: LocalRuntimeMode.source,
         tag: snapshot.tag,
         sourceDir: snapshot.directory,
         python: newPython,
+        executablePath: null,
       );
       final newProfile = profile.copyWith(local: newConfig);
       final paths = LocalInstancePaths(newConfig);
-      if (newConfig.python != context.config.python) {
-        final venvDirectory = Directory(paths.venvDirectory);
-        if (await venvDirectory.exists()) {
-          await venvDirectory.delete(recursive: true);
-        }
+      if (newConfig.python != context.config.python ||
+          context.config.isRelease) {
+        await _deletePath(paths.venvDirectory);
       }
       await _runtimeManager.prepareEnvironment(
         paths: paths,
@@ -440,6 +616,10 @@ class LocalInstanceService {
         forceDependencies: true,
         progress: tracker,
       );
+      if (context.config.isRelease) {
+        await _deletePath(paths.runtimeDirectory);
+        await cleanupMeiTempDirectories(paths.dataDirectory);
+      }
       return LocalInstanceUpdateResult(
         profile: newProfile,
         snapshot: snapshot,
@@ -448,6 +628,20 @@ class LocalInstanceService {
     } catch (error) {
       tracker.failActive(detail: '$error');
       rethrow;
+    }
+  }
+
+  Future<void> _deletePath(String path) async {
+    try {
+      final type = await FileSystemEntity.type(path, followLinks: false);
+      if (type == FileSystemEntityType.notFound) return;
+      if (type == FileSystemEntityType.directory) {
+        await Directory(path).delete(recursive: true);
+      } else {
+        await File(path).delete();
+      }
+    } catch (_) {
+      // Best-effort cleanup of obsolete runtime files.
     }
   }
 

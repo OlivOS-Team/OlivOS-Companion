@@ -176,5 +176,32 @@ void main() {
     await tester.pump();
     expect(field.controller!.text, defaultDir);
     expect(find.text('检测到已有实例数据，启动时将重置 WebUI 密码'), findsNothing);
+
+    final modeDropdown = find.byKey(const Key('local-runtime-mode-dropdown'));
+    expect(modeDropdown, findsOneWidget);
+    expect(
+      find.descendant(of: modeDropdown, matching: find.text('源码')),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(modeDropdown);
+    await tester.tap(modeDropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('发布成品（CLI）').last);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('local-python-dropdown')), findsNothing);
+    expect(find.text('使用系统 Python'), findsNothing);
+    expect(find.textContaining('无需下载源码或配置 Python'), findsOneWidget);
+    expect(
+      find.textContaining('使用所选版本的 GitHub Release CLI 成品'),
+      findsOneWidget,
+    );
+
+    await tester.ensureVisible(modeDropdown);
+    await tester.tap(modeDropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('源码').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('local-python-dropdown')), findsOneWidget);
   });
 }

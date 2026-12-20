@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:path/path.dart' as p;
 
 import '../core/local_instance_paths.dart';
@@ -70,6 +72,47 @@ List<String> buildOlivOSStartArguments({
   ];
 }
 
+/// Arguments used to launch an official CLI release executable.
+///
+/// Frozen PyInstaller builds automatically start under the booter supervisor;
+/// the working directory must be the instance data directory.
+List<String> buildOlivOSReleaseStartArguments({String? language}) {
+  return <String>[
+    '--no-gui',
+    '--basic-conf',
+    './conf/basic.json',
+    '--patch-conf',
+    './conf/config.json',
+    if (language != null && language.trim().isNotEmpty) ...[
+      '--lang',
+      language.trim(),
+    ],
+  ];
+}
+
+/// Environment for a release CLI local instance.
+Map<String, String> buildReleaseInstanceEnvironment({
+  required LocalDirectories directories,
+  NetworkSettings network = const NetworkSettings(),
+  ProxyEndpoint? proxyEndpoint,
+  required int port,
+  String? language,
+  Map<String, String> extra = const {},
+}) {
+  final env = buildLocalInstanceEnvironment(
+    directories: directories,
+    network: network,
+    proxyEndpoint: proxyEndpoint,
+    extra: extra,
+  );
+  env['OLIVOS_WEBUI_HOST'] = '127.0.0.1';
+  env['OLIVOS_WEBUI_PORT'] = '$port';
+  if (language != null && language.trim().isNotEmpty) {
+    env['OLIVOS_LANGUAGE'] = language.trim();
+  }
+  return env;
+}
+
 /// Extras passed to `uv pip install` / `pip install` for a source tree.
 List<String> dependencyExtrasForPlatform({required bool isWindows}) {
   return isWindows ? const ['win', 'extend'] : const ['extend'];
@@ -104,3 +147,23 @@ String? managedPythonVersion(String selection) {
 
 bool isSystemPythonSelection(String selection) =>
     managedPythonVersion(selection) == null && selection.trim().isNotEmpty;
+
+/// Removes orphaned PyInstaller `_MEI*` extraction directories.
+Future<void> cleanupMeiTempDirectories(String dataDirectoryPath) async {
+  final directory = Directory(dataDirectoryPath);
+  if (!await directory.exists()) return;
+  try {
+    await for (final entity in directory.list(followLinks: false)) {
+      if (entity is! Directory) continue;
+      final name = p.basename(entity.path);
+      if (!name.startsWith('_MEI')) continue;
+      try {
+        await entity.delete(recursive: true);
+      } catch (_) {
+        // Best-effort cleanup; an active process may still own the directory.
+      }
+    }
+  } catch (_) {
+    // Best-effort cleanup.
+  }
+}
