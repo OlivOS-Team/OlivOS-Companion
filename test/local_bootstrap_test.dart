@@ -1,0 +1,117 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:olivos_companion/core/local_instance_paths.dart';
+import 'package:olivos_companion/data/local_bootstrap.dart';
+import 'package:olivos_companion/data/process_command.dart';
+import 'package:olivos_companion/models/instance_profile.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  LocalInstancePaths pathsFor(Directory root) {
+    return LocalInstancePaths(
+      LocalInstanceConfig(
+        tag: '1.0.8-beta.10',
+        sourceDir: p.join(root.path, 'sources', '1.0.8-beta.10'),
+        instanceDir: p.join(root.path, 'instances', 'local-1'),
+        port: 20480,
+      ),
+    );
+  }
+
+  test('prepare 写出引导脚本并通过 stdin 传递密码', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-bootstrap-');
+    addTearDown(() => temp.delete(recursive: true));
+    final paths = pathsFor(temp);
+    final commands = <ProcessCommand>[];
+    final bootstrap = LocalBootstrap(
+      executor: (command) async {
+        commands.add(command);
+        return ProcessResult(1, 0, '${LocalBootstrap.successMarker}\n', '');
+      },
+    );
+
+    await bootstrap.prepare(
+      paths: paths,
+      pythonExecutable: '/venv/bin/python',
+      sourceDir: '/sources/1.0.8-beta.10',
+      port: 20481,
+      password: 'secret-password',
+      language: 'zh-CN',
+    );
+
+    expect(commands, hasLength(1));
+    final command = commands.single;
+    expect(command.executable, '/venv/bin/python');
+    expect(command.workingDirectory, paths.dataDirectory);
+    expect(command.arguments, [
+      '-u',
+      paths.bootstrapScriptPath,
+      '/sources/1.0.8-beta.10',
+      '20481',
+      'zh-CN',
+    ]);
+    expect(command.stdinText, 'secret-password\n');
+    final script = await File(paths.bootstrapScriptPath).readAsString();
+    expect(script, contains(LocalBootstrap.successMarker));
+    expect(script, contains('default_Conf'));
+    expect(script, contains('webui_auth.json'));
+    expect(Directory(paths.confDirectory).existsSync(), isTrue);
+    expect(Directory(paths.logsDirectory).existsSync(), isTrue);
+  });
+
+  test('prepare 在脚本失败时抛出异常并带上 stderr', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-bootstrap-');
+    addTearDown(() => temp.delete(recursive: true));
+    final paths = pathsFor(temp);
+    final bootstrap = LocalBootstrap(
+      executor: (command) async => ProcessResult(1, 1, '', 'boom'),
+    );
+
+    await expectLater(
+      bootstrap.prepare(
+        paths: paths,
+        pythonExecutable: '/venv/bin/python',
+        sourceDir: '/sources/1.0.8-beta.10',
+        port: 20480,
+        password: 'secret-password',
+      ),
+      throwsA(
+        isA<LocalBootstrapException>().having(
+          (e) => e.message,
+          'message',
+          contains('boom'),
+        ),
+      ),
+    );
+  });
+
+  test('prepare 拒绝越界端口', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-bootstrap-');
+    addTearDown(() => temp.delete(recursive: true));
+    final paths = pathsFor(temp);
+    final bootstrap = LocalBootstrap(
+      executor: (_) async => ProcessResult(1, 0, '', ''),
+    );
+
+    await expectLater(
+      bootstrap.prepare(
+        paths: paths,
+        pythonExecutable: '/venv/bin/python',
+        sourceDir: '/sources/1.0.8-beta.10',
+        port: 0,
+        password: 'secret-password',
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('generatePassword 生成 URL 安全且足够长的随机密码', () {
+    final first = LocalBootstrap.generatePassword();
+    final second = LocalBootstrap.generatePassword();
+
+    expect(first.length, greaterThanOrEqualTo(24));
+    expect(first, isNot(second));
+    expect(RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(first), isTrue);
+  });
+}
