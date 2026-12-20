@@ -30,8 +30,12 @@ class OlivOSService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val sourceDir = intent?.getStringExtra(EXTRA_SOURCE_DIR) ?: return START_NOT_STICKY
-        val instanceDir = intent.getStringExtra(EXTRA_INSTANCE_DIR) ?: return START_NOT_STICKY
+        val sourceDir = intent?.getStringExtra(EXTRA_SOURCE_DIR)
+        val instanceDir = intent?.getStringExtra(EXTRA_INSTANCE_DIR)
+        if (sourceDir == null || instanceDir == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val port = intent.getIntExtra(EXTRA_PORT, 20480)
         val password = intent.getStringExtra(EXTRA_PASSWORD) ?: ""
         val language = intent.getStringExtra(EXTRA_LANGUAGE) ?: ""
