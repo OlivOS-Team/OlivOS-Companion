@@ -100,6 +100,9 @@ class _FakeRuntime implements LocalInstanceRuntimeContract {
   }) async {}
 
   @override
+  Future<void> restoreRunningInstance() async {}
+
+  @override
   Future<void> stop(String instanceId) async {}
 
   @override

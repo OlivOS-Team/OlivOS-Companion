@@ -46,6 +46,9 @@ class _MemoryRuntime implements LocalInstanceRuntimeContract {
   }) async {}
 
   @override
+  Future<void> restoreRunningInstance() async {}
+
+  @override
   Future<void> stop(String id) async {
     states[id] = LocalInstanceState.stopped;
   }

@@ -90,6 +90,7 @@ void main() {
     expect(runtime.stateOf('a').isRunning, isTrue);
     expect(calls.single.method, 'startInstance');
     final args = Map<String, dynamic>.from(calls.single.arguments as Map);
+    expect(args['instanceId'], 'a');
     expect(args['sourceDir'], '/src');
     expect(args['instanceDir'], '/inst/a');
     expect(args['port'], 20480);
@@ -99,6 +100,9 @@ void main() {
     await runtime.stop('a');
     expect(runtime.stateOf('a').status, LocalInstanceStateStatus.stopped);
     expect(calls.last.method, 'stopInstance');
+    expect(Map<String, dynamic>.from(calls.last.arguments as Map), {
+      'instanceId': 'a',
+    });
     await runtime.dispose();
   });
 
@@ -218,5 +222,122 @@ void main() {
       localPackageManagementAvailable(isRelease: false, androidRuntime: false),
       isTrue,
     );
+  });
+
+  test('停止失败时抛出异常且保持运行态', () async {
+    final runtime = AndroidLocalInstanceRuntime(
+      healthChecker: _FakeHealthChecker(),
+      pollInterval: const Duration(milliseconds: 1),
+    );
+    await runtime.start(
+      profile: _profile('a'),
+      pythonExecutable: '',
+      directories: _directories(),
+      password: 'secret',
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_channel, (call) async {
+          calls.add(call);
+          if (call.method == 'stopInstance') {
+            throw PlatformException(code: 'stop_timeout', message: 'busy');
+          }
+          return true;
+        });
+    await expectLater(
+      runtime.stop('a'),
+      throwsA(isA<LocalInstanceException>()),
+    );
+    expect(runtime.stateOf('a').isRunning, isTrue);
+    await runtime.dispose();
+  });
+
+  test('restoreRunningInstance 恢复运行中状态，空结果不产生状态', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_channel, (call) async {
+          calls.add(call);
+          if (call.method == 'getRunningInstance') {
+            return <String, Object?>{'instanceId': 'a', 'port': 20480};
+          }
+          return true;
+        });
+    final runtime = AndroidLocalInstanceRuntime(
+      healthChecker: _FakeHealthChecker(),
+    );
+    await runtime.restoreRunningInstance();
+    expect(runtime.stateOf('a').isRunning, isTrue);
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_channel, (call) async {
+          calls.add(call);
+          if (call.method == 'getRunningInstance') return null;
+          return true;
+        });
+    final emptyRuntime = AndroidLocalInstanceRuntime(
+      healthChecker: _FakeHealthChecker(),
+    );
+    await emptyRuntime.restoreRunningInstance();
+    expect(emptyRuntime.stateOf('a').status, LocalInstanceStateStatus.stopped);
+    await runtime.dispose();
+    await emptyRuntime.dispose();
+  });
+
+  test('状态表为空时 stopAll 仍调用原生停止保证幂等', () async {
+    final runtime = AndroidLocalInstanceRuntime(
+      healthChecker: _FakeHealthChecker(),
+    );
+    await runtime.stopAll();
+    expect(calls.single.method, 'stopInstance');
+    await runtime.dispose();
+  });
+
+  test('健康检查仅在应用前台时累计失败并自动停止', () async {
+    final backgroundHealth = _FakeHealthChecker();
+    final runtime = AndroidLocalInstanceRuntime(
+      healthChecker: backgroundHealth,
+      pollInterval: const Duration(milliseconds: 1),
+      monitorInterval: const Duration(milliseconds: 10),
+      isAppForeground: () => false,
+    );
+    await runtime.start(
+      profile: _profile('a'),
+      pythonExecutable: '',
+      directories: _directories(),
+      password: 'secret',
+    );
+    backgroundHealth.ready = false;
+    await Future<void>.delayed(const Duration(milliseconds: 70));
+    expect(runtime.stateOf('a').isRunning, isTrue);
+    expect(calls.where((call) => call.method == 'stopInstance'), isEmpty);
+    await runtime.dispose();
+
+    var foreground = false;
+    final foregroundHealth = _FakeHealthChecker();
+    final foregroundRuntime = AndroidLocalInstanceRuntime(
+      healthChecker: foregroundHealth,
+      pollInterval: const Duration(milliseconds: 1),
+      monitorInterval: const Duration(milliseconds: 10),
+      isAppForeground: () => foreground,
+    );
+    final startCalls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_channel, (call) async {
+          startCalls.add(call);
+          return true;
+        });
+    await foregroundRuntime.start(
+      profile: _profile('b'),
+      pythonExecutable: '',
+      directories: _directories(),
+      password: 'secret',
+    );
+    foregroundHealth.ready = false;
+    foreground = true;
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(
+      foregroundRuntime.stateOf('b').status,
+      LocalInstanceStateStatus.error,
+    );
+    expect(startCalls.any((call) => call.method == 'stopInstance'), isTrue);
+    await foregroundRuntime.dispose();
   });
 }

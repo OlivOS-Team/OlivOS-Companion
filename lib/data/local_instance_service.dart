@@ -979,6 +979,8 @@ class LocalInstanceService {
     }
   }
 
+  Future<void> restoreRunningInstance() => _runtime.restoreRunningInstance();
+
   Future<void> stopInstance(String instanceId) => _runtime.stop(instanceId);
 
   Future<void> stopAll() => _runtime.stopAll();

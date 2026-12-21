@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Display
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -65,29 +67,60 @@ class MainActivity : FlutterActivity() {
                     val language = call.argument<String>("language") ?: ""
                     if (sourceDir == null || instanceDir == null || port == null) {
                         result.error("invalid_arguments", "Missing instance arguments", null)
-                    } else {
-                        try {
-                            OlivOSService.start(
-                                applicationContext,
-                                sourceDir,
-                                instanceDir,
-                                port,
-                                password,
-                                language,
-                                instanceId,
-                            )
+                        return@setMethodCallHandler
+                    }
+                    val existing = KeepAlive.loadRunningConfig(applicationContext)
+                    val existingPid = existing?.pid
+                    if (existing != null &&
+                        existingPid != null &&
+                        KeepAlive.isProcessAlive(existingPid)
+                    ) {
+                        if (existing.instanceId != null && existing.instanceId == instanceId) {
                             result.success(true)
-                        } catch (error: Exception) {
-                            result.error("start_failed", error.message, null)
+                        } else {
+                            result.error(
+                                "already_running",
+                                "Another local instance is already running",
+                                null,
+                            )
                         }
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        OlivOSService.start(
+                            applicationContext,
+                            sourceDir,
+                            instanceDir,
+                            port,
+                            password,
+                            language,
+                            instanceId,
+                        )
+                        result.success(true)
+                    } catch (error: Exception) {
+                        result.error("start_failed", error.message, null)
                     }
                 }
                 "stopInstance" -> {
-                    try {
-                        OlivOSService.stop(applicationContext)
-                        result.success(true)
-                    } catch (error: Exception) {
-                        result.error("stop_failed", error.message, null)
+                    handleStopInstance(result)
+                }
+                "getRunningInstance" -> {
+                    val config = KeepAlive.loadRunningConfig(applicationContext)
+                    val pid = config?.pid
+                    val instanceId = config?.instanceId
+                    if (config == null ||
+                        instanceId.isNullOrEmpty() ||
+                        pid == null ||
+                        !KeepAlive.isProcessAlive(pid)
+                    ) {
+                        result.success(null)
+                    } else {
+                        result.success(
+                            mapOf(
+                                "instanceId" to instanceId,
+                                "port" to config.port,
+                            ),
+                        )
                     }
                 }
                 else -> result.notImplemented()
@@ -272,6 +305,48 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun handleStopInstance(result: MethodChannel.Result) {
+        val config = KeepAlive.loadRunningConfig(applicationContext)
+        val pid = config?.pid
+        if (pid == null || !KeepAlive.isProcessAlive(pid)) {
+            KeepAlive.clearRunningConfig(applicationContext)
+            KeepAlive.cancelWatchdog(applicationContext)
+            result.success(true)
+            return
+        }
+        try {
+            OlivOSService.requestStop(applicationContext)
+        } catch (error: Exception) {
+            result.error("stop_failed", error.message, null)
+            return
+        }
+        pollProcessExit(pid, result, 0L)
+    }
+
+    private fun pollProcessExit(
+        pid: Int,
+        result: MethodChannel.Result,
+        elapsedMs: Long,
+    ) {
+        if (!KeepAlive.isProcessAlive(pid)) {
+            KeepAlive.clearRunningConfig(applicationContext)
+            KeepAlive.cancelWatchdog(applicationContext)
+            result.success(true)
+            return
+        }
+        if (elapsedMs >= STOP_TIMEOUT_MS) {
+            result.error(
+                "stop_timeout",
+                "Timed out waiting for local instance to stop",
+                null,
+            )
+            return
+        }
+        Handler(Looper.getMainLooper()).postDelayed({
+            pollProcessExit(pid, result, elapsedMs + STOP_POLL_MS)
+        }, STOP_POLL_MS)
+    }
+
     private fun currentDisplay(): Display? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             display
@@ -283,5 +358,7 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val REQUEST_NOTIFICATIONS = 4217
+        private const val STOP_POLL_MS = 50L
+        private const val STOP_TIMEOUT_MS = 3000L
     }
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../core/local_paths.dart';
 import '../models/instance_profile.dart';
@@ -13,17 +14,34 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
     InstanceHealthChecker? healthChecker,
     this.readyTimeout = const Duration(seconds: 120),
     this.pollInterval = const Duration(milliseconds: 500),
-  }) : _healthChecker = healthChecker ?? HttpInstanceHealthChecker();
+    this.monitorInterval = const Duration(seconds: 5),
+    this.failureThreshold = 2,
+    bool Function()? isAppForeground,
+  }) : _healthChecker = healthChecker ?? HttpInstanceHealthChecker(),
+       _isAppForeground = isAppForeground ?? _defaultIsForeground;
 
   static const _channel = MethodChannel('olivos_companion/local_runtime');
 
+  static bool _defaultIsForeground() {
+    try {
+      final state = WidgetsBinding.instance.lifecycleState;
+      return state == null || state == AppLifecycleState.resumed;
+    } catch (_) {
+      return true;
+    }
+  }
+
   final InstanceHealthChecker _healthChecker;
+  final bool Function() _isAppForeground;
   final Duration readyTimeout;
   final Duration pollInterval;
+  final Duration monitorInterval;
+  final int failureThreshold;
 
   final Map<String, LocalInstanceState> _states = {};
   final Map<String, Timer> _monitorTimers = {};
   final Map<String, int> _healthFailures = {};
+  final Map<String, String> _baseUrls = {};
   final StreamController<Map<String, LocalInstanceState>> _stateController =
       StreamController<Map<String, LocalInstanceState>>.broadcast();
 
@@ -66,6 +84,7 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
         throw const LocalInstanceException('Android 完整版同一时间仅支持运行一个本地实例');
       }
     }
+    final baseUrl = 'http://127.0.0.1:${config.port}';
     try {
       _setState(
         profile.id,
@@ -75,13 +94,14 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
         ),
       );
       await _channel.invokeMethod<bool>('startInstance', {
+        'instanceId': profile.id,
         'sourceDir': config.sourceDir,
         'instanceDir': config.instanceDir,
         'port': config.port,
         'password': password,
         'language': language ?? '',
       });
-      final baseUrl = 'http://127.0.0.1:${config.port}';
+      _baseUrls[profile.id] = baseUrl;
       final deadline = DateTime.now().add(readyTimeout);
       var ready = false;
       while (DateTime.now().isBefore(deadline)) {
@@ -97,7 +117,14 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
         );
       }
       if (!ready) {
-        await _channel.invokeMethod<bool>('stopInstance');
+        _baseUrls.remove(profile.id);
+        try {
+          await _channel.invokeMethod<bool>('stopInstance', {
+            'instanceId': profile.id,
+          });
+        } catch (_) {
+          // Service may already be gone.
+        }
         _setState(
           profile.id,
           const LocalInstanceState(
@@ -119,6 +146,18 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
       _startHealthMonitor(profile.id, baseUrl);
     } on LocalInstanceException {
       rethrow;
+    } on PlatformException catch (error) {
+      final message = error.code == 'already_running'
+          ? 'Android 完整版同一时间仅支持运行一个本地实例'
+          : 'Failed to start Android instance: $error';
+      _setState(
+        profile.id,
+        LocalInstanceState(
+          status: LocalInstanceStateStatus.error,
+          error: message,
+        ),
+      );
+      throw LocalInstanceException(message);
     } catch (error) {
       _setState(
         profile.id,
@@ -131,12 +170,36 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
     }
   }
 
+  @override
+  Future<void> restoreRunningInstance() async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'getRunningInstance',
+      );
+      if (raw == null) return;
+      final instanceId = raw['instanceId'];
+      final port = raw['port'];
+      if (instanceId is! String || instanceId.isEmpty || port is! int) return;
+      final baseUrl = 'http://127.0.0.1:$port';
+      _baseUrls[instanceId] = baseUrl;
+      if (_states[instanceId]?.isRunning == true) return;
+      _setState(
+        instanceId,
+        LocalInstanceState(
+          status: LocalInstanceStateStatus.running,
+          startedAt: DateTime.now(),
+        ),
+      );
+      _startHealthMonitor(instanceId, baseUrl);
+    } catch (_) {
+      // Recovery is best-effort; startup flow continues with empty state.
+    }
+  }
+
   void _startHealthMonitor(String instanceId, String baseUrl) {
     _monitorTimers.remove(instanceId)?.cancel();
     _healthFailures[instanceId] = 0;
-    _monitorTimers[instanceId] = Timer.periodic(const Duration(seconds: 5), (
-      timer,
-    ) async {
+    _monitorTimers[instanceId] = Timer.periodic(monitorInterval, (timer) async {
       if (_states[instanceId]?.isRunning != true) {
         timer.cancel();
         return;
@@ -150,17 +213,21 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
         _healthFailures[instanceId] = 0;
         return;
       }
+      if (!_isAppForeground()) return;
       final failures = (_healthFailures[instanceId] ?? 0) + 1;
       _healthFailures[instanceId] = failures;
-      if (failures < 2) return;
+      if (failures < failureThreshold) return;
       timer.cancel();
       _monitorTimers.remove(instanceId);
       try {
-        await _channel.invokeMethod<bool>('stopInstance');
+        await _channel.invokeMethod<bool>('stopInstance', {
+          'instanceId': instanceId,
+        });
       } catch (_) {
         // Service may already be gone.
       }
       if (_states[instanceId]?.isRunning == true) {
+        _baseUrls.remove(instanceId);
         _setState(
           instanceId,
           const LocalInstanceState(
@@ -179,6 +246,8 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
 
   @override
   Future<void> stop(String instanceId) async {
+    final previous = _states[instanceId] ?? LocalInstanceState.stopped;
+    final baseUrl = _baseUrls[instanceId];
     _stopHealthMonitor(instanceId);
     _setState(
       instanceId,
@@ -188,21 +257,57 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
       ),
     );
     try {
-      await _channel.invokeMethod<bool>('stopInstance');
-    } catch (_) {
-      // Service may already be gone.
+      final stopped = await _channel.invokeMethod<bool>('stopInstance', {
+        'instanceId': instanceId,
+      });
+      if (stopped != true) {
+        throw const LocalInstanceException('停止本地实例失败');
+      }
+    } catch (error) {
+      if (previous.isRunning && baseUrl != null) {
+        _setState(instanceId, previous);
+        _startHealthMonitor(instanceId, baseUrl);
+      } else if (previous.status != LocalInstanceStateStatus.stopped) {
+        _setState(instanceId, previous);
+      } else {
+        _setState(
+          instanceId,
+          LocalInstanceState(
+            status: LocalInstanceStateStatus.error,
+            error: '$error',
+          ),
+        );
+      }
+      if (error is LocalInstanceException) rethrow;
+      throw LocalInstanceException('Failed to stop Android instance: $error');
     }
+    _baseUrls.remove(instanceId);
     _setState(instanceId, LocalInstanceState.stopped);
   }
 
   @override
   Future<void> stopAll() async {
-    final running = _states.entries
+    final active = _states.entries
         .where((entry) => entry.value.isRunning || entry.value.isTransitioning)
         .map((entry) => entry.key)
         .toList();
-    for (final id in running) {
-      await stop(id);
+    if (active.isEmpty) {
+      try {
+        await _channel.invokeMethod<bool>(
+          'stopInstance',
+          const <String, Object?>{},
+        );
+      } catch (_) {
+        // Nothing to clean up.
+      }
+      return;
+    }
+    for (final id in active) {
+      try {
+        await stop(id);
+      } catch (_) {
+        // Continue cleaning up remaining instances.
+      }
     }
   }
 
@@ -212,7 +317,15 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
       timer.cancel();
     }
     _monitorTimers.clear();
-    await stopAll();
+    try {
+      await stopAll();
+    } catch (_) {
+      // Still close the controller.
+    }
+    for (final timer in _monitorTimers.values) {
+      timer.cancel();
+    }
+    _monitorTimers.clear();
     await _stateController.close();
   }
 }

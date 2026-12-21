@@ -165,6 +165,8 @@ abstract class LocalInstanceRuntimeContract {
     String? language,
   });
 
+  Future<void> restoreRunningInstance();
+
   Future<void> stop(String instanceId);
 
   Future<void> stopAll();
@@ -459,6 +461,9 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
       throw LocalInstanceException('Failed to start instance: $error');
     }
   }
+
+  @override
+  Future<void> restoreRunningInstance() async {}
 
   @override
   Future<void> stop(String instanceId) async {

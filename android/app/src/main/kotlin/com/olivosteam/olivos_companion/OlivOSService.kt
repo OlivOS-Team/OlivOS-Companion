@@ -63,10 +63,22 @@ class OlivOSService : Service() {
                 port = intent?.getIntExtra(EXTRA_PORT, 20480) ?: 20480,
                 password = intent?.getStringExtra(EXTRA_PASSWORD) ?: "",
                 language = intent?.getStringExtra(EXTRA_LANGUAGE) ?: "",
+                pid = Process.myPid(),
                 startFailureCount = 0,
             )
             if (!started) {
                 KeepAlive.saveRunningConfig(this, config)
+            } else {
+                val existing = KeepAlive.loadRunningConfig(this)
+                if (existing != null &&
+                    existing.instanceId != null &&
+                    existing.instanceId != config.instanceId
+                ) {
+                    Log.w(
+                        TAG,
+                        "Service already started for another instance; ignoring start",
+                    )
+                }
             }
         } else {
             val saved = KeepAlive.loadRunningConfig(this)
@@ -74,7 +86,8 @@ class OlivOSService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            config = saved
+            config = saved.copy(pid = Process.myPid())
+            KeepAlive.saveRunningConfig(this, config)
         }
 
         ensureNotificationChannel()
@@ -340,6 +353,10 @@ class OlivOSService : Service() {
         fun stop(context: Context) {
             KeepAlive.clearRunningConfig(context)
             KeepAlive.cancelWatchdog(context)
+            requestStop(context)
+        }
+
+        fun requestStop(context: Context) {
             val intent = Intent(context, OlivOSService::class.java).apply {
                 action = ACTION_STOP
             }

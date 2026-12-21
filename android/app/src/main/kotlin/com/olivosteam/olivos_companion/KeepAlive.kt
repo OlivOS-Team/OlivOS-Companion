@@ -14,6 +14,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -121,6 +124,18 @@ object KeepAlive {
     }
 
     fun hasRunningConfig(context: Context): Boolean = loadRunningConfig(context) != null
+
+    fun isProcessAlive(pid: Int): Boolean {
+        if (pid <= 0) return false
+        return try {
+            Os.kill(pid, 0)
+            true
+        } catch (error: ErrnoException) {
+            error.errno == OsConstants.EPERM
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
     fun clearRunningConfig(context: Context) {
         try {

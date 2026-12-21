@@ -31,6 +31,7 @@ import '../../widgets/app_menu.dart';
 import '../about/about_dialog.dart';
 import '../about/app_version.dart';
 import '../files/userdata_file_manager_page.dart';
+import '../local/android_local_instance_switch.dart';
 import '../local/local_deployment_progress_dialog.dart';
 import '../local/local_dialogs.dart';
 import '../local/local_import_dialog.dart';
@@ -1243,6 +1244,14 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     InstanceProfile profile, {
     bool openAfterStart = false,
   }) async {
+    if (!await prepareAndroidLocalInstanceStart(
+      context: context,
+      ref: ref,
+      target: profile,
+    )) {
+      return;
+    }
+    if (!context.mounted) return;
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     var needsDeployment = false;

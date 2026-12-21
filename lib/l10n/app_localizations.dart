@@ -836,6 +836,19 @@ class AppLocalizations {
   String get trayMenuUnavailable =>
       _t('当前环境不支持系统托盘', 'System tray is unavailable');
 
+  // Android single local instance switching.
+  String get androidLocalSwitchTitle => _t('切换本地实例', 'Switch local instance');
+  String androidLocalSwitchMessage(String current, String target) => _t(
+    'Android 完整版同一时间只能运行一个本地实例。是否停止「$current」并启动「$target」？',
+    'The Android full build can run only one local instance at a time. '
+        'Stop "$current" and start "$target"?',
+  );
+  String get androidLocalSwitchConfirm => _t('停止并启动', 'Stop and start');
+  String get androidLocalSwitchBusy => _t(
+    '另一个本地实例正在启动或停止，请稍候再试',
+    'Another local instance is starting or stopping. Please try again shortly.',
+  );
+
   // Background keep-alive (Android full build).
   String get keepAliveMenuLabel => _t('后台保活', 'Background keep-alive');
   String get keepAliveTitle => _t('后台保活', 'Background keep-alive');

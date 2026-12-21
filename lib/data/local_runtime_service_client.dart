@@ -378,6 +378,9 @@ class LocalInstanceServiceClient extends LocalInstanceService {
   }
 
   @override
+  Future<void> restoreRunningInstance() async {}
+
+  @override
   Future<void> stopInstance(String instanceId) async {
     await _request('stopInstance', <String, Object?>{'instanceId': instanceId});
   }

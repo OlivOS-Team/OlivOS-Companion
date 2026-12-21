@@ -310,6 +310,9 @@ class LocalRuntimeServiceHost {
           );
           return null;
         });
+      case 'restoreRunningInstance':
+        await service.restoreRunningInstance();
+        return null;
       case 'stopInstance':
         final instanceId = params['instanceId'];
         if (instanceId is! String) {

@@ -6,6 +6,7 @@ import '../data/local_data_archive.dart';
 import '../data/local_instance_runtime.dart';
 import '../data/local_instance_service.dart';
 import '../data/source_repository.dart';
+import '../core/platform_capabilities.dart';
 import '../models/instance_profile.dart';
 import '../models/local_deployment_progress.dart';
 import 'instances_provider.dart';
@@ -28,6 +29,7 @@ final localInstanceStatesProvider =
 class LocalInstanceStatesNotifier
     extends Notifier<Map<String, LocalInstanceState>> {
   StreamSubscription<Map<String, LocalInstanceState>>? _subscription;
+  Future<void>? _restoreFuture;
 
   @override
   Map<String, LocalInstanceState> build() {
@@ -36,9 +38,22 @@ class LocalInstanceStatesNotifier
     _subscription = service.stateStream.listen((states) {
       state = Map<String, LocalInstanceState>.unmodifiable(states);
     });
+    _restoreFuture = _restoreRunningInstance(service);
     ref.onDispose(() => _subscription?.cancel());
     return const <String, LocalInstanceState>{};
   }
+
+  Future<void> _restoreRunningInstance(LocalInstanceService service) async {
+    if (!usesAndroidLocalRuntime) return;
+    try {
+      await service.restoreRunningInstance();
+    } catch (_) {
+      // Recovery is best-effort.
+    }
+  }
+
+  /// Waits for the initial Android running-state restoration to finish.
+  Future<void> ensureRestored() => _restoreFuture ?? Future<void>.value();
 
   LocalInstanceState stateOf(String instanceId) =>
       state[instanceId] ?? LocalInstanceState.stopped;
