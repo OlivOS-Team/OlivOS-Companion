@@ -105,6 +105,12 @@ class _FakeRuntime implements LocalInstanceRuntimeContract {
   void markPreparing(String instanceId) {}
 
   @override
+  Future<void> resetWebUiPassword({
+    required InstanceProfile profile,
+    required String password,
+  }) async {}
+
+  @override
   Future<void> restoreRunningInstance() async {}
 
   @override

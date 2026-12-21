@@ -244,6 +244,35 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
     }
   }
 
+  @override
+  Future<void> resetWebUiPassword({
+    required InstanceProfile profile,
+    required String password,
+  }) async {
+    final config = profile.local;
+    if (config == null) {
+      throw const LocalInstanceException('实例缺少本地配置');
+    }
+    if (config.isRelease) {
+      throw const LocalInstanceException('Android 完整版仅支持源码方式运行本地实例');
+    }
+    try {
+      final result = await _channel.invokeMethod<bool>('resetWebUiPassword', {
+        'instanceId': profile.id,
+        'sourceDir': config.sourceDir,
+        'instanceDir': config.instanceDir,
+        'password': password,
+      });
+      if (result != true) {
+        throw const LocalInstanceException('重置本地实例登录凭证失败');
+      }
+    } on PlatformException catch (error) {
+      throw LocalInstanceException(
+        '重置本地实例登录凭证失败：${error.message ?? error.code}',
+      );
+    }
+  }
+
   void _startHealthMonitor(String instanceId, String baseUrl) {
     _monitorTimers.remove(instanceId)?.cancel();
     _healthFailures[instanceId] = 0;

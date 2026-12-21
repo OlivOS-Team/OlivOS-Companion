@@ -11,6 +11,7 @@ import '../models/instance_profile.dart';
 import '../models/network_settings.dart';
 import 'local_bootstrap.dart';
 import 'local_operation_cancellation.dart';
+import 'local_webui_auth.dart';
 import 'local_environment.dart';
 import 'local_release_bootstrap.dart';
 import 'network_client.dart';
@@ -171,6 +172,11 @@ abstract class LocalInstanceRuntimeContract {
   void markPreparing(String instanceId);
 
   Future<void> restoreRunningInstance();
+
+  Future<void> resetWebUiPassword({
+    required InstanceProfile profile,
+    required String password,
+  });
 
   Future<void> stop(String instanceId);
 
@@ -583,6 +589,34 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
 
   @override
   Future<void> restoreRunningInstance() async {}
+
+  @override
+  Future<void> resetWebUiPassword({
+    required InstanceProfile profile,
+    required String password,
+  }) async {
+    final config = profile.local;
+    if (config == null) {
+      throw const LocalInstanceException('实例缺少本地配置');
+    }
+    final paths = LocalInstancePaths(config);
+    if (config.isRelease) {
+      await LocalWebUiAuth.ensureAuthFile(
+        path: paths.authPath,
+        password: password,
+      );
+      return;
+    }
+    final pythonExecutable = paths.pythonExecutable(isWindows: _isWindows);
+    if (!await File(pythonExecutable).exists()) {
+      throw const LocalInstanceException('本地实例环境尚未部署，请先启动一次实例');
+    }
+    await _bootstrap.resetWebUiPassword(
+      paths: paths,
+      pythonExecutable: pythonExecutable,
+      password: password,
+    );
+  }
 
   @override
   Future<void> stop(String instanceId) async {

@@ -9,6 +9,7 @@ import 'package:olivos_companion/data/config_transfer.dart';
 import 'package:olivos_companion/data/keep_alive_service.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_service.dart';
+import 'package:olivos_companion/data/local_operation_cancellation.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/data/source_repository.dart';
 import 'package:olivos_companion/features/instances/instance_list_page.dart';
@@ -16,6 +17,7 @@ import 'package:olivos_companion/l10n/app_localizations.dart';
 import 'package:olivos_companion/models/app_update_settings.dart';
 import 'package:olivos_companion/models/general_settings.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
+import 'package:olivos_companion/models/local_deployment_progress.dart';
 import 'package:olivos_companion/models/keep_alive_settings.dart';
 import 'package:olivos_companion/models/keep_alive_state.dart';
 import 'package:olivos_companion/models/local_storage_settings.dart';
@@ -119,6 +121,8 @@ class _StatefulLocalInstanceService extends LocalInstanceService {
 
   final Map<String, LocalInstanceState> states;
   int stopCalls = 0;
+  final startCalls = <String>[];
+  final resetCalls = <({String id, String password})>[];
 
   @override
   Stream<Map<String, LocalInstanceState>> get stateStream =>
@@ -134,6 +138,26 @@ class _StatefulLocalInstanceService extends LocalInstanceService {
   @override
   Future<void> stopInstance(String instanceId) async {
     stopCalls++;
+  }
+
+  @override
+  Future<void> startInstance({
+    required InstanceProfile profile,
+    required String password,
+    String? language,
+    LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
+  }) async {
+    startCalls.add(profile.id);
+  }
+
+  @override
+  Future<void> resetInstanceCredentials(
+    InstanceProfile profile,
+    String newPassword, {
+    LocalOperationCancellation? cancellation,
+  }) async {
+    resetCalls.add((id: profile.id, password: newPassword));
   }
 
   @override
@@ -1075,5 +1099,126 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('文件管理器'), findsNothing);
+  });
+
+  testWidgets('停止状态重置登录凭证保存新密码并展示结果', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: '/src',
+            instanceDir: '/inst/local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+      initialPasswords: const {'local-1': 'old-password'},
+    );
+    final service = _StatefulLocalInstanceService({
+      'local-1': LocalInstanceState.stopped,
+    });
+    await tester.pumpWidget(_app(store, localInstanceService: service));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-manage-instance-submenu')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .getTopLeft(find.byKey(const Key('local-reset-credentials-action')))
+          .dy,
+      lessThan(
+        tester
+            .getTopLeft(find.byKey(const Key('local-open-instance-dir-action')))
+            .dy,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('local-reset-credentials-action')));
+    await tester.pumpAndSettle();
+    expect(find.text('重置登录凭证'), findsWidgets);
+    await tester.enterText(
+      find.byKey(const Key('local-reset-credentials-password-input')),
+      'new-password-123',
+    );
+    await tester.tap(find.byKey(const Key('local-reset-credentials-submit')));
+    await tester.pumpAndSettle();
+
+    expect(service.resetCalls.single.password, 'new-password-123');
+    expect(store.passwords['local-1'], 'new-password-123');
+    expect(service.startCalls, isEmpty);
+    expect(
+      find.byKey(const Key('local-reset-credentials-result-dialog')),
+      findsOneWidget,
+    );
+    expect(find.text('new-password-123'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('local-reset-credentials-close')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('local-reset-credentials-result-dialog')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('运行中重置登录凭证在密码确认后弹停止确认并自动重启', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: '/src',
+            instanceDir: '/inst/local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+      initialPasswords: const {'local-1': 'old-password'},
+    );
+    final service = _StatefulLocalInstanceService({
+      'local-1': const LocalInstanceState(
+        status: LocalInstanceStateStatus.running,
+      ),
+    });
+    await tester.pumpWidget(_app(store, localInstanceService: service));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-manage-instance-submenu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-reset-credentials-action')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('local-reset-credentials-password-input')),
+      'new-password-456',
+    );
+    await tester.tap(find.byKey(const Key('local-reset-credentials-submit')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('local-reset-credentials-confirm')),
+      findsOneWidget,
+    );
+    expect(service.stopCalls, 0);
+    expect(service.resetCalls, isEmpty);
+
+    await tester.tap(find.byKey(const Key('local-reset-credentials-confirm')));
+    await tester.pumpAndSettle();
+    expect(service.stopCalls, 1);
+    expect(service.resetCalls.single.password, 'new-password-456');
+    expect(service.startCalls, ['local-1']);
+    expect(store.passwords['local-1'], 'new-password-456');
+    expect(
+      find.byKey(const Key('local-reset-credentials-result-dialog')),
+      findsOneWidget,
+    );
   });
 }

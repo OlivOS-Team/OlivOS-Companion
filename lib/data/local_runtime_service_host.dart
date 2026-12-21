@@ -360,6 +360,20 @@ class LocalRuntimeServiceHost {
       case 'restoreRunningInstance':
         await service.restoreRunningInstance();
         return null;
+      case 'resetInstanceCredentials':
+        final profile = _profileFromParams(params);
+        final password = params['password'];
+        if (password is! String || password.isEmpty) {
+          throw const FormatException('Missing password');
+        }
+        return _enqueue(() async {
+          await service.resetInstanceCredentials(
+            profile,
+            password,
+            cancellation: cancellation,
+          );
+          return null;
+        }, cancellation: cancellation);
       case 'stopInstance':
         final instanceId = params['instanceId'];
         if (instanceId is! String) {

@@ -12,6 +12,7 @@ class LocalBootstrap {
     : _executor = executor ?? runProcessCommand;
 
   static const successMarker = 'OLIVOS_COMPANION_BOOTSTRAP_OK';
+  static const resetAuthMarker = 'OLIVOS_COMPANION_RESET_AUTH_OK';
   static const _passwordLength = 32;
 
   final ProcessExecutor _executor;
@@ -68,6 +69,56 @@ class LocalBootstrap {
     }
   }
 
+  /// Immediately overwrites `conf/webui_auth.json` via OlivOS `authAPI`.
+  Future<void> resetWebUiPassword({
+    required LocalInstancePaths paths,
+    required String pythonExecutable,
+    required String password,
+    Map<String, String>? environment,
+    LocalOperationCancellation? cancellation,
+  }) async {
+    cancellation?.throwIfCancelled();
+    if (password.isEmpty) {
+      throw const LocalBootstrapException('密码不能为空');
+    }
+    if (paths.config.sourceDir.trim().isEmpty) {
+      throw const LocalBootstrapException('实例缺少 OlivOS 源码目录');
+    }
+    await Directory(paths.confDirectory).create(recursive: true);
+    final scriptFile = File(paths.bootstrapScriptPath);
+    await scriptFile.writeAsString(localBootstrapScript, flush: true);
+    cancellation?.throwIfCancelled();
+    final result = await _executor(
+      ProcessCommand(
+        executable: pythonExecutable,
+        arguments: [
+          '-u',
+          scriptFile.path,
+          paths.config.sourceDir,
+          '--reset-auth',
+        ],
+        workingDirectory: paths.dataDirectory,
+        environment: environment,
+        stdinText: '$password\n',
+        cancellation: cancellation,
+      ),
+    );
+    cancellation?.throwIfCancelled();
+    if (result.exitCode != 0 || !'${result.stdout}'.contains(resetAuthMarker)) {
+      final stderrText = '${result.stderr}'.trim();
+      final stdoutText = '${result.stdout}'.trim();
+      throw LocalBootstrapException(
+        'Failed to reset OlivOS WebUI credentials '
+        '(exit ${result.exitCode})'
+        '${stderrText.isNotEmpty
+            ? ': $stderrText'
+            : stdoutText.isNotEmpty
+            ? ': $stdoutText'
+            : ''}',
+      );
+    }
+  }
+
   /// Generates a URL-safe random WebUI password (at least 8 characters).
   static String generatePassword() {
     final random = Random.secure();
@@ -105,14 +156,14 @@ def _ensure_patch(conf_dir):
         )
 
 
-def _ensure_auth(conf_dir):
+def _ensure_auth(conf_dir, force=False):
     auth_path = conf_dir / 'webui_auth.json'
     password = sys.stdin.readline().rstrip('\r\n') if sys.stdin is not None else ''
     if not password:
         return
     from OlivOS.webUI import authAPI
 
-    if auth_path.exists():
+    if not force and auth_path.exists():
         try:
             record = authAPI.read_record(str(auth_path))
             if authAPI.verify(password, record):
@@ -131,6 +182,11 @@ def main():
     conf_dir = data_dir / 'conf'
     conf_dir.mkdir(parents=True, exist_ok=True)
     import OlivOS  # noqa: F401  (initializes paths/constants)
+
+    if '--reset-auth' in sys.argv[2:]:
+        _ensure_auth(conf_dir, force=True)
+        print('OLIVOS_COMPANION_RESET_AUTH_OK')
+        return
 
     _ensure_patch(conf_dir)
     _ensure_auth(conf_dir)

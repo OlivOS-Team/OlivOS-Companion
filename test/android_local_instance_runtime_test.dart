@@ -366,4 +366,36 @@ void main() {
     expect(calls.where((call) => call.method == 'stopInstance'), isNotEmpty);
     await runtime.dispose();
   });
+
+  test('重置 WebUI 密码通过原生通道传递实例与密码', () async {
+    final runtime = AndroidLocalInstanceRuntime(
+      healthChecker: _FakeHealthChecker(),
+    );
+    await runtime.resetWebUiPassword(
+      profile: _profile('a'),
+      password: 'new-secret',
+    );
+    expect(calls.single.method, 'resetWebUiPassword');
+    final args = Map<String, dynamic>.from(calls.single.arguments as Map);
+    expect(args['instanceId'], 'a');
+    expect(args['sourceDir'], '/src');
+    expect(args['instanceDir'], '/inst/a');
+    expect(args['password'], 'new-secret');
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_channel, (call) async {
+          throw PlatformException(code: 'reset_failed', message: 'boom');
+        });
+    await expectLater(
+      runtime.resetWebUiPassword(profile: _profile('a'), password: 'x'),
+      throwsA(
+        isA<LocalInstanceException>().having(
+          (error) => error.message,
+          'message',
+          contains('boom'),
+        ),
+      ),
+    );
+    await runtime.dispose();
+  });
 }

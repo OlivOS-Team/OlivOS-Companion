@@ -251,6 +251,23 @@ def _configure_logging(instance_dir):
     return stream
 
 
+def reset_webui_password(source_dir, instance_dir, password):
+    """Immediately overwrite WebUI credentials using OlivOS authAPI."""
+    if not password:
+        raise ValueError('password must not be empty')
+    conf_dir = Path(instance_dir) / 'data' / 'conf'
+    conf_dir.mkdir(parents=True, exist_ok=True)
+    if source_dir not in sys.path:
+        sys.path.insert(0, source_dir)
+    import OlivOS  # noqa: F401
+    from OlivOS.webUI import authAPI
+
+    record = authAPI.password_record(password)
+    authAPI.write_record(str(conf_dir / 'webui_auth.json'), record,
+                         overwrite=True)
+    print('[olivos-android] webui credentials reset', flush=True)
+
+
 def start_instance(source_dir, instance_dir, port, password, language=''):
     """Entry point called by AndroidPythonRunner in the :olivos process."""
     stream = None

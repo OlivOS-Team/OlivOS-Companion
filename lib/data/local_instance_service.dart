@@ -1073,6 +1073,31 @@ class LocalInstanceService {
     }
   }
 
+  Future<void> resetInstanceCredentials(
+    InstanceProfile profile,
+    String newPassword, {
+    LocalOperationCancellation? cancellation,
+  }) async {
+    cancellation?.throwIfCancelled();
+    if (!profile.isLocal || profile.local == null) {
+      throw const LocalInstanceException('只能重置本地实例的登录凭证');
+    }
+    if (newPassword.isEmpty) {
+      throw const LocalInstanceException('密码不能为空');
+    }
+    try {
+      await _runtime.resetWebUiPassword(
+        profile: profile,
+        password: newPassword,
+      );
+    } on LocalInstanceException {
+      rethrow;
+    } catch (error) {
+      throw LocalInstanceException('重置本地实例登录凭证失败：$error');
+    }
+    cancellation?.throwIfCancelled();
+  }
+
   Future<void> restoreRunningInstance() => _runtime.restoreRunningInstance();
 
   Future<void> stopInstance(String instanceId) async {

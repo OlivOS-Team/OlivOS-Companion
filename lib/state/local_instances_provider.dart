@@ -114,6 +114,21 @@ class LocalInstanceStatesNotifier
         );
   }
 
+  Future<void> resetCredentials({
+    required InstanceProfile profile,
+    required String password,
+    LocalOperationCancellation? cancellation,
+  }) async {
+    await ref
+        .read(localInstanceServiceProvider)
+        .resetInstanceCredentials(
+          profile,
+          password,
+          cancellation: cancellation,
+        );
+    await ref.read(instanceStoreProvider).savePassword(profile.id, password);
+  }
+
   Future<void> stop(String instanceId) =>
       ref.read(localInstanceServiceProvider).stopInstance(instanceId);
 

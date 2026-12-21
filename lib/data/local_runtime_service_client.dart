@@ -447,6 +447,18 @@ class LocalInstanceServiceClient extends LocalInstanceService {
   }
 
   @override
+  Future<void> resetInstanceCredentials(
+    InstanceProfile profile,
+    String newPassword, {
+    LocalOperationCancellation? cancellation,
+  }) async {
+    await _request('resetInstanceCredentials', <String, Object?>{
+      'profile': profile.toJson(),
+      'password': newPassword,
+    }, cancellation: cancellation);
+  }
+
+  @override
   Future<void> restoreRunningInstance() async {}
 
   @override

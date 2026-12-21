@@ -138,4 +138,61 @@ void main() {
     expect(first, isNot(second));
     expect(RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(first), isTrue);
   });
+
+  test('resetWebUiPassword 通过 --reset-auth 脚本与 stdin 传递密码', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-bootstrap-');
+    addTearDown(() => temp.delete(recursive: true));
+    final paths = pathsFor(temp);
+    final commands = <ProcessCommand>[];
+    final bootstrap = LocalBootstrap(
+      executor: (command) async {
+        commands.add(command);
+        return ProcessResult(1, 0, '${LocalBootstrap.resetAuthMarker}\n', '');
+      },
+    );
+
+    await bootstrap.resetWebUiPassword(
+      paths: paths,
+      pythonExecutable: '/venv/bin/python',
+      password: 'new-secret-password',
+    );
+
+    expect(commands, hasLength(1));
+    final command = commands.single;
+    expect(command.arguments, [
+      '-u',
+      paths.bootstrapScriptPath,
+      paths.config.sourceDir,
+      '--reset-auth',
+    ]);
+    expect(command.stdinText, 'new-secret-password\n');
+    final script = await File(paths.bootstrapScriptPath).readAsString();
+    expect(script, contains('--reset-auth'));
+    expect(script, contains(LocalBootstrap.resetAuthMarker));
+    expect(script, contains('force=False'));
+    expect(script, isNot(contains('default_Conf')));
+  });
+
+  test('resetWebUiPassword 失败时抛出异常', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-bootstrap-');
+    addTearDown(() => temp.delete(recursive: true));
+    final paths = pathsFor(temp);
+    final bootstrap = LocalBootstrap(
+      executor: (_) async => ProcessResult(1, 1, '', 'reset boom'),
+    );
+    await expectLater(
+      bootstrap.resetWebUiPassword(
+        paths: paths,
+        pythonExecutable: '/venv/bin/python',
+        password: 'new-secret-password',
+      ),
+      throwsA(
+        isA<LocalBootstrapException>().having(
+          (e) => e.message,
+          'message',
+          contains('reset boom'),
+        ),
+      ),
+    );
+  });
 }

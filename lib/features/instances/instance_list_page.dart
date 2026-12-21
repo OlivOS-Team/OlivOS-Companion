@@ -39,6 +39,7 @@ import '../local/local_deployment_progress_dialog.dart';
 import '../local/local_dialogs.dart';
 import '../local/local_import_dialog.dart';
 import '../local/local_package_dialog.dart';
+import '../local/local_reset_credentials_dialog.dart';
 import '../local/local_settings_dialog.dart';
 import '../local/local_source_update_dialog.dart';
 import '../qr/qr_code_dialog.dart';
@@ -477,6 +478,8 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                 _showLocalRenameDialog(context, ref, profile),
             onManagePackages: (profile) =>
                 _showLocalPackagesDialog(context, profile),
+            onResetCredentials: (profile) =>
+                _resetLocalCredentials(context, ref, profile),
             onOpenInstanceDir: (profile) =>
                 _openLocalInstanceDir(context, profile),
             onUpdateSource: (profile) =>
@@ -1019,6 +1022,150 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     await showDialog<void>(
       context: context,
       builder: (_) => LocalPackageDialog(profile: profile),
+    );
+  }
+
+  Future<void> _resetLocalCredentials(
+    BuildContext context,
+    WidgetRef ref,
+    InstanceProfile profile,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final newPassword = await showDialog<String>(
+      context: context,
+      builder: (_) => const LocalResetCredentialsDialog(),
+    );
+    if (newPassword == null || !context.mounted) return;
+    final currentState =
+        ref.read(localInstanceStatesProvider)[profile.id] ??
+        LocalInstanceState.stopped;
+    final needsStop =
+        currentState.status != LocalInstanceStateStatus.stopped &&
+        currentState.status != LocalInstanceStateStatus.error;
+    if (needsStop) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.localResetCredentialsConfirmTitle),
+          content: Text(l10n.localResetCredentialsRunningConfirm(profile.name)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              key: const Key('local-reset-credentials-confirm'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.localResetCredentialsConfirmStop),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+      try {
+        await ref.read(localInstanceStatesProvider.notifier).stop(profile.id);
+      } catch (error) {
+        if (!context.mounted) return;
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.localStopFailed('$error'))),
+        );
+        return;
+      }
+    }
+    if (!context.mounted) return;
+    try {
+      await ref
+          .read(localInstanceStatesProvider.notifier)
+          .resetCredentials(profile: profile, password: newPassword);
+    } catch (error) {
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.localResetCredentialsFailed('$error'))),
+      );
+      return;
+    }
+    if (!context.mounted) return;
+    String? restartError;
+    if (needsStop) {
+      try {
+        final locale = Localizations.localeOf(context);
+        await ref
+            .read(localInstanceStatesProvider.notifier)
+            .start(
+              profile: profile,
+              language: locale.languageCode == 'zh' ? 'zh-CN' : 'en-US',
+            );
+      } catch (error) {
+        restartError = '$error';
+      }
+    }
+    if (!context.mounted) return;
+    final copiedMessenger = messenger;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('local-reset-credentials-result-dialog'),
+        title: Text(l10n.localResetCredentialsDoneTitle),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                l10n.localResetCredentialsDoneHint,
+                style: Theme.of(dialogContext).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Theme.of(dialogContext)
+                      .colorScheme
+                      .surfaceContainerHighest
+                      .withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: Theme.of(dialogContext).colorScheme.outlineVariant,
+                  ),
+                ),
+                child: SelectableText(
+                  newPassword,
+                  key: const Key('local-reset-credentials-password'),
+                  style: const TextStyle(fontFamily: 'monospace'),
+                ),
+              ),
+              if (restartError != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  l10n.localResetCredentialsRestartFailed(restartError),
+                  style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(dialogContext).colorScheme.error,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('local-reset-credentials-copy'),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: newPassword));
+              copiedMessenger.showSnackBar(
+                SnackBar(content: Text(l10n.localResetCredentialsCopied)),
+              );
+            },
+            child: Text(l10n.fileManagerCopy),
+          ),
+          FilledButton(
+            key: const Key('local-reset-credentials-close'),
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.close),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1569,6 +1716,7 @@ class _InstanceListBody extends StatefulWidget {
     required this.onStopLocal,
     required this.onRenameLocal,
     required this.onManagePackages,
+    required this.onResetCredentials,
     required this.onOpenInstanceDir,
     required this.onUpdateSource,
     required this.onExportRunData,
@@ -1603,6 +1751,7 @@ class _InstanceListBody extends StatefulWidget {
   final ValueChanged<InstanceProfile> onStopLocal;
   final ValueChanged<InstanceProfile> onRenameLocal;
   final ValueChanged<InstanceProfile> onManagePackages;
+  final ValueChanged<InstanceProfile> onResetCredentials;
   final ValueChanged<InstanceProfile> onOpenInstanceDir;
   final ValueChanged<InstanceProfile> onUpdateSource;
   final ValueChanged<InstanceProfile> onExportRunData;
@@ -1783,6 +1932,10 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                                       widget.onManagePackages(
                                                         profile,
                                                       ),
+                                                  onResetCredentials: () =>
+                                                      widget.onResetCredentials(
+                                                        profile,
+                                                      ),
                                                   onOpenInstanceDir: () =>
                                                       widget.onOpenInstanceDir(
                                                         profile,
@@ -1842,6 +1995,8 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                               widget.onRenameLocal(profile),
                                           onManagePackages: () =>
                                               widget.onManagePackages(profile),
+                                          onResetCredentials: () => widget
+                                              .onResetCredentials(profile),
                                           onOpenInstanceDir: () =>
                                               widget.onOpenInstanceDir(profile),
                                           onUpdateSource: () =>
@@ -2381,6 +2536,7 @@ class _InstanceCard extends StatelessWidget {
     required this.onStopLocal,
     required this.onRenameLocal,
     required this.onManagePackages,
+    required this.onResetCredentials,
     required this.onOpenInstanceDir,
     required this.onUpdateSource,
     required this.onExportRunData,
@@ -2404,6 +2560,7 @@ class _InstanceCard extends StatelessWidget {
   final VoidCallback onStopLocal;
   final VoidCallback onRenameLocal;
   final VoidCallback onManagePackages;
+  final VoidCallback onResetCredentials;
   final VoidCallback onOpenInstanceDir;
   final VoidCallback onUpdateSource;
   final VoidCallback onExportRunData;
@@ -2617,6 +2774,14 @@ class _InstanceCard extends StatelessWidget {
                                   label: l10n.localPackagesAction,
                                   onPressed: onManagePackages,
                                 ),
+                              AppMenuItemButton(
+                                key: const Key(
+                                  'local-reset-credentials-action',
+                                ),
+                                icon: Icons.password_outlined,
+                                label: l10n.localResetCredentialsAction,
+                                onPressed: onResetCredentials,
+                              ),
                               AppMenuItemButton(
                                 key: const Key(
                                   'local-open-instance-dir-action',

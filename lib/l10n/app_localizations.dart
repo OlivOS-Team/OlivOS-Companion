@@ -836,6 +836,47 @@ class AppLocalizations {
   String get trayMenuUnavailable =>
       _t('当前环境不支持系统托盘', 'System tray is unavailable');
 
+  // Local instance login credential reset.
+  String get localResetCredentialsAction =>
+      _t('重置登录凭证', 'Reset login credentials');
+  String get localResetCredentialsInputTitle =>
+      _t('重置登录凭证', 'Reset login credentials');
+  String get localResetCredentialsPasswordLabel => _t('新密码', 'New password');
+  String get localResetCredentialsPasswordHint => _t(
+    '至少 8 个字符，最多 1024 个 UTF-8 字节',
+    'At least 8 characters, up to 1024 UTF-8 bytes',
+  );
+  String get localResetCredentialsRegenerate => _t('重新生成', 'Regenerate');
+  String get localResetCredentialsSubmit => _t('确认', 'Confirm');
+  String get localResetCredentialsPasswordEmpty =>
+      _t('密码不能为空', 'Password must not be empty');
+  String get localResetCredentialsPasswordTooShort =>
+      _t('密码至少需要 8 个字符', 'Password must be at least 8 characters');
+  String get localResetCredentialsPasswordTooLong =>
+      _t('密码不能超过 1024 个 UTF-8 字节', 'Password must not exceed 1024 UTF-8 bytes');
+  String get localResetCredentialsConfirmTitle =>
+      _t('重置登录凭证', 'Reset login credentials');
+  String localResetCredentialsRunningConfirm(String name) => _t(
+    '实例“$name”正在运行。重置登录凭证需要先停止实例，重置完成后会自动重新启动，是否继续？',
+    '"$name" is running. Resetting the login credentials requires stopping '
+        'the instance first and will restart it after reset. Continue?',
+  );
+  String get localResetCredentialsConfirmStop => _t('停止并重置', 'Stop and reset');
+  String localResetCredentialsFailed(String detail) =>
+      _t('重置登录凭证失败：$detail', 'Failed to reset login credentials: $detail');
+  String get localResetCredentialsDoneTitle =>
+      _t('登录凭证已重置', 'Login credentials reset');
+  String get localResetCredentialsDoneHint => _t(
+    '以下为新密码，可在浏览器中手动登录 WebUI 时使用：',
+    'Use the new password below to sign in to the WebUI manually in a browser:',
+  );
+  String localResetCredentialsRestartFailed(String detail) => _t(
+    '登录凭证已重置，但实例重新启动失败：$detail',
+    'Login credentials were reset, but restarting the instance failed: $detail',
+  );
+  String get localResetCredentialsCopied =>
+      _t('已复制新密码到剪贴板', 'New password copied to clipboard');
+
   // File manager system open.
   String get fileManagerOpenInSystem =>
       _t('在系统文件管理器中打开', 'Open in system file manager');

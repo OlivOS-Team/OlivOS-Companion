@@ -16,4 +16,15 @@ object AndroidPythonRunner {
             "Local OlivOS runtime is not available in the Remote build",
         )
     }
+
+    fun resetPassword(
+        context: Context,
+        sourceDir: String,
+        instanceDir: String,
+        password: String,
+    ) {
+        throw IllegalStateException(
+            "Local OlivOS runtime is not available in the Remote build",
+        )
+    }
 }
