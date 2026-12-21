@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
 import '../../data/local_environment.dart';
+import '../../data/local_operation_cancellation.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/instance_profile.dart';
@@ -30,8 +31,10 @@ class _LocalSourceUpdateDialogState
   SourceChannel _channel = SourceChannel.stable;
   bool _loading = true;
   bool _updating = false;
+  bool _cancelling = false;
   String? _error;
   LocalDeploymentProgress? _deploymentProgress;
+  LocalOperationCancellation? _cancellation;
   String? _selectedTag;
   String _managedPython = defaultManagedPythonVersion;
   bool _useSystemPython = false;
@@ -112,8 +115,11 @@ class _LocalSourceUpdateDialogState
       setState(() => _error = l10n.localSystemPythonPath);
       return;
     }
+    final cancellation = LocalOperationCancellation();
     setState(() {
       _updating = true;
+      _cancelling = false;
+      _cancellation = cancellation;
       _error = null;
       _deploymentProgress = null;
     });
@@ -125,6 +131,7 @@ class _LocalSourceUpdateDialogState
             tag: tag,
             pythonSelection: pythonSelection,
             runtimeMode: _runtimeMode,
+            cancellation: cancellation,
             onProgress: (progress) {
               if (mounted) {
                 setState(() => _deploymentProgress = progress);
@@ -132,13 +139,28 @@ class _LocalSourceUpdateDialogState
             },
           );
       if (mounted) Navigator.of(context).pop(tag);
+    } on LocalInstanceCancelledException {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.localDeployCancelled)),
+      );
+      Navigator.of(context).pop();
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _updating = false;
+        _cancelling = false;
+        _cancellation = null;
         _error = l10n.localUpdateFailed('$error');
       });
     }
+  }
+
+  void _cancelUpdate() {
+    if (_cancelling) return;
+    _cancellation?.cancel();
+    setState(() => _cancelling = true);
   }
 
   @override
@@ -294,6 +316,8 @@ class _LocalSourceUpdateDialogState
                     ],
                     if (_updating) ...[
                       const SizedBox(height: 12),
+                      if (_cancelling)
+                        const LocalDeploymentCancellingIndicator(),
                       LocalDeploymentProgressView(
                         progress: _deploymentProgress,
                       ),
@@ -313,8 +337,24 @@ class _LocalSourceUpdateDialogState
       ),
       actions: [
         TextButton(
-          onPressed: _updating ? null : () => Navigator.of(context).pop(),
-          child: Text(l10n.cancel),
+          key: const Key('local-update-cancel'),
+          onPressed: _updating
+              ? (_cancelling ? null : _cancelUpdate)
+              : () => Navigator.of(context).pop(),
+          child: _updating && _cancelling
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(l10n.localDeployCancelling),
+                  ],
+                )
+              : Text(l10n.cancel),
         ),
         FilledButton(
           onPressed: _loading || _updating || _selectedTag == null

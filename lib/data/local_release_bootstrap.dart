@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../core/local_instance_paths.dart';
+import 'local_operation_cancellation.dart';
 import 'local_webui_auth.dart';
 
 /// Prepares minimal patch configuration and WebUI credentials for release
@@ -17,12 +18,15 @@ class LocalReleaseBootstrap {
     required int port,
     required String password,
     String? language,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     if (port <= 0 || port > 65535) {
       throw ArgumentError.value(port, 'port', 'Port out of range');
     }
     await Directory(paths.confDirectory).create(recursive: true);
     await Directory(paths.logsDirectory).create(recursive: true);
+    cancellation?.throwIfCancelled();
     final configFile = File(paths.patchConfPath);
     Map<String, dynamic> config = <String, dynamic>{
       'system': <String, dynamic>{'name': 'OlivOS'},
@@ -86,9 +90,11 @@ class LocalReleaseBootstrap {
       }
     }
 
+    cancellation?.throwIfCancelled();
     await LocalWebUiAuth.ensureAuthFile(
       path: paths.authPath,
       password: password,
     );
+    cancellation?.throwIfCancelled();
   }
 }

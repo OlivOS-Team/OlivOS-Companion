@@ -3,6 +3,41 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_localizations.dart';
 import '../models/local_deployment_progress.dart';
 
+/// Prominent spinner shown while a deployment cancellation is being applied.
+class LocalDeploymentCancellingIndicator extends StatelessWidget {
+  const LocalDeploymentCancellingIndicator({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Padding(
+      key: const Key('local-deployment-cancelling'),
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 38,
+            height: 38,
+            child: CircularProgressIndicator(
+              strokeWidth: 4,
+              color: theme.colorScheme.primary,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            l10n.localDeployCancelling,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: theme.colorScheme.primary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Displays detailed deployment steps with current-step and overall progress.
 class LocalDeploymentProgressView extends StatelessWidget {
   const LocalDeploymentProgressView({super.key, required this.progress});

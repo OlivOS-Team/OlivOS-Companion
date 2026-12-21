@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,6 +17,7 @@ import 'local_bootstrap.dart';
 import 'local_data_archive.dart';
 import 'local_environment.dart';
 import 'local_instance_runtime.dart';
+import 'local_operation_cancellation.dart';
 import 'local_runtime.dart';
 import 'local_webui_auth.dart';
 import 'release_assets.dart';
@@ -100,6 +102,8 @@ class LocalInstanceService {
           ? AndroidLocalInstanceRuntime()
           : LocalInstanceRuntime(bootstrap: _bootstrap, isWindows: _isWindows));
   LocalInstanceRuntimeContract? _lazyInstanceRuntime;
+  final Map<String, LocalOperationCancellation> _instanceOperations = {};
+  final Map<String, Future<void>> _instanceOperationFutures = {};
 
   Future<LocalInstanceCreation> createInstance({
     String? instanceId,
@@ -110,7 +114,9 @@ class LocalInstanceService {
     int? port,
     String? instanceDir,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     if (!localInstancesSupported) {
       throw const LocalInstanceException('当前版本或平台不支持本地 OlivOS 实例');
     }
@@ -127,9 +133,11 @@ class LocalInstanceService {
     );
     tracker.start(step, detail: tag.trim());
     try {
+      cancellation?.throwIfCancelled();
       final localStorage = await _settingsStore.loadLocalStorageSettings();
       final network = await _settingsStore.loadNetworkSettings();
       final directories = await _directoriesResolver(localStorage);
+      cancellation?.throwIfCancelled();
       final requestedId = instanceId?.trim();
       final id = requestedId != null && requestedId.isNotEmpty
           ? requestedId
@@ -157,7 +165,9 @@ class LocalInstanceService {
           directories: directories,
           network: network,
           progress: tracker,
+          cancellation: cancellation,
         );
+        cancellation?.throwIfCancelled();
         final config = baseConfig.copyWith(
           tag: executable.tag,
           executablePath: executable.executablePath,
@@ -181,7 +191,9 @@ class LocalInstanceService {
         directories: directories,
         network: network,
         progress: tracker,
+        cancellation: cancellation,
       );
+      cancellation?.throwIfCancelled();
       tracker.complete(
         LocalDeploymentStep.downloadSource,
         detail: snapshot.tag,
@@ -206,6 +218,9 @@ class LocalInstanceService {
         password: LocalBootstrap.generatePassword(),
         snapshot: snapshot,
       );
+    } on LocalInstanceCancelledException {
+      tracker.failActive(detail: '已取消');
+      rethrow;
     } catch (error) {
       tracker.failActive(detail: '$error');
       rethrow;
@@ -269,26 +284,33 @@ class LocalInstanceService {
     required String password,
     String? language,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
     final config = profile.local;
     if (config == null) {
       throw const LocalInstanceException('实例缺少本地配置');
     }
+    final operationCancellation = cancellation ?? LocalOperationCancellation();
+    final operationDone = Completer<void>();
+    _instanceOperations[profile.id] = operationCancellation;
+    _instanceOperationFutures[profile.id] = operationDone.future;
     final tracker = LocalDeploymentProgressTracker(
       steps: _usesAndroidLocalRuntime
           ? const [LocalDeploymentStep.startInstance]
           : _desktopDeploymentSteps(config),
       onProgress: onProgress ?? (_) {},
     );
-    if (_usesAndroidLocalRuntime) {
-      tracker.start(
-        LocalDeploymentStep.startInstance,
-        detail: 'http://127.0.0.1:${config.port}',
-      );
-      try {
+    try {
+      operationCancellation.throwIfCancelled();
+      if (_usesAndroidLocalRuntime) {
+        tracker.start(
+          LocalDeploymentStep.startInstance,
+          detail: 'http://127.0.0.1:${config.port}',
+        );
         final localStorage = await _settingsStore.loadLocalStorageSettings();
         final network = await _settingsStore.loadNetworkSettings();
         final directories = await _directoriesResolver(localStorage);
+        operationCancellation.throwIfCancelled();
         await _runtime.start(
           profile: profile,
           pythonExecutable: '',
@@ -296,19 +318,17 @@ class LocalInstanceService {
           network: network,
           password: password,
           language: language,
+          cancellation: operationCancellation,
         );
         tracker.complete(LocalDeploymentStep.startInstance);
-      } catch (error) {
-        tracker.failActive(detail: '$error');
-        rethrow;
+        return;
       }
-      return;
-    }
-    try {
+
       final localStorage = await _settingsStore.loadLocalStorageSettings();
       final network = await _settingsStore.loadNetworkSettings();
       final directories = await _directoriesResolver(localStorage);
       final paths = LocalInstancePaths(config);
+      operationCancellation.throwIfCancelled();
       if (config.isRelease) {
         tracker.start(LocalDeploymentStep.downloadRelease, detail: config.tag);
         final executable = await _releaseAssets.ensureExecutable(
@@ -317,7 +337,9 @@ class LocalInstanceService {
           directories: directories,
           network: network,
           progress: tracker,
+          cancellation: operationCancellation,
         );
+        operationCancellation.throwIfCancelled();
         final effectiveConfig = config.copyWith(
           executablePath: executable.executablePath,
         );
@@ -333,18 +355,22 @@ class LocalInstanceService {
           network: network,
           password: password,
           language: language,
+          cancellation: operationCancellation,
         );
         tracker.complete(LocalDeploymentStep.startInstance);
         return;
       }
       tracker.complete(LocalDeploymentStep.downloadSource, detail: config.tag);
+      _runtime.markPreparing(profile.id);
       final pythonExecutable = await _runtimeManager.prepareEnvironment(
         paths: paths,
         config: config,
         directories: directories,
         network: network,
         progress: tracker,
+        cancellation: operationCancellation,
       );
+      operationCancellation.throwIfCancelled();
       tracker.start(
         LocalDeploymentStep.startInstance,
         detail: 'http://127.0.0.1:${config.port}',
@@ -356,11 +382,28 @@ class LocalInstanceService {
         network: network,
         password: password,
         language: language,
+        cancellation: operationCancellation,
       );
       tracker.complete(LocalDeploymentStep.startInstance);
+    } on LocalInstanceCancelledException {
+      if (!_usesAndroidLocalRuntime) {
+        try {
+          await _runtime.stop(profile.id);
+        } catch (_) {
+          // Best-effort state cleanup.
+        }
+      }
+      tracker.failActive(detail: '已取消');
+      rethrow;
     } catch (error) {
       tracker.failActive(detail: '$error');
       rethrow;
+    } finally {
+      if (identical(_instanceOperations[profile.id], operationCancellation)) {
+        _instanceOperations.remove(profile.id);
+        _instanceOperationFutures.remove(profile.id);
+      }
+      if (!operationDone.isCompleted) operationDone.complete();
     }
   }
 
@@ -461,9 +504,12 @@ class LocalInstanceService {
   Future<void> rebuildEnvironment(
     InstanceProfile profile, {
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     _ensureDesktopEnvironment(profile);
     final context = await _localContext(profile);
+    cancellation?.throwIfCancelled();
     final steps = _desktopDeploymentSteps(context.config)
         .where((step) => step != LocalDeploymentStep.startInstance)
         .toList();
@@ -483,7 +529,12 @@ class LocalInstanceService {
         network: context.network,
         forceDependencies: true,
         progress: tracker,
+        cancellation: cancellation,
       );
+      cancellation?.throwIfCancelled();
+    } on LocalInstanceCancelledException {
+      tracker.failActive(detail: '已取消');
+      rethrow;
     } catch (error) {
       tracker.failActive(detail: '$error');
       rethrow;
@@ -496,8 +547,11 @@ class LocalInstanceService {
     String? pythonSelection,
     LocalRuntimeMode? runtimeMode,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final context = await _localContext(profile);
+    cancellation?.throwIfCancelled();
     final isAndroidRuntime = _usesAndroidLocalRuntime;
     if (isAndroidRuntime && runtimeMode == LocalRuntimeMode.release) {
       throw const LocalInstanceException('Android 完整版仅支持源码方式运行本地实例');
@@ -558,6 +612,7 @@ class LocalInstanceService {
           directories: context.directories,
           network: context.network,
           progress: tracker,
+          cancellation: cancellation,
           beforeInstall: () async {
             final current = _runtime.stateOf(profile.id);
             if (current.isRunning || current.isTransitioning) {
@@ -565,6 +620,7 @@ class LocalInstanceService {
             }
           },
         );
+        cancellation?.throwIfCancelled();
         final current = _runtime.stateOf(profile.id);
         if (current.isRunning || current.isTransitioning) {
           await _runtime.stop(profile.id);
@@ -587,15 +643,19 @@ class LocalInstanceService {
         );
       }
 
+      cancellation?.throwIfCancelled();
       if (state.isRunning || state.isTransitioning) {
         await _runtime.stop(profile.id);
       }
+      cancellation?.throwIfCancelled();
       final snapshot = await _sourceRepository.ensureSnapshot(
         tag: trimmedTag,
         directories: context.directories,
         network: context.network,
         progress: tracker,
+        cancellation: cancellation,
       );
+      cancellation?.throwIfCancelled();
       tracker.complete(
         LocalDeploymentStep.downloadSource,
         detail: snapshot.tag,
@@ -627,7 +687,9 @@ class LocalInstanceService {
         network: context.network,
         forceDependencies: true,
         progress: tracker,
+        cancellation: cancellation,
       );
+      cancellation?.throwIfCancelled();
       if (context.config.isRelease) {
         await _deletePath(paths.runtimeDirectory);
         await cleanupMeiTempDirectories(paths.dataDirectory);
@@ -637,6 +699,9 @@ class LocalInstanceService {
         snapshot: snapshot,
         wasRunning: wasRunning,
       );
+    } on LocalInstanceCancelledException {
+      tracker.failActive(detail: '已取消');
+      rethrow;
     } catch (error) {
       tracker.failActive(detail: '$error');
       rethrow;
@@ -662,7 +727,9 @@ class LocalInstanceService {
     required String destinationPath,
     String? appVersion,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final config = profile.local;
     if (!profile.isLocal || config == null) {
       throw const LocalInstanceException('只能导出本地实例的运行数据');
@@ -685,6 +752,7 @@ class LocalInstanceService {
         profile: profile,
         destinationPath: destinationPath,
         appVersion: appVersion,
+        cancellation: cancellation,
         onProgress: (processed, total, bytes, totalBytes, current) {
           final fraction = totalBytes > 0
               ? (bytes / totalBytes).clamp(0.0, 1.0)
@@ -696,11 +764,15 @@ class LocalInstanceService {
           );
         },
       );
+      cancellation?.throwIfCancelled();
       tracker.complete(
         LocalDeploymentStep.exportData,
         detail: result.destinationPath,
       );
       return result.destinationPath;
+    } on LocalInstanceCancelledException {
+      tracker.failActive(detail: '已取消');
+      rethrow;
     } on LocalInstanceArchiveException catch (error) {
       tracker.fail(LocalDeploymentStep.exportData, detail: error.message);
       throw LocalInstanceException(error.message);
@@ -720,7 +792,9 @@ class LocalInstanceService {
     int? port,
     String? instanceDir,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     if (!localInstancesSupported) {
       throw const LocalInstanceException('当前版本或平台不支持本地 OlivOS 实例');
     }
@@ -763,9 +837,11 @@ class LocalInstanceService {
     var promotedData = false;
     LocalInstancePaths? cleanupPaths;
     try {
+      cancellation?.throwIfCancelled();
       final localStorage = await _settingsStore.loadLocalStorageSettings();
       final network = await _settingsStore.loadNetworkSettings();
       final directories = await _directoriesResolver(localStorage);
+      cancellation?.throwIfCancelled();
       final requestedId = instanceId?.trim();
       final id = requestedId != null && requestedId.isNotEmpty
           ? requestedId
@@ -815,6 +891,7 @@ class LocalInstanceService {
       await _dataArchive.extractArchiveData(
         archivePath: archivePath,
         destinationDirectory: stagingDir.path,
+        cancellation: cancellation,
         onProgress: (processed, total, bytes, totalBytes, current) {
           final fraction = totalBytes > 0
               ? (bytes / totalBytes).clamp(0.0, 1.0)
@@ -826,6 +903,7 @@ class LocalInstanceService {
           );
         },
       );
+      cancellation?.throwIfCancelled();
       tracker.complete(
         LocalDeploymentStep.importData,
         detail: '${info.fileCount} files',
@@ -858,7 +936,9 @@ class LocalInstanceService {
           directories: directories,
           network: network,
           progress: tracker,
+          cancellation: cancellation,
         );
+        cancellation?.throwIfCancelled();
         config = baseConfig.copyWith(
           tag: executable.tag,
           executablePath: executable.executablePath,
@@ -872,7 +952,9 @@ class LocalInstanceService {
           directories: directories,
           network: network,
           progress: tracker,
+          cancellation: cancellation,
         );
+        cancellation?.throwIfCancelled();
         tracker.complete(
           LocalDeploymentStep.downloadSource,
           detail: ensured.tag,
@@ -885,11 +967,13 @@ class LocalInstanceService {
         snapshot = ensured;
         releaseExecutable = null;
       }
+      cancellation?.throwIfCancelled();
       final password = LocalBootstrap.generatePassword();
       await LocalWebUiAuth.ensureAuthFile(
         path: LocalInstancePaths(config).authPath,
         password: password,
       );
+      cancellation?.throwIfCancelled();
       final rawName = name ?? info.manifest.instanceName;
       final zipStem = p.basenameWithoutExtension(archivePath).trim();
       final chosenName = rawName != null && rawName.trim().isNotEmpty
@@ -909,6 +993,16 @@ class LocalInstanceService {
         snapshot: snapshot,
         releaseExecutable: releaseExecutable,
       );
+    } on LocalInstanceCancelledException {
+      tracker.failActive(detail: '已取消');
+      await _rollbackImport(
+        stagingPath: stagingPath,
+        createdInstanceDir: createdInstanceDir,
+        createdTargetDirectory: createdTargetDirectory,
+        promotedData: promotedData,
+        paths: cleanupPaths,
+      );
+      rethrow;
     } on LocalInstanceArchiveException catch (error) {
       tracker.failActive(detail: error.message);
       await _rollbackImport(
@@ -981,9 +1075,37 @@ class LocalInstanceService {
 
   Future<void> restoreRunningInstance() => _runtime.restoreRunningInstance();
 
-  Future<void> stopInstance(String instanceId) => _runtime.stop(instanceId);
+  Future<void> stopInstance(String instanceId) async {
+    final operation = _instanceOperations[instanceId];
+    final operationFuture = _instanceOperationFutures[instanceId];
+    if (operation != null) {
+      operation.cancel();
+      if (operationFuture != null) {
+        try {
+          await operationFuture;
+        } catch (_) {
+          // Cancellation has already cleaned up the start flow.
+        }
+      }
+    }
+    await _runtime.stop(instanceId);
+  }
 
-  Future<void> stopAll() => _runtime.stopAll();
+  Future<void> stopAll() async {
+    final operations = _instanceOperations.values.toList();
+    final futures = _instanceOperationFutures.values.toList();
+    for (final operation in operations) {
+      operation.cancel();
+    }
+    for (final future in futures) {
+      try {
+        await future;
+      } catch (_) {
+        // Continue stopping remaining instances.
+      }
+    }
+    await _runtime.stopAll();
+  }
 
   LocalInstanceState stateOf(String instanceId) => _runtime.stateOf(instanceId);
 

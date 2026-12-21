@@ -13,6 +13,7 @@ const runtimeServiceEnvVar = 'OLIVOS_LOCAL_RUNTIME_SERVICE';
 /// File in the app data directory advertising the running service endpoint.
 const runtimeServiceDiscoveryFileName = 'local-runtime-service.json';
 const runtimeServiceProtocolVersion = 1;
+const runtimeServiceCancelledCode = 'cancelled';
 
 class RuntimeServiceDiscovery {
   const RuntimeServiceDiscovery({

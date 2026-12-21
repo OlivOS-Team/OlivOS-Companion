@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'local_operation_cancellation.dart';
+
 /// Runs a child process with captured UTF-8 output and optional stdin.
 ///
 /// `Process.run` does not support stdin, while bootstrap/config scripts need
@@ -17,6 +19,7 @@ class ProcessCommand {
     this.environment,
     this.stdinText,
     this.timeout = const Duration(minutes: 15),
+    this.cancellation,
   });
 
   final String executable;
@@ -25,23 +28,56 @@ class ProcessCommand {
   final Map<String, String>? environment;
   final String? stdinText;
   final Duration timeout;
+  final LocalOperationCancellation? cancellation;
 }
 
 Future<ProcessResult> runProcessCommand(ProcessCommand command) async {
+  final cancellation = command.cancellation;
+  cancellation?.throwIfCancelled();
   final process = await Process.start(
     command.executable,
     command.arguments,
     workingDirectory: command.workingDirectory,
     environment: command.environment,
   );
-  final stdoutFuture = process.stdout.transform(utf8.decoder).join();
-  final stderrFuture = process.stderr.transform(utf8.decoder).join();
-  if (command.stdinText != null) {
-    process.stdin.write(command.stdinText);
+  void killProcess() {
+    try {
+      process.kill();
+    } catch (_) {
+      // Process already exited.
+    }
   }
-  await process.stdin.close();
-  final exitCode = await process.exitCode.timeout(command.timeout);
-  final stdoutText = await stdoutFuture;
-  final stderrText = await stderrFuture;
-  return ProcessResult(process.pid, exitCode, stdoutText, stderrText);
+
+  cancellation?.addListener(killProcess);
+  try {
+    final stdoutFuture = process.stdout.transform(utf8.decoder).join();
+    final stderrFuture = process.stderr.transform(utf8.decoder).join();
+    if (command.stdinText != null) {
+      process.stdin.write(command.stdinText);
+    }
+    await process.stdin.close();
+    final int exitCode;
+    final exitFuture = process.exitCode.timeout(command.timeout);
+    if (cancellation != null) {
+      exitCode = await Future.any<int>([
+        exitFuture,
+        cancellation.whenCancelled.then<int>((_) {
+          killProcess();
+          throw const LocalInstanceCancelledException();
+        }),
+      ]);
+    } else {
+      exitCode = await exitFuture;
+    }
+    cancellation?.throwIfCancelled();
+    final stdoutText = await stdoutFuture;
+    final stderrText = await stderrFuture;
+    cancellation?.throwIfCancelled();
+    return ProcessResult(process.pid, exitCode, stdoutText, stderrText);
+  } on LocalInstanceCancelledException {
+    killProcess();
+    rethrow;
+  } finally {
+    cancellation?.removeListener(killProcess);
+  }
 }

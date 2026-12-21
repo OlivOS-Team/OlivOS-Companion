@@ -9,6 +9,7 @@ import '../../core/local_paths.dart';
 import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
 import '../../data/local_environment.dart';
+import '../../data/local_operation_cancellation.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/instance_profile.dart';
@@ -122,8 +123,10 @@ class _LocalInstanceCreateDialogState
   bool _existingAuthDetected = false;
 
   bool _creating = false;
+  bool _cancelling = false;
   bool _pickingDirectory = false;
   LocalDeploymentProgress? _deploymentProgress;
+  LocalOperationCancellation? _cancellation;
   String? _error;
 
   @override
@@ -260,8 +263,11 @@ class _LocalInstanceCreateDialogState
       return;
     }
 
+    final cancellation = LocalOperationCancellation();
     setState(() {
       _creating = true;
+      _cancelling = false;
+      _cancellation = cancellation;
       _error = null;
       _deploymentProgress = null;
     });
@@ -278,6 +284,7 @@ class _LocalInstanceCreateDialogState
             instanceDir: _instanceDirController.text.trim().isEmpty
                 ? null
                 : _instanceDirController.text.trim(),
+            cancellation: cancellation,
             onProgress: (progress) {
               if (mounted) {
                 setState(() => _deploymentProgress = progress);
@@ -285,13 +292,28 @@ class _LocalInstanceCreateDialogState
             },
           );
       if (mounted) Navigator.of(context).pop(creation.profile);
+    } on LocalInstanceCancelledException {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.localDeployCancelled)),
+      );
+      Navigator.of(context).pop();
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _creating = false;
+        _cancelling = false;
+        _cancellation = null;
         _error = l10n.localCreateFailed('$error');
       });
     }
+  }
+
+  void _cancelCreate() {
+    if (_cancelling) return;
+    _cancellation?.cancel();
+    setState(() => _cancelling = true);
   }
 
   @override
@@ -432,6 +454,7 @@ class _LocalInstanceCreateDialogState
               ],
               if (_creating) ...[
                 const SizedBox(height: 12),
+                if (_cancelling) const LocalDeploymentCancellingIndicator(),
                 LocalDeploymentProgressView(progress: _deploymentProgress),
               ],
               if (_error != null) ...[
@@ -458,8 +481,24 @@ class _LocalInstanceCreateDialogState
       ),
       actions: [
         TextButton(
-          onPressed: _creating ? null : () => Navigator.of(context).pop(),
-          child: Text(l10n.cancel),
+          key: const Key('local-create-cancel'),
+          onPressed: _creating
+              ? (_cancelling ? null : _cancelCreate)
+              : () => Navigator.of(context).pop(),
+          child: _creating && _cancelling
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(l10n.localDeployCancelling),
+                  ],
+                )
+              : Text(l10n.cancel),
         ),
         FilledButton(
           onPressed: _creating || _loadingTags || _selectedTag == null

@@ -10,6 +10,7 @@ import '../models/local_deployment_progress.dart';
 import 'local_data_archive.dart';
 import 'local_instance_runtime.dart';
 import 'local_instance_service.dart';
+import 'local_operation_cancellation.dart';
 import 'local_runtime.dart';
 import 'local_runtime_service_protocol.dart';
 
@@ -43,6 +44,8 @@ class LocalInstanceServiceClient extends LocalInstanceService {
   int _nextRequestId = 0;
   final Map<String, Completer<dynamic>> _pending = {};
   final Map<String, LocalDeploymentProgressCallback> _progress = {};
+  final Map<String, LocalOperationCancellation> _cancellations = {};
+  final Map<String, void Function()> _cancelListeners = {};
   final Map<String, LocalInstanceState> _states = {};
   final StreamController<Map<String, LocalInstanceState>> _stateController =
       StreamController<Map<String, LocalInstanceState>>.broadcast();
@@ -176,6 +179,12 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     }
     _pending.clear();
     _progress.clear();
+    for (final entry in _cancellations.entries) {
+      final listener = _cancelListeners[entry.key];
+      if (listener != null) entry.value.removeListener(listener);
+    }
+    _cancellations.clear();
+    _cancelListeners.clear();
     if (!_disposed) {
       _reconnectTimer?.cancel();
       _reconnectTimer = Timer(const Duration(seconds: 2), () {
@@ -218,11 +227,22 @@ class LocalInstanceServiceClient extends LocalInstanceService {
           completer.complete(message['result']);
         } else {
           final detail = message['error'];
-          completer.completeError(
-            LocalInstanceException(
-              detail is String && detail.isNotEmpty ? detail : '本地实例操作失败',
-            ),
-          );
+          final cancelled =
+              message['code'] == runtimeServiceCancelledCode ||
+              (_cancellations[id]?.isCancelled ?? false);
+          if (cancelled) {
+            completer.completeError(
+              LocalInstanceCancelledException(
+                detail is String && detail.isNotEmpty ? detail : '已取消',
+              ),
+            );
+          } else {
+            completer.completeError(
+              LocalInstanceException(
+                detail is String && detail.isNotEmpty ? detail : '本地实例操作失败',
+              ),
+            );
+          }
         }
         return;
       case 'progress':
@@ -262,15 +282,40 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     String method,
     Map<String, Object?> params, {
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) {
     final socket = _socket;
     if (socket == null || !_connected) {
       return Future<dynamic>.error(const LocalInstanceException('本地实例管理服务未连接'));
     }
+    if (cancellation?.isCancelled ?? false) {
+      return Future<dynamic>.error(const LocalInstanceCancelledException());
+    }
     final id = '${++_nextRequestId}';
     final completer = Completer<dynamic>();
     _pending[id] = completer;
     if (onProgress != null) _progress[id] = onProgress;
+    void sendCancel() {
+      final activeSocket = _socket;
+      if (activeSocket == null || !_connected) return;
+      try {
+        activeSocket.add(
+          encodeJsonMessage(<String, Object?>{
+            'id': 'cancel-$id-${++_nextRequestId}',
+            'method': 'cancelOperation',
+            'params': <String, Object?>{'requestId': id},
+          }),
+        );
+      } catch (_) {
+        // Best-effort cancellation; the connection error handles cleanup.
+      }
+    }
+
+    if (cancellation != null) {
+      _cancellations[id] = cancellation;
+      _cancelListeners[id] = sendCancel;
+      cancellation.addListener(sendCancel);
+    }
     try {
       socket.add(
         encodeJsonMessage(<String, Object?>{
@@ -282,11 +327,17 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     } catch (error) {
       _pending.remove(id);
       _progress.remove(id);
+      final token = _cancellations.remove(id);
+      final listener = _cancelListeners.remove(id);
+      if (token != null && listener != null) token.removeListener(listener);
       return Future<dynamic>.error(LocalInstanceException('发送本地实例请求失败：$error'));
     }
     return completer.future.whenComplete(() {
       _pending.remove(id);
       _progress.remove(id);
+      final token = _cancellations.remove(id);
+      final listener = _cancelListeners.remove(id);
+      if (token != null && listener != null) token.removeListener(listener);
     });
   }
 
@@ -294,9 +345,15 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     String method,
     Map<String, Object?> params, {
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
     await ensureConnected();
-    return _sendRequest(method, params, onProgress: onProgress);
+    return _sendRequest(
+      method,
+      params,
+      onProgress: onProgress,
+      cancellation: cancellation,
+    );
   }
 
   @override
@@ -326,16 +383,22 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     int? port,
     String? instanceDir,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
-    final result = await _request('createInstance', <String, Object?>{
-      'instanceId': ?instanceId,
-      'name': name,
-      'tag': tag,
-      'pythonSelection': pythonSelection,
-      'runtimeMode': runtimeMode.name,
-      'port': ?port,
-      'instanceDir': ?instanceDir,
-    }, onProgress: onProgress);
+    final result = await _request(
+      'createInstance',
+      <String, Object?>{
+        'instanceId': ?instanceId,
+        'name': name,
+        'tag': tag,
+        'pythonSelection': pythonSelection,
+        'runtimeMode': runtimeMode.name,
+        'port': ?port,
+        'instanceDir': ?instanceDir,
+      },
+      onProgress: onProgress,
+      cancellation: cancellation,
+    );
     return _decodeCreationResult(result);
   }
 
@@ -369,12 +432,18 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     required String password,
     String? language,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
-    await _request('startInstance', <String, Object?>{
-      'profile': profile.toJson(),
-      'password': password,
-      'language': ?language,
-    }, onProgress: onProgress);
+    await _request(
+      'startInstance',
+      <String, Object?>{
+        'profile': profile.toJson(),
+        'password': password,
+        'language': ?language,
+      },
+      onProgress: onProgress,
+      cancellation: cancellation,
+    );
   }
 
   @override
@@ -408,13 +477,19 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     String? pythonSelection,
     LocalRuntimeMode? runtimeMode,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
-    final result = await _request('updateInstanceSource', <String, Object?>{
-      'profile': profile.toJson(),
-      'tag': tag,
-      'pythonSelection': ?pythonSelection,
-      'runtimeMode': ?runtimeMode?.name,
-    }, onProgress: onProgress);
+    final result = await _request(
+      'updateInstanceSource',
+      <String, Object?>{
+        'profile': profile.toJson(),
+        'tag': tag,
+        'pythonSelection': ?pythonSelection,
+        'runtimeMode': ?runtimeMode?.name,
+      },
+      onProgress: onProgress,
+      cancellation: cancellation,
+    );
     final map = result is Map ? Map<String, dynamic>.from(result) : const {};
     final profileRaw = map['profile'];
     if (profileRaw is! Map) {
@@ -493,10 +568,14 @@ class LocalInstanceServiceClient extends LocalInstanceService {
   Future<void> rebuildEnvironment(
     InstanceProfile profile, {
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
-    await _request('rebuildEnvironment', <String, Object?>{
-      'profile': profile.toJson(),
-    }, onProgress: onProgress);
+    await _request(
+      'rebuildEnvironment',
+      <String, Object?>{'profile': profile.toJson()},
+      onProgress: onProgress,
+      cancellation: cancellation,
+    );
   }
 
   @override
@@ -520,12 +599,18 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     required String destinationPath,
     String? appVersion,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
-    final result = await _request('exportInstanceData', <String, Object?>{
-      'profile': profile.toJson(),
-      'destinationPath': destinationPath,
-      'appVersion': ?appVersion,
-    }, onProgress: onProgress);
+    final result = await _request(
+      'exportInstanceData',
+      <String, Object?>{
+        'profile': profile.toJson(),
+        'destinationPath': destinationPath,
+        'appVersion': ?appVersion,
+      },
+      onProgress: onProgress,
+      cancellation: cancellation,
+    );
     return result is String ? result : destinationPath;
   }
 
@@ -540,17 +625,23 @@ class LocalInstanceServiceClient extends LocalInstanceService {
     int? port,
     String? instanceDir,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
-    final result = await _request('importInstanceData', <String, Object?>{
-      'archivePath': archivePath,
-      'instanceId': ?instanceId,
-      'tag': ?tag,
-      'name': ?name,
-      'pythonSelection': ?pythonSelection,
-      'runtimeMode': ?runtimeMode?.name,
-      'port': ?port,
-      'instanceDir': ?instanceDir,
-    }, onProgress: onProgress);
+    final result = await _request(
+      'importInstanceData',
+      <String, Object?>{
+        'archivePath': archivePath,
+        'instanceId': ?instanceId,
+        'tag': ?tag,
+        'name': ?name,
+        'pythonSelection': ?pythonSelection,
+        'runtimeMode': ?runtimeMode?.name,
+        'port': ?port,
+        'instanceDir': ?instanceDir,
+      },
+      onProgress: onProgress,
+      cancellation: cancellation,
+    );
     return _decodeCreationResult(result);
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:olivos_companion/data/local_data_archive.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_service.dart';
+import 'package:olivos_companion/data/local_operation_cancellation.dart';
 import 'package:olivos_companion/data/local_runtime_service_client.dart';
 import 'package:olivos_companion/data/local_runtime_service_host.dart';
 import 'package:olivos_companion/data/local_runtime_service_protocol.dart';
@@ -48,6 +49,7 @@ class _FakeLocalService extends LocalInstanceService {
     required String password,
     String? language,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
     final tracker = LocalDeploymentProgressTracker(
       steps: const [LocalDeploymentStep.startInstance],
@@ -89,6 +91,31 @@ class _FakeLocalService extends LocalInstanceService {
   @override
   Future<void> dispose() async {
     await _controller.close();
+  }
+}
+
+class _CancelableLocalService extends _FakeLocalService {
+  final active = <String, LocalOperationCancellation>{};
+  final started = Completer<void>();
+
+  @override
+  Future<void> startInstance({
+    required InstanceProfile profile,
+    required String password,
+    String? language,
+    LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
+  }) async {
+    active[profile.id] = cancellation!;
+    if (!started.isCompleted) started.complete();
+    await cancellation.whenCancelled;
+    cancellation.throwIfCancelled();
+  }
+
+  @override
+  Future<void> stopInstance(String instanceId) async {
+    active.remove(instanceId)?.cancel();
+    _setState(instanceId, LocalInstanceState.stopped);
   }
 }
 
@@ -489,6 +516,101 @@ void main() {
     expect(quitA, 1);
     expect(quitB, 1);
   });
+
+  test('共享服务支持按请求取消与未被阻塞的 stopInstance', () async {
+    const profile = InstanceProfile(
+      id: 'local-1',
+      name: 'test',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: '1.0.8-beta.10',
+        sourceDir: '/src',
+        instanceDir: '/inst',
+        port: 20480,
+      ),
+    );
+
+    Future<(LocalRuntimeServiceHost, LocalInstanceServiceClient)> setUpServer(
+      _CancelableLocalService fake,
+      Directory temp,
+    ) async {
+      final host = LocalRuntimeServiceHost(
+        service: fake,
+        dataDirectory: temp,
+        acquireLock: () async => true,
+        enableIdleExit: false,
+      );
+      await host.start();
+      final client = LocalInstanceServiceClient(
+        dataDirectory: temp,
+        autoConnect: false,
+      );
+      await client.ensureConnected();
+      return (host, client);
+    }
+
+    // cancelOperation 取消执行中的请求。
+    final tempA = await Directory.systemTemp.createTemp('olivos-rpc-cancel-');
+    final fakeA = _CancelableLocalService();
+    final (hostA, clientA) = await setUpServer(fakeA, tempA);
+    addTearDown(() async {
+      await clientA.dispose();
+      await hostA.close();
+      await tempA.delete(recursive: true);
+    });
+    final token = LocalOperationCancellation();
+    final startFuture = clientA.startInstance(
+      profile: profile,
+      password: 'secret',
+      cancellation: token,
+    );
+    final expectation = expectLater(
+      startFuture,
+      throwsA(isA<LocalInstanceCancelledException>()),
+    );
+    await fakeA.started.future;
+    token.cancel();
+    await expectation;
+
+    // stopInstance 不排在长启动请求之后，并能取消正在进行的启动。
+    final tempB = await Directory.systemTemp.createTemp('olivos-rpc-stop-');
+    final fakeB = _CancelableLocalService();
+    final hostB = LocalRuntimeServiceHost(
+      service: fakeB,
+      dataDirectory: tempB,
+      acquireLock: () async => true,
+      enableIdleExit: false,
+    );
+    await hostB.start();
+    final clientB1 = LocalInstanceServiceClient(
+      dataDirectory: tempB,
+      autoConnect: false,
+    );
+    final clientB2 = LocalInstanceServiceClient(
+      dataDirectory: tempB,
+      autoConnect: false,
+    );
+    addTearDown(() async {
+      await clientB1.dispose();
+      await clientB2.dispose();
+      await hostB.close();
+      await tempB.delete(recursive: true);
+    });
+    await clientB1.ensureConnected();
+    await clientB2.ensureConnected();
+    final blockingStart = clientB1.startInstance(
+      profile: profile,
+      password: 'secret',
+    );
+    final cancelExpectation = expectLater(
+      blockingStart,
+      throwsA(isA<LocalInstanceCancelledException>()),
+    );
+    await fakeB.started.future;
+    await clientB2.stopInstance('local-1').timeout(const Duration(seconds: 2));
+    await cancelExpectation;
+  });
 }
 
 class _FakeReleaseLocalService extends _FakeLocalService {
@@ -505,6 +627,7 @@ class _FakeReleaseLocalService extends _FakeLocalService {
     int? port,
     String? instanceDir,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
     lastRuntimeMode = runtimeMode;
     const profile = InstanceProfile(
@@ -543,6 +666,7 @@ class _FakeReleaseLocalService extends _FakeLocalService {
     String? pythonSelection,
     LocalRuntimeMode? runtimeMode,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
     lastUpdateRuntimeMode = runtimeMode;
     final newConfig = profile.local!.copyWith(
@@ -612,6 +736,7 @@ class _FakeTransferLocalService extends _FakeLocalService {
     required String destinationPath,
     String? appVersion,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
     lastExportProfile = profile;
     lastDestination = destinationPath;
@@ -641,6 +766,7 @@ class _FakeTransferLocalService extends _FakeLocalService {
     int? port,
     String? instanceDir,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
     lastImportArchive = archivePath;
     lastImportInstanceId = instanceId;

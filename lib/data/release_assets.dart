@@ -11,6 +11,7 @@ import '../core/local_instance_paths.dart';
 import '../core/local_paths.dart';
 import '../models/local_deployment_progress.dart';
 import '../models/network_settings.dart';
+import 'local_operation_cancellation.dart';
 import 'network_client.dart';
 
 class ReleaseAssetException implements Exception {
@@ -165,7 +166,9 @@ class ReleaseAssetRepository {
   Future<ReleaseAsset> resolveAsset({
     required String tag,
     NetworkSettings network = const NetworkSettings(),
+    LocalOperationCancellation? cancellation,
   }) {
+    cancellation?.throwIfCancelled();
     final trimmedTag = tag.trim();
     if (trimmedTag.isEmpty) {
       throw const ReleaseAssetException('Release tag must not be empty');
@@ -192,15 +195,19 @@ class ReleaseAssetRepository {
       final attempts = <String>[];
       var sawNotFound = false;
       for (final route in routes) {
+        cancellation?.throwIfCancelled();
         try {
           final response = await client
               .get(route.uri, headers: _apiHeaders)
               .timeout(requestTimeout);
+          cancellation?.throwIfCancelled();
           if (response.statusCode == 200) {
             return _parseRelease(response.bodyBytes, trimmedTag, candidates);
           }
           if (response.statusCode == 404) sawNotFound = true;
           attempts.add('${route.id}: HTTP ${response.statusCode}');
+        } on LocalInstanceCancelledException {
+          rethrow;
         } on ReleaseAssetException catch (error) {
           attempts.add('${route.id}: ${error.message}');
         } catch (error) {
@@ -302,7 +309,9 @@ class ReleaseAssetRepository {
     bool force = false,
     Future<void> Function()? beforeInstall,
     LocalDeploymentProgressSink? progress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final trimmedTag = tag.trim();
     if (trimmedTag.isEmpty) {
       throw const ReleaseAssetException('Release tag must not be empty');
@@ -342,7 +351,12 @@ class ReleaseAssetRepository {
       detail: trimmedTag,
     );
     try {
-      final asset = await resolveAsset(tag: trimmedTag, network: network);
+      final asset = await resolveAsset(
+        tag: trimmedTag,
+        network: network,
+        cancellation: cancellation,
+      );
+      cancellation?.throwIfCancelled();
       progress?.update(
         LocalDeploymentStep.downloadRelease,
         progress: 0.05,
@@ -354,15 +368,19 @@ class ReleaseAssetRepository {
         network: network,
         platformKey: platformKey,
         progress: progress,
+        cancellation: cancellation,
       );
+      cancellation?.throwIfCancelled();
       progress?.update(
         LocalDeploymentStep.downloadRelease,
         progress: 0.9,
         detail: '$trimmedTag · ${asset.name}',
       );
+      cancellation?.throwIfCancelled();
       if (beforeInstall != null) {
         await beforeInstall();
       }
+      cancellation?.throwIfCancelled();
       await _extractExecutable(
         archiveFile: cached.archive,
         executableName: executableName,
@@ -371,6 +389,7 @@ class ReleaseAssetRepository {
         platformKey: platformKey,
         asset: asset,
         routeId: cached.routeId,
+        cancellation: cancellation,
       );
       progress?.complete(
         LocalDeploymentStep.downloadRelease,
@@ -384,6 +403,8 @@ class ReleaseAssetRepository {
         routeId: cached.routeId,
         executablePath: executableFilePath,
       );
+    } on LocalInstanceCancelledException {
+      rethrow;
     } on ReleaseAssetException {
       progress?.fail(
         LocalDeploymentStep.downloadRelease,
@@ -446,7 +467,9 @@ class ReleaseAssetRepository {
     required NetworkSettings network,
     required String platformKey,
     LocalDeploymentProgressSink? progress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final cacheDir = Directory(
       p.join(
         directories.cache.path,
@@ -483,6 +506,7 @@ class ReleaseAssetRepository {
     final attempts = <String>[];
     final result = await _withClient(network, (client) async {
       for (final route in routes) {
+        cancellation?.throwIfCancelled();
         final temp = File(
           p.join(
             cacheDir.path,
@@ -499,6 +523,7 @@ class ReleaseAssetRepository {
           final request = http.Request('GET', route.uri)
             ..headers.addAll(_downloadHeaders);
           final response = await client.send(request).timeout(requestTimeout);
+          cancellation?.throwIfCancelled();
           if (response.statusCode != 200) {
             await response.stream.drain<void>();
             throw ReleaseAssetException('HTTP ${response.statusCode}');
@@ -516,6 +541,7 @@ class ReleaseAssetRepository {
           }
 
           await for (final chunk in response.stream.timeout(requestTimeout)) {
+            cancellation?.throwIfCancelled();
             sink.add(chunk);
             hashInput.add(chunk);
             received += chunk.length;
@@ -531,6 +557,7 @@ class ReleaseAssetRepository {
               );
             }
           }
+          cancellation?.throwIfCancelled();
           await sink.flush();
           await sink.close();
           sink = null;
@@ -545,6 +572,7 @@ class ReleaseAssetRepository {
           if (actual != asset.sha256Digest) {
             throw ReleaseAssetException('SHA-256 digest mismatch');
           }
+          cancellation?.throwIfCancelled();
           if (await archive.exists()) await archive.delete();
           await temp.rename(archive.path);
           final metadataTemp = File(
@@ -581,6 +609,20 @@ class ReleaseAssetRepository {
             }
           }
           return (archive: archive, routeId: route.id);
+        } on LocalInstanceCancelledException {
+          try {
+            await sink?.close();
+          } catch (_) {
+            // Ignore sink cleanup errors.
+          }
+          if (await temp.exists()) {
+            try {
+              await temp.delete();
+            } catch (_) {
+              // Best-effort cleanup.
+            }
+          }
+          rethrow;
         } catch (error) {
           attempts.add('${route.id}: $error');
           try {
@@ -636,8 +678,11 @@ class ReleaseAssetRepository {
     required String platformKey,
     required ReleaseAsset asset,
     required String routeId,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final archiveBytes = await archiveFile.readAsBytes();
+    cancellation?.throwIfCancelled();
     final Archive archive;
     try {
       archive = ZipDecoder().decodeBytes(archiveBytes, verify: true);
@@ -678,7 +723,9 @@ class ReleaseAssetRepository {
       ),
     );
     try {
+      cancellation?.throwIfCancelled();
       await temporary.writeAsBytes(entry.content, flush: true);
+      cancellation?.throwIfCancelled();
       if (!_isWindows) {
         final chmod = await Process.run('chmod', ['755', temporary.path]);
         if (chmod.exitCode != 0) {
@@ -687,6 +734,7 @@ class ReleaseAssetRepository {
           );
         }
       }
+      cancellation?.throwIfCancelled();
       try {
         await temporary.rename(executable.path);
       } catch (_) {

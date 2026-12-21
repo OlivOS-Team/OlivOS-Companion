@@ -15,6 +15,7 @@ import '../../data/config_transfer.dart';
 import '../../data/keep_alive_service.dart';
 import '../../data/local_data_archive.dart';
 import '../../data/local_instance_runtime.dart';
+import '../../data/local_operation_cancellation.dart';
 import '../../l10n/app_error_localizations.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/app_language.dart';
@@ -1120,6 +1121,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     }
     if (target == null || !context.mounted) return;
     final progressNotifier = ValueNotifier<LocalDeploymentProgress?>(null);
+    final cancellation = LocalOperationCancellation();
     var dialogOpen = true;
     final dialogFuture = showDialog<void>(
       context: context,
@@ -1127,6 +1129,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
       builder: (_) => LocalDeploymentProgressDialog(
         profileName: profile.name,
         progress: progressNotifier,
+        onCancel: cancellation.cancel,
       ),
     );
     unawaited(dialogFuture.whenComplete(() => dialogOpen = false));
@@ -1138,6 +1141,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
             profile: profile,
             destinationPath: target.path,
             appVersion: appVersion,
+            cancellation: cancellation,
             onProgress: (progress) => progressNotifier.value = progress,
           );
       if (dialogOpen && context.mounted) {
@@ -1154,6 +1158,19 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
       }
       messenger.showSnackBar(
         SnackBar(content: Text(l10n.exportDataDone(savedPath))),
+      );
+    } on LocalInstanceCancelledException {
+      if (dialogOpen && context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        dialogOpen = false;
+      }
+      try {
+        await dialogFuture;
+      } catch (_) {
+        // Ignore dialog dismissal errors.
+      }
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.localDeployCancelled)),
       );
     } catch (error) {
       if (dialogOpen && context.mounted) {
@@ -1266,6 +1283,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     ValueNotifier<LocalDeploymentProgress?>? progressNotifier;
     Future<void>? dialogFuture;
     var dialogOpen = false;
+    final cancellation = LocalOperationCancellation();
     if (needsDeployment) {
       final notifier = ValueNotifier<LocalDeploymentProgress?>(null);
       progressNotifier = notifier;
@@ -1276,6 +1294,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
         builder: (_) => LocalDeploymentProgressDialog(
           profileName: profile.name,
           progress: notifier,
+          onCancel: cancellation.cancel,
         ),
       );
       unawaited(dialogFuture.whenComplete(() => dialogOpen = false));
@@ -1291,6 +1310,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           .start(
             profile: profile,
             language: locale.languageCode == 'zh' ? 'zh-CN' : 'en-US',
+            cancellation: cancellation,
             onProgress: progressNotifier == null
                 ? null
                 : (progress) => progressNotifier!.value = progress,
@@ -1305,6 +1325,22 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
       if (openAfterStart) {
         await _openInstance(context, ref, profile);
       }
+    } on LocalInstanceCancelledException {
+      if (dialogOpen && context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        dialogOpen = false;
+      }
+      if (dialogFuture != null) {
+        try {
+          await dialogFuture;
+        } catch (_) {
+          // Ignore dialog dismissal errors.
+        }
+      }
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.localDeployCancelled)),
+      );
     } catch (error) {
       if (dialogOpen && context.mounted) {
         Navigator.of(context, rootNavigator: true).pop();
@@ -1330,6 +1366,31 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     InstanceProfile profile,
   ) async {
     final l10n = AppLocalizations.of(context);
+    final state =
+        ref.read(localInstanceStatesProvider)[profile.id] ??
+        LocalInstanceState.stopped;
+    if (state.status == LocalInstanceStateStatus.preparing ||
+        state.status == LocalInstanceStateStatus.starting) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.localStopStartingConfirmTitle),
+          content: Text(l10n.localStopStartingConfirmMessage(profile.name)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              key: const Key('local-stop-starting-confirm'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.localStopStartingConfirmAction),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+    }
     try {
       await ref.read(localInstanceStatesProvider.notifier).stop(profile.id);
       if (!context.mounted) return;
@@ -2458,8 +2519,13 @@ class _InstanceCard extends StatelessWidget {
                       menuChildren: [
                         if (profile.isLocal) ...[
                           if (localState?.status ==
-                              LocalInstanceStateStatus.running)
+                                  LocalInstanceStateStatus.running ||
+                              localState?.status ==
+                                  LocalInstanceStateStatus.preparing ||
+                              localState?.status ==
+                                  LocalInstanceStateStatus.starting)
                             AppMenuItemButton(
+                              key: const Key('local-stop-action'),
                               icon: Icons.stop_circle_outlined,
                               label: l10n.stopLocal,
                               onPressed: onStopLocal,

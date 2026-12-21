@@ -10,6 +10,7 @@ import '../core/platform_capabilities.dart';
 import '../models/instance_profile.dart';
 import '../models/network_settings.dart';
 import 'local_bootstrap.dart';
+import 'local_operation_cancellation.dart';
 import 'local_environment.dart';
 import 'local_release_bootstrap.dart';
 import 'network_client.dart';
@@ -163,7 +164,11 @@ abstract class LocalInstanceRuntimeContract {
     NetworkSettings network = const NetworkSettings(),
     required String password,
     String? language,
+    LocalOperationCancellation? cancellation,
   });
+
+  /// Marks an instance as preparing before external environment deployment.
+  void markPreparing(String instanceId);
 
   Future<void> restoreRunningInstance();
 
@@ -205,6 +210,8 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
   final Map<String, Process> _processes = {};
   final Map<String, LocalInstanceConfig> _configs = {};
   final Map<String, _LogCapture> _logCaptures = {};
+  final Map<String, LocalOperationCancellation> _startCancellations = {};
+  final Map<String, Future<void>> _startFutures = {};
   final StreamController<Map<String, LocalInstanceState>> _stateController =
       StreamController<Map<String, LocalInstanceState>>.broadcast();
 
@@ -227,9 +234,23 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
     }
   }
 
+  /// Marks the instance as preparing while the service deploys its environment.
+  @override
+  void markPreparing(String instanceId) {
+    if (_processes.containsKey(instanceId)) return;
+    _setState(
+      instanceId,
+      const LocalInstanceState(
+        status: LocalInstanceStateStatus.preparing,
+        message: 'Preparing configuration',
+      ),
+    );
+  }
+
   /// Bootstraps and starts a single local instance.
   ///
   /// Throws [LocalInstanceException] on failure after recording an error state.
+  /// A cancelled start returns the instance to [stopped] without an error.
   @override
   Future<void> start({
     required InstanceProfile profile,
@@ -238,6 +259,7 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
     NetworkSettings network = const NetworkSettings(),
     required String password,
     String? language,
+    LocalOperationCancellation? cancellation,
   }) async {
     final config = profile.local;
     if (config == null) {
@@ -245,12 +267,68 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         'Instance ${profile.id} has no local config',
       );
     }
-    if (_processes.containsKey(profile.id)) {
+    if (_processes.containsKey(profile.id) ||
+        _startCancellations.containsKey(profile.id)) {
       throw LocalInstanceException('Instance ${profile.id} is already running');
     }
+    final activeCancellation = cancellation ?? LocalOperationCancellation();
+    final startDone = Completer<void>();
+    _startCancellations[profile.id] = activeCancellation;
+    _startFutures[profile.id] = startDone.future;
     final paths = LocalInstancePaths(config);
     final isRelease = config.isRelease;
+    Process? spawnedProcess;
+    _LogCapture? capture;
+    StreamSubscription<String>? stdoutSub;
+    StreamSubscription<String>? stderrSub;
+
+    Future<void> cleanupSpawned() async {
+      final process = spawnedProcess;
+      if (process != null) {
+        try {
+          await _processTreeStopper(process, _isWindows);
+        } catch (_) {
+          try {
+            process.kill();
+          } catch (_) {
+            // Process already exited.
+          }
+        }
+      }
+      try {
+        await stdoutSub?.cancel();
+      } catch (_) {
+        // Ignore cancellation errors.
+      }
+      try {
+        await stderrSub?.cancel();
+      } catch (_) {
+        // Ignore cancellation errors.
+      }
+      if (process != null) {
+        _processes.remove(profile.id);
+        _configs.remove(profile.id);
+      }
+      final activeCapture = capture;
+      if (activeCapture != null) {
+        _logCaptures.remove(profile.id);
+        try {
+          await activeCapture.close();
+        } catch (_) {
+          // Ignore capture close errors.
+        }
+      }
+      if (isRelease) {
+        try {
+          await cleanupMeiTempDirectories(paths.dataDirectory);
+        } catch (_) {
+          // Best-effort cleanup.
+        }
+      }
+    }
+
     try {
+      activeCancellation.throwIfCancelled();
       if (isRelease && !localReleaseAssetsSupported) {
         throw const LocalInstanceException('当前平台不支持发布成品运行方式');
       }
@@ -262,6 +340,7 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         ),
       );
       final proxyEndpoint = await resolveProxyEndpoint(network);
+      activeCancellation.throwIfCancelled();
       final Map<String, String> env;
       if (isRelease) {
         env = buildReleaseInstanceEnvironment(
@@ -276,6 +355,7 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
           port: config.port,
           password: password,
           language: language,
+          cancellation: activeCancellation,
         );
       } else {
         env = buildSourceInstanceEnvironment(
@@ -292,8 +372,10 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
           port: config.port,
           password: password,
           environment: env,
+          cancellation: activeCancellation,
         );
       }
+      activeCancellation.throwIfCancelled();
 
       _setState(
         profile.id,
@@ -303,6 +385,7 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         ),
       );
       await Directory(paths.logsDirectory).create(recursive: true);
+      activeCancellation.throwIfCancelled();
       final String executable;
       final List<String> arguments;
       if (isRelease) {
@@ -331,24 +414,27 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
           language: language,
         );
       }
+      activeCancellation.throwIfCancelled();
       final process = await _processStarter(
         executable,
         arguments,
         workingDirectory: paths.dataDirectory,
         environment: env,
       );
+      spawnedProcess = process;
+      activeCancellation.throwIfCancelled();
       _processes[profile.id] = process;
       _configs[profile.id] = config;
-      final capture = _LogCapture(
+      capture = _LogCapture(
         instanceId: profile.id,
         logFile: File(paths.logFilePath),
       );
       _logCaptures[profile.id] = capture;
-      final stdoutSub = process.stdout
+      stdoutSub = process.stdout
           .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
           .listen(capture.addStdout);
-      final stderrSub = process.stderr
+      stderrSub = process.stderr
           .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
           .listen(capture.addStderr);
@@ -367,31 +453,32 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
       final deadline = DateTime.now().add(readyTimeout);
       var ready = false;
       while (!ready && DateTime.now().isBefore(deadline)) {
+        activeCancellation.throwIfCancelled();
         if (exited) break;
-        ready = await _healthChecker.isReady(
+        final readyFuture = _healthChecker.isReady(
           baseUrl: baseUrl,
           timeout: const Duration(seconds: 3),
         );
+        ready = await Future.any<bool>([
+          readyFuture,
+          activeCancellation.whenCancelled.then<bool>((_) => false),
+        ]);
+        activeCancellation.throwIfCancelled();
         if (ready || exited) break;
         final remaining = deadline.difference(DateTime.now());
         if (remaining <= Duration.zero) break;
-        await Future<void>.delayed(
-          remaining < pollInterval ? remaining : pollInterval,
-        );
+        final wait = remaining < pollInterval ? remaining : pollInterval;
+        await Future.any<void>([
+          Future<void>.delayed(wait),
+          activeCancellation.whenCancelled,
+        ]);
+        activeCancellation.throwIfCancelled();
       }
+      activeCancellation.throwIfCancelled();
 
       if (!ready) {
         if (!exited) {
           await _processTreeStopper(process, _isWindows);
-        }
-        await stdoutSub.cancel();
-        await stderrSub.cancel();
-        await capture.close();
-        _processes.remove(profile.id);
-        _configs.remove(profile.id);
-        _logCaptures.remove(profile.id);
-        if (isRelease) {
-          await cleanupMeiTempDirectories(paths.dataDirectory);
         }
         final detail = exited
             ? 'OlivOS exited before becoming ready (exit $exitCode)'
@@ -399,6 +486,19 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         final error = capture.tail.isEmpty
             ? detail
             : '$detail\n${capture.tail.join('\n')}';
+        await stdoutSub.cancel();
+        await stderrSub.cancel();
+        await capture.close();
+        _processes.remove(profile.id);
+        _configs.remove(profile.id);
+        _logCaptures.remove(profile.id);
+        spawnedProcess = null;
+        capture = null;
+        stdoutSub = null;
+        stderrSub = null;
+        if (isRelease) {
+          await cleanupMeiTempDirectories(paths.dataDirectory);
+        }
         _setState(
           profile.id,
           LocalInstanceState(
@@ -409,6 +509,7 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         throw LocalInstanceException(detail);
       }
 
+      activeCancellation.throwIfCancelled();
       _setState(
         profile.id,
         LocalInstanceState(
@@ -418,11 +519,14 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         ),
       );
 
+      final activeCapture = capture;
+      final activeStdout = stdoutSub;
+      final activeStderr = stderrSub;
       unawaited(
         exitFuture.then((code) async {
-          await stdoutSub.cancel();
-          await stderrSub.cancel();
-          await capture.close();
+          await activeStdout.cancel();
+          await activeStderr.cancel();
+          await activeCapture.close();
           if (_processes[profile.id] != process) return;
           _processes.remove(profile.id);
           _configs.remove(profile.id);
@@ -436,9 +540,9 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
             _setState(profile.id, LocalInstanceState.stopped);
             return;
           }
-          final detail = capture.tail.isEmpty
+          final detail = activeCapture.tail.isEmpty
               ? 'OlivOS exited (exit $code)'
-              : 'OlivOS exited (exit $code)\n${capture.tail.join('\n')}';
+              : 'OlivOS exited (exit $code)\n${activeCapture.tail.join('\n')}';
           _setState(
             profile.id,
             LocalInstanceState(
@@ -448,9 +552,18 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
           );
         }),
       );
+    } on LocalInstanceCancelledException {
+      await cleanupSpawned();
+      _setState(profile.id, LocalInstanceState.stopped);
+      rethrow;
     } on LocalInstanceException {
       rethrow;
     } catch (error) {
+      if (activeCancellation.isCancelled) {
+        await cleanupSpawned();
+        _setState(profile.id, LocalInstanceState.stopped);
+        throw const LocalInstanceCancelledException();
+      }
       _setState(
         profile.id,
         LocalInstanceState(
@@ -459,6 +572,12 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         ),
       );
       throw LocalInstanceException('Failed to start instance: $error');
+    } finally {
+      if (identical(_startCancellations[profile.id], activeCancellation)) {
+        _startCancellations.remove(profile.id);
+        _startFutures.remove(profile.id);
+      }
+      if (!startDone.isCompleted) startDone.complete();
     }
   }
 
@@ -467,6 +586,18 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
 
   @override
   Future<void> stop(String instanceId) async {
+    final activeCancellation = _startCancellations[instanceId];
+    final activeFuture = _startFutures[instanceId];
+    if (activeCancellation != null) {
+      activeCancellation.cancel();
+      if (activeFuture != null) {
+        try {
+          await activeFuture;
+        } catch (_) {
+          // Startup cancellation is handled by the start flow.
+        }
+      }
+    }
     final process = _processes[instanceId];
     if (process == null) {
       _configs.remove(instanceId);
@@ -499,7 +630,11 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
 
   @override
   Future<void> stopAll() async {
-    for (final id in _processes.keys.toList()) {
+    final ids = <String>{
+      ..._processes.keys,
+      ..._startCancellations.keys,
+    }.toList();
+    for (final id in ids) {
       await stop(id);
     }
   }

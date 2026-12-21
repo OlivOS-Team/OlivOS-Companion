@@ -12,6 +12,7 @@ import 'package:olivos_companion/core/local_paths.dart';
 import 'package:olivos_companion/data/local_data_archive.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_service.dart';
+import 'package:olivos_companion/data/local_operation_cancellation.dart';
 import 'package:olivos_companion/data/local_runtime.dart';
 import 'package:olivos_companion/data/local_webui_auth.dart';
 import 'package:olivos_companion/data/release_assets.dart';
@@ -43,7 +44,11 @@ class _MemoryRuntime implements LocalInstanceRuntimeContract {
     NetworkSettings network = const NetworkSettings(),
     required String password,
     String? language,
+    LocalOperationCancellation? cancellation,
   }) async {}
+
+  @override
+  void markPreparing(String instanceId) {}
 
   @override
   Future<void> restoreRunningInstance() async {}
@@ -79,6 +84,7 @@ class _RecordingRuntimeManager extends LocalRuntimeManager {
     NetworkSettings network = const NetworkSettings(),
     bool forceDependencies = false,
     LocalDeploymentProgressSink? progress,
+    LocalOperationCancellation? cancellation,
   }) async {
     calls.add(config);
     final python = File(paths.pythonExecutable(isWindows: false));
@@ -104,6 +110,7 @@ class _FakeReleaseAssets extends ReleaseAssetRepository {
     bool force = false,
     Future<void> Function()? beforeInstall,
     LocalDeploymentProgressSink? progress,
+    LocalOperationCancellation? cancellation,
   }) async {
     calls.add(tag);
     progress?.start(

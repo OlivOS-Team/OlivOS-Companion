@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:olivos_companion/app/theme.dart';
 import 'package:olivos_companion/data/config_transfer.dart';
 import 'package:olivos_companion/data/keep_alive_service.dart';
+import 'package:olivos_companion/data/local_instance_runtime.dart';
+import 'package:olivos_companion/data/local_instance_service.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/data/source_repository.dart';
 import 'package:olivos_companion/features/instances/instance_list_page.dart';
@@ -112,12 +114,42 @@ const _allEnabledState = KeepAliveState(
   notifications: KeepAliveFlag(on: true, detectable: true),
 );
 
+class _StatefulLocalInstanceService extends LocalInstanceService {
+  _StatefulLocalInstanceService(this.states);
+
+  final Map<String, LocalInstanceState> states;
+  int stopCalls = 0;
+
+  @override
+  Stream<Map<String, LocalInstanceState>> get stateStream =>
+      Stream<Map<String, LocalInstanceState>>.value(states);
+
+  @override
+  LocalInstanceState stateOf(String instanceId) =>
+      states[instanceId] ?? LocalInstanceState.stopped;
+
+  @override
+  Future<void> restoreRunningInstance() async {}
+
+  @override
+  Future<void> stopInstance(String instanceId) async {
+    stopCalls++;
+  }
+
+  @override
+  Future<void> stopAll() async {}
+
+  @override
+  Future<void> dispose() async {}
+}
+
 Widget _app(
   MemoryInstanceStore store, {
   GeneralSettings generalSettings = const GeneralSettings(),
   AppUpdateState? appUpdateState,
   bool keepAliveSupported = false,
   KeepAliveService? keepAliveService,
+  LocalInstanceService? localInstanceService,
   bool launchAnimationCompleted = false,
   Duration keepAlivePromptDelay = const Duration(seconds: 1),
   bool keepAliveDontAsk = false,
@@ -139,6 +171,8 @@ Widget _app(
         ),
       ),
       keepAliveSupportedProvider.overrideWithValue(keepAliveSupported),
+      if (localInstanceService != null)
+        localInstanceServiceProvider.overrideWithValue(localInstanceService),
       if (keepAliveService != null)
         keepAliveServiceProvider.overrideWithValue(keepAliveService),
       initialLaunchAnimationCompletedProvider.overrideWithValue(
@@ -918,5 +952,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('后台保活'), findsOneWidget);
     expect(find.byKey(const Key('keep-alive-dont-ask')), findsNothing);
+  });
+
+  testWidgets('准备中或启动中的本地实例菜单显示停止并先弹二次确认', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: '/src',
+            instanceDir: '/inst/local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final service = _StatefulLocalInstanceService({
+      'local-1': const LocalInstanceState(
+        status: LocalInstanceStateStatus.starting,
+      ),
+    });
+    await tester.pumpWidget(_app(store, localInstanceService: service));
+    await tester.pumpAndSettle();
+    expect(find.text('启动中'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('local-stop-action')), findsOneWidget);
+    expect(find.text('启动'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('local-stop-action')));
+    await tester.pumpAndSettle();
+    expect(find.text('中断启动实例？'), findsOneWidget);
+    expect(
+      find.byKey(const Key('local-stop-starting-confirm')),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(service.stopCalls, 0);
+    expect(find.text('中断启动实例？'), findsNothing);
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-stop-action')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-stop-starting-confirm')));
+    await tester.pumpAndSettle();
+    expect(service.stopCalls, 1);
   });
 }

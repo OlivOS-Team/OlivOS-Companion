@@ -6,6 +6,7 @@ import 'package:olivos_companion/core/local_paths.dart';
 import 'package:olivos_companion/core/platform_capabilities.dart';
 import 'package:olivos_companion/data/android_local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
+import 'package:olivos_companion/data/local_operation_cancellation.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
 
 const _channel = MethodChannel('olivos_companion/local_runtime');
@@ -339,5 +340,30 @@ void main() {
     );
     expect(startCalls.any((call) => call.method == 'stopInstance'), isTrue);
     await foregroundRuntime.dispose();
+  });
+
+  test('启动等待就绪期间停止会取消轮询并回到 stopped', () async {
+    final runtime = AndroidLocalInstanceRuntime(
+      healthChecker: _FakeHealthChecker(ready: false),
+      pollInterval: const Duration(milliseconds: 10),
+      readyTimeout: const Duration(seconds: 5),
+    );
+    final startFuture = runtime.start(
+      profile: _profile('a'),
+      pythonExecutable: '',
+      directories: _directories(),
+      password: 'secret',
+    );
+    final expectation = expectLater(
+      startFuture,
+      throwsA(isA<LocalInstanceCancelledException>()),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(runtime.stateOf('a').status, LocalInstanceStateStatus.starting);
+    await runtime.stop('a');
+    await expectation;
+    expect(runtime.stateOf('a').status, LocalInstanceStateStatus.stopped);
+    expect(calls.where((call) => call.method == 'stopInstance'), isNotEmpty);
+    await runtime.dispose();
   });
 }

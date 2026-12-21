@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/local_data_archive.dart';
 import '../data/local_instance_runtime.dart';
 import '../data/local_instance_service.dart';
+import '../data/local_operation_cancellation.dart';
 import '../data/source_repository.dart';
 import '../core/platform_capabilities.dart';
 import '../models/instance_profile.dart';
@@ -68,6 +69,7 @@ class LocalInstanceStatesNotifier
     int? port,
     String? instanceDir,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
     final service = ref.read(localInstanceServiceProvider);
     final creation = await service.createInstance(
@@ -79,6 +81,7 @@ class LocalInstanceStatesNotifier
       port: port,
       instanceDir: instanceDir,
       onProgress: onProgress,
+      cancellation: cancellation,
     );
     await ref
         .read(instancesProvider.notifier)
@@ -93,6 +96,7 @@ class LocalInstanceStatesNotifier
     required InstanceProfile profile,
     String? language,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
     final store = ref.read(instanceStoreProvider);
     final password = await store.readPassword(profile.id) ?? '';
@@ -106,6 +110,7 @@ class LocalInstanceStatesNotifier
           password: password,
           language: language,
           onProgress: onProgress,
+          cancellation: cancellation,
         );
   }
 
@@ -118,6 +123,7 @@ class LocalInstanceStatesNotifier
     String? pythonSelection,
     LocalRuntimeMode? runtimeMode,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
     final service = ref.read(localInstanceServiceProvider);
     final result = await service.updateInstanceSource(
@@ -126,6 +132,7 @@ class LocalInstanceStatesNotifier
       pythonSelection: pythonSelection,
       runtimeMode: runtimeMode,
       onProgress: onProgress,
+      cancellation: cancellation,
     );
     await ref
         .read(instancesProvider.notifier)
@@ -145,6 +152,7 @@ class LocalInstanceStatesNotifier
     required String destinationPath,
     String? appVersion,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) {
     return ref
         .read(localInstanceServiceProvider)
@@ -153,6 +161,21 @@ class LocalInstanceStatesNotifier
           destinationPath: destinationPath,
           appVersion: appVersion,
           onProgress: onProgress,
+          cancellation: cancellation,
+        );
+  }
+
+  Future<void> rebuildEnvironment({
+    required InstanceProfile profile,
+    LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
+  }) {
+    return ref
+        .read(localInstanceServiceProvider)
+        .rebuildEnvironment(
+          profile,
+          onProgress: onProgress,
+          cancellation: cancellation,
         );
   }
 
@@ -166,6 +189,7 @@ class LocalInstanceStatesNotifier
     int? port,
     String? instanceDir,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
     final service = ref.read(localInstanceServiceProvider);
     final creation = await service.importInstanceData(
@@ -178,6 +202,7 @@ class LocalInstanceStatesNotifier
       port: port,
       instanceDir: instanceDir,
       onProgress: onProgress,
+      cancellation: cancellation,
     );
     await ref
         .read(instancesProvider.notifier)

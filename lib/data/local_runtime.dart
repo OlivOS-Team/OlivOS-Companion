@@ -15,6 +15,7 @@ import '../models/local_deployment_progress.dart';
 import '../models/network_settings.dart';
 import 'local_environment.dart';
 import 'managed_python.dart';
+import 'local_operation_cancellation.dart';
 import 'network_client.dart';
 import 'process_command.dart';
 
@@ -83,8 +84,11 @@ class LocalRuntimeManager {
     NetworkSettings network = const NetworkSettings(),
     bool forceDependencies = false,
     LocalDeploymentProgressSink? progress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final proxyEndpoint = await resolveProxyEndpoint(network);
+    cancellation?.throwIfCancelled();
     final env = buildLocalInstanceEnvironment(
       directories: directories,
       network: network,
@@ -107,6 +111,7 @@ class LocalRuntimeManager {
         directories: directories,
         network: network,
         env: env,
+        cancellation: cancellation,
         onProgress: (fraction, received, total, bytesPerSecond) {
           progress?.update(
             LocalDeploymentStep.prepareUv,
@@ -116,6 +121,7 @@ class LocalRuntimeManager {
           );
         },
       );
+      cancellation?.throwIfCancelled();
       progress?.complete(LocalDeploymentStep.prepareUv, detail: 'uv');
     } else {
       progress?.complete(LocalDeploymentStep.prepareUv, detail: 'uv');
@@ -139,7 +145,9 @@ class LocalRuntimeManager {
             network: network,
             version: managedVersion,
             progress: progress,
+            cancellation: cancellation,
           );
+          cancellation?.throwIfCancelled();
         } else {
           progress?.update(
             LocalDeploymentStep.downloadPython,
@@ -159,20 +167,22 @@ class LocalRuntimeManager {
           LocalDeploymentStep.createVenv,
           detail: managedPythonDetail,
         );
-        await _runUv(uv!, [
-          'venv',
-          '--python',
-          concretePython,
-          paths.venvDirectory,
-        ], env: env);
+        await _runUv(
+          uv!,
+          ['venv', '--python', concretePython, paths.venvDirectory],
+          env: env,
+          cancellation: cancellation,
+        );
+        cancellation?.throwIfCancelled();
       } else {
         progress?.start(LocalDeploymentStep.createVenv, detail: selection);
-        await _runUv(uv!, [
-          'venv',
-          '--python',
-          selection,
-          paths.venvDirectory,
-        ], env: env);
+        await _runUv(
+          uv!,
+          ['venv', '--python', selection, paths.venvDirectory],
+          env: env,
+          cancellation: cancellation,
+        );
+        cancellation?.throwIfCancelled();
       }
       if (!await File(venvPython).exists()) {
         throw LocalRuntimeException(
@@ -226,7 +236,9 @@ class LocalRuntimeManager {
         venvPython: venvPython,
         env: env,
         uv: uv!,
+        cancellation: cancellation,
       );
+      cancellation?.throwIfCancelled();
       progress?.complete(LocalDeploymentStep.installDependencies);
     } else {
       progress?.complete(LocalDeploymentStep.installDependencies);
@@ -333,7 +345,9 @@ class LocalRuntimeManager {
     required NetworkSettings network,
     required String version,
     LocalDeploymentProgressSink? progress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final client = await _clientProvider(network);
     try {
       progress?.update(
@@ -345,7 +359,9 @@ class LocalRuntimeManager {
         client: client,
         network: network,
         version: version,
+        cancellation: cancellation,
       );
+      cancellation?.throwIfCancelled();
       final asset = selectManagedPythonAsset(
         release: release,
         version: version,
@@ -370,6 +386,7 @@ class LocalRuntimeManager {
         headers: const <String, String>{'User-Agent': 'OlivOS-Companion'},
         timeout: const Duration(minutes: 15),
         failurePrefix: 'Failed to download Python ${asset.version}',
+        cancellation: cancellation,
         onProgress: (fraction, received, total, bytesPerSecond) {
           progress?.update(
             LocalDeploymentStep.downloadPython,
@@ -415,18 +432,22 @@ class LocalRuntimeManager {
         ),
       ).create(recursive: true);
       try {
+        cancellation?.throwIfCancelled();
         await extractManagedPythonArchive(
           archiveBytes: bytes,
           targetDirectory: tempDirectory,
           isWindows: _isWindows,
         );
+        cancellation?.throwIfCancelled();
         if (!_isWindows) {
           final chmod = await _executor(
             ProcessCommand(
               executable: 'chmod',
               arguments: ['-R', 'u+rwX,go+rX', tempDirectory.path],
+              cancellation: cancellation,
             ),
           );
+          cancellation?.throwIfCancelled();
           if (chmod.exitCode != 0) {
             throw LocalRuntimeException(
               'Failed to mark Python executable: ${chmod.stderr}',
@@ -438,8 +459,10 @@ class LocalRuntimeManager {
               ProcessCommand(
                 executable: 'chmod',
                 arguments: ['-R', 'u+rwx,go+rx', binDirectory.path],
+                cancellation: cancellation,
               ),
             );
+            cancellation?.throwIfCancelled();
             if (binChmod.exitCode != 0) {
               throw LocalRuntimeException(
                 'Failed to mark Python binaries executable: ${binChmod.stderr}',
@@ -491,11 +514,13 @@ class LocalRuntimeManager {
     required http.Client client,
     required NetworkSettings network,
     required String version,
+    LocalOperationCancellation? cancellation,
   }) async {
     final latest = await _fetchReleaseJson(
       client: client,
       network: network,
       target: Uri.parse('$_pythonApiBase/releases/latest'),
+      cancellation: cancellation,
     );
     final hasLatestAsset =
         selectManagedPythonAsset(
@@ -513,6 +538,7 @@ class LocalRuntimeManager {
       client: client,
       network: network,
       target: Uri.parse('$_pythonApiBase/releases/tags/$fallbackTag'),
+      cancellation: cancellation,
     );
   }
 
@@ -520,14 +546,17 @@ class LocalRuntimeManager {
     required http.Client client,
     required NetworkSettings network,
     required Uri target,
+    LocalOperationCancellation? cancellation,
   }) async {
     final routes = network.downloadRoutes(target);
     final attempts = <String>[];
     for (final route in routes) {
+      cancellation?.throwIfCancelled();
       try {
         final response = await client
             .get(route.uri, headers: _pythonApiHeaders)
             .timeout(const Duration(seconds: 180));
+        cancellation?.throwIfCancelled();
         if (response.statusCode != 200) {
           attempts.add('${route.id}: HTTP ${response.statusCode}');
           continue;
@@ -539,6 +568,8 @@ class LocalRuntimeManager {
         } catch (_) {
           attempts.add('${route.id}: invalid JSON');
         }
+      } on LocalInstanceCancelledException {
+        rethrow;
       } catch (error) {
         attempts.add('${route.id}: $error');
       }
@@ -556,6 +587,7 @@ class LocalRuntimeManager {
     required Map<String, String> headers,
     required Duration timeout,
     required String failurePrefix,
+    LocalOperationCancellation? cancellation,
     void Function(
       double? fraction,
       int received,
@@ -567,9 +599,11 @@ class LocalRuntimeManager {
     final routes = network.downloadRoutes(target);
     final attempts = <String>[];
     for (final route in routes) {
+      cancellation?.throwIfCancelled();
       try {
         final request = http.Request('GET', route.uri)..headers.addAll(headers);
         final response = await client.send(request).timeout(timeout);
+        cancellation?.throwIfCancelled();
         if (response.statusCode != 200) {
           await response.stream.drain<void>();
           attempts.add('${route.id}: HTTP ${response.statusCode}');
@@ -588,6 +622,7 @@ class LocalRuntimeManager {
         }
 
         await for (final chunk in response.stream.timeout(timeout)) {
+          cancellation?.throwIfCancelled();
           builder.add(chunk);
           received += chunk.length;
           if (total != null && total > 0) {
@@ -601,6 +636,7 @@ class LocalRuntimeManager {
             onProgress?.call(null, received, null, speed());
           }
         }
+        cancellation?.throwIfCancelled();
         if (received == 0) {
           attempts.add('${route.id}: empty response');
           continue;
@@ -610,6 +646,8 @@ class LocalRuntimeManager {
         }
         stopwatch.stop();
         return builder.takeBytes();
+      } on LocalInstanceCancelledException {
+        rethrow;
       } catch (error) {
         attempts.add('${route.id}: $error');
       }
@@ -799,7 +837,9 @@ class LocalRuntimeManager {
     required String venvPython,
     required Map<String, String> env,
     required String uv,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final markerFile = File(p.join(paths.venvDirectory, '.deps.json'));
     final requirement = buildSourceRequirement(
       config.sourceDir,
@@ -811,15 +851,23 @@ class LocalRuntimeManager {
       source: Directory(config.sourceDir),
       cacheDirectory: directories.cache,
       tag: config.tag,
+      cancellation: cancellation,
     );
     try {
-      await _runUv(uv, [
-        'pip',
-        'install',
-        '--python',
-        venvPython,
-        buildSourceRequirement(buildCopy.path, isWindows: _isWindows),
-      ], env: env);
+      cancellation?.throwIfCancelled();
+      await _runUv(
+        uv,
+        [
+          'pip',
+          'install',
+          '--python',
+          venvPython,
+          buildSourceRequirement(buildCopy.path, isWindows: _isWindows),
+        ],
+        env: env,
+        cancellation: cancellation,
+      );
+      cancellation?.throwIfCancelled();
     } finally {
       try {
         await buildCopy.delete(recursive: true);
@@ -842,34 +890,48 @@ class LocalRuntimeManager {
     required Directory source,
     required Directory cacheDirectory,
     required String tag,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final buildRoot = Directory(p.join(cacheDirectory.path, 'build'));
     await buildRoot.create(recursive: true);
     final target = Directory(
       p.join(buildRoot.path, '$tag-${DateTime.now().microsecondsSinceEpoch}'),
     );
     await target.create(recursive: true);
-    await for (final entity in source.list(
-      recursive: true,
-      followLinks: false,
-    )) {
-      final relative = p.relative(entity.path, from: source.path);
-      final destinationPath = p.join(target.path, relative);
-      if (entity is Directory) {
-        await Directory(destinationPath).create(recursive: true);
-      } else if (entity is File) {
-        final destination = File(destinationPath);
-        await destination.parent.create(recursive: true);
-        await entity.copy(destination.path);
+    try {
+      await for (final entity in source.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        cancellation?.throwIfCancelled();
+        final relative = p.relative(entity.path, from: source.path);
+        final destinationPath = p.join(target.path, relative);
+        if (entity is Directory) {
+          await Directory(destinationPath).create(recursive: true);
+        } else if (entity is File) {
+          final destination = File(destinationPath);
+          await destination.parent.create(recursive: true);
+          await entity.copy(destination.path);
+        }
       }
+      cancellation?.throwIfCancelled();
+      return target;
+    } on LocalInstanceCancelledException {
+      try {
+        await target.delete(recursive: true);
+      } catch (_) {
+        // Best-effort cleanup.
+      }
+      rethrow;
     }
-    return target;
   }
 
   Future<String> _ensureUv({
     required LocalDirectories directories,
     required NetworkSettings network,
     required Map<String, String> env,
+    LocalOperationCancellation? cancellation,
     void Function(
       double? fraction,
       int received,
@@ -898,20 +960,29 @@ class LocalRuntimeManager {
         headers: const <String, String>{},
         timeout: const Duration(minutes: 15),
         failurePrefix: 'Failed to download uv',
+        cancellation: cancellation,
         onProgress: onProgress,
       );
-      await _extractUv(bytes, asset, target);
+      cancellation?.throwIfCancelled();
+      await _extractUv(bytes, asset, target, cancellation: cancellation);
       return target.path;
     } finally {
       client.close();
     }
   }
 
-  Future<void> _extractUv(List<int> bytes, String asset, File target) async {
+  Future<void> _extractUv(
+    List<int> bytes,
+    String asset,
+    File target, {
+    LocalOperationCancellation? cancellation,
+  }) async {
+    cancellation?.throwIfCancelled();
     await target.parent.create(recursive: true);
     if (asset.endsWith('.zip')) {
       final archive = ZipDecoder().decodeBytes(bytes);
       for (final entry in archive) {
+        cancellation?.throwIfCancelled();
         if (!entry.isFile) continue;
         if (p.basename(entry.name) == 'uv.exe') {
           await target.writeAsBytes(entry.content, flush: true);
@@ -923,6 +994,7 @@ class LocalRuntimeManager {
     final tarBytes = GZipDecoder().decodeBytes(bytes);
     final archive = TarDecoder().decodeBytes(tarBytes);
     for (final entry in archive) {
+      cancellation?.throwIfCancelled();
       if (!entry.isFile) continue;
       if (p.basename(entry.name) == 'uv') {
         await target.writeAsBytes(entry.content, flush: true);
@@ -931,6 +1003,7 @@ class LocalRuntimeManager {
             ProcessCommand(
               executable: 'chmod',
               arguments: ['755', target.path],
+              cancellation: cancellation,
             ),
           );
           if (chmod.exitCode != 0) {
@@ -948,15 +1021,19 @@ class LocalRuntimeManager {
     List<String> arguments, {
     required Map<String, String> env,
     String? workingDirectory,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final result = await _executor(
       ProcessCommand(
         executable: uv,
         arguments: arguments,
         workingDirectory: workingDirectory,
         environment: env,
+        cancellation: cancellation,
       ),
     );
+    cancellation?.throwIfCancelled();
     if (result.exitCode != 0) {
       throw LocalRuntimeException(
         'uv ${arguments.join(' ')} failed: ${result.stderr}${result.stdout}',

@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/local_instance_paths.dart';
 import '../models/instance_profile.dart';
+import 'local_operation_cancellation.dart';
 
 const String localInstanceArchiveManifestName = 'olivos-instance-data.json';
 const String localInstanceArchiveFormat = 'olivos-companion-instance-data';
@@ -227,7 +228,9 @@ class LocalInstanceDataArchive {
     required String destinationPath,
     String? appVersion,
     ArchiveProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final config = profile.local;
     if (!profile.isLocal || config == null) {
       throw const LocalInstanceArchiveException('只能导出本地实例的运行数据');
@@ -237,7 +240,11 @@ class LocalInstanceDataArchive {
     if (!await dataDirectory.exists()) {
       throw const LocalInstanceArchiveException('实例数据目录不存在');
     }
-    final collected = await _collectInstanceExportEntries(dataDirectory);
+    final collected = await _collectInstanceExportEntries(
+      dataDirectory,
+      cancellation: cancellation,
+    );
+    cancellation?.throwIfCancelled();
     final now = DateTime.now().toUtc();
     final manifest = LocalInstanceArchiveManifest(
       format: localInstanceArchiveFormat,
@@ -287,6 +294,7 @@ class LocalInstanceDataArchive {
         );
         await Future<void>.delayed(Duration.zero);
         for (final entry in collected.entries) {
+          cancellation?.throwIfCancelled();
           final timestamp =
               entry.modifiedAt.modified.millisecondsSinceEpoch ~/ 1000;
           if (entry.isDirectory) {
@@ -318,6 +326,7 @@ class LocalInstanceDataArchive {
           );
           await Future<void>.delayed(Duration.zero);
         }
+        cancellation?.throwIfCancelled();
         encoder.endEncode();
         encoderFinished = true;
       } finally {
@@ -327,6 +336,7 @@ class LocalInstanceDataArchive {
         }
         await output.close();
       }
+      cancellation?.throwIfCancelled();
       await _replaceFile(temporary, normalizedDestination);
       return LocalInstanceArchiveExportResult(
         destinationPath: normalizedDestination,
@@ -335,6 +345,15 @@ class LocalInstanceDataArchive {
         totalBytes: totalBytes,
         skippedCount: collected.skippedCount,
       );
+    } on LocalInstanceCancelledException {
+      if (await temporary.exists()) {
+        try {
+          await temporary.delete();
+        } catch (_) {
+          // Best-effort cleanup.
+        }
+      }
+      rethrow;
     } catch (error) {
       if (await temporary.exists()) {
         try {
@@ -375,13 +394,17 @@ class LocalInstanceDataArchive {
     required String destinationDirectory,
     LocalInstanceArchiveLimits limits = const LocalInstanceArchiveLimits(),
     ArchiveProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final normalizedArchive = p.normalize(p.absolute(archivePath));
     final scan = await _scanArchive(
       archivePath: normalizedArchive,
       limits: limits,
       onProgress: null,
+      cancellation: cancellation,
     );
+    cancellation?.throwIfCancelled();
     final destination = Directory(
       p.normalize(p.absolute(destinationDirectory)),
     );
@@ -395,6 +418,7 @@ class LocalInstanceDataArchive {
       input = InputFileStream(normalizedArchive);
       final archive = ZipDecoder().decodeStream(input, verify: true);
       for (final entry in archive) {
+        cancellation?.throwIfCancelled();
         final normalizedName = _normalizeArchiveEntryName(entry.name);
         if (normalizedName == localInstanceArchiveManifestName) continue;
         if (!_isAllowedImportPath(normalizedName, entry.isDirectory)) continue;
@@ -430,6 +454,8 @@ class LocalInstanceDataArchive {
         );
         await Future<void>.delayed(Duration.zero);
       }
+    } on LocalInstanceCancelledException {
+      rethrow;
     } on LocalInstanceArchiveException {
       rethrow;
     } catch (error) {
@@ -448,7 +474,9 @@ class LocalInstanceDataArchive {
     required String sourceDirectory,
     required String destinationPath,
     ArchiveProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final source = Directory(p.normalize(p.absolute(sourceDirectory)));
     if (!await source.exists()) {
       throw const LocalInstanceArchiveException('目录不存在');
@@ -461,7 +489,9 @@ class LocalInstanceDataArchive {
       entries: entries,
       onSkip: () {},
       allowPath: (_) => true,
+      cancellation: cancellation,
     );
+    cancellation?.throwIfCancelled();
     final totalBytes = entries
         .where((entry) => !entry.isDirectory)
         .fold<int>(0, (sum, entry) => sum + entry.size);
@@ -482,6 +512,7 @@ class LocalInstanceDataArchive {
       try {
         encoder.startEncode(output);
         for (final entry in entries) {
+          cancellation?.throwIfCancelled();
           final timestamp =
               entry.modifiedAt.modified.millisecondsSinceEpoch ~/ 1000;
           if (entry.isDirectory) {
@@ -512,11 +543,22 @@ class LocalInstanceDataArchive {
           );
           await Future<void>.delayed(Duration.zero);
         }
+        cancellation?.throwIfCancelled();
         encoder.endEncode();
       } finally {
         await output.close();
       }
+      cancellation?.throwIfCancelled();
       await _replaceFile(temporary, normalizedDestination);
+    } on LocalInstanceCancelledException {
+      if (await temporary.exists()) {
+        try {
+          await temporary.delete();
+        } catch (_) {
+          // Best-effort cleanup.
+        }
+      }
+      rethrow;
     } catch (error) {
       if (await temporary.exists()) {
         try {
@@ -534,7 +576,9 @@ class LocalInstanceDataArchive {
     required String archivePath,
     required LocalInstanceArchiveLimits limits,
     required ArchiveProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final file = File(archivePath);
     if (!await file.exists()) {
       throw const LocalInstanceArchiveException('数据包文件不存在');
@@ -553,6 +597,7 @@ class LocalInstanceDataArchive {
       final archive = decoder.decodeStream(input, verify: true);
       final headerSeen = <String>{};
       for (final header in decoder.directory.fileHeaders) {
+        cancellation?.throwIfCancelled();
         final normalizedHeaderName = _normalizeArchiveEntryName(
           header.filename,
         );
@@ -580,6 +625,7 @@ class LocalInstanceDataArchive {
       var inspectedFileCount = 0;
       var inspectedTotalBytes = 0;
       for (final entry in archive) {
+        cancellation?.throwIfCancelled();
         final rawName = entry.name;
         final normalizedName = _normalizeArchiveEntryName(rawName);
         final isDirectory = entry.isDirectory;
@@ -658,6 +704,8 @@ class LocalInstanceDataArchive {
         files: files,
         extractEntries: extractEntries,
       );
+    } on LocalInstanceCancelledException {
+      rethrow;
     } on LocalInstanceArchiveException {
       rethrow;
     } catch (error) {
@@ -672,12 +720,15 @@ class LocalInstanceDataArchive {
   }
 
   Future<_CollectedExport> _collectInstanceExportEntries(
-    Directory dataDirectory,
-  ) async {
+    Directory dataDirectory, {
+    LocalOperationCancellation? cancellation,
+  }) async {
+    cancellation?.throwIfCancelled();
     final entries = <_CollectedEntry>[];
     final files = <_CollectedEntry>[];
     var skippedCount = 0;
     for (final rootName in localInstanceArchiveRoots) {
+      cancellation?.throwIfCancelled();
       final rootType = await FileSystemEntity.type(
         p.join(dataDirectory.path, rootName),
         followLinks: false,
@@ -697,6 +748,7 @@ class LocalInstanceDataArchive {
           entries: entries,
           files: files,
           onSkip: () => skippedCount++,
+          cancellation: cancellation,
         );
       }
     }
@@ -715,7 +767,9 @@ class LocalInstanceDataArchive {
     required List<_CollectedEntry> entries,
     required List<_CollectedEntry> files,
     required void Function() onSkip,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     List<FileSystemEntity> children;
     try {
       children = await directory.list(followLinks: false).toList();
@@ -724,6 +778,7 @@ class LocalInstanceDataArchive {
     }
     children.sort((a, b) => a.path.compareTo(b.path));
     for (final entity in children) {
+      cancellation?.throwIfCancelled();
       final name = p.basename(entity.path);
       final relative = '$relativePrefix/$name';
       final type = await FileSystemEntity.type(entity.path, followLinks: false);
@@ -745,6 +800,7 @@ class LocalInstanceDataArchive {
           entries: entries,
           files: files,
           onSkip: onSkip,
+          cancellation: cancellation,
         );
       } else if (type == FileSystemEntityType.file) {
         if (!_isAllowedExportFile(relative)) {
@@ -773,7 +829,9 @@ class LocalInstanceDataArchive {
     required List<_CollectedEntry> entries,
     required void Function() onSkip,
     required bool Function(String relativePath) allowPath,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     List<FileSystemEntity> children;
     try {
       children = await directory.list(followLinks: false).toList();
@@ -782,6 +840,7 @@ class LocalInstanceDataArchive {
     }
     children.sort((a, b) => a.path.compareTo(b.path));
     for (final entity in children) {
+      cancellation?.throwIfCancelled();
       final name = p.basename(entity.path);
       final relative = relativePrefix.isEmpty ? name : '$relativePrefix/$name';
       if (!allowPath(relative)) continue;
@@ -800,6 +859,7 @@ class LocalInstanceDataArchive {
           entries: entries,
           onSkip: onSkip,
           allowPath: allowPath,
+          cancellation: cancellation,
         );
       } else if (type == FileSystemEntityType.file) {
         final stat = await FileStat.stat(entity.path);

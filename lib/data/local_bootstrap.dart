@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import '../core/local_instance_paths.dart';
+import 'local_operation_cancellation.dart';
 import 'process_command.dart';
 
 /// Prepares the initial OlivOS patch configuration and WebUI credentials.
@@ -29,7 +30,9 @@ class LocalBootstrap {
     required int port,
     required String password,
     Map<String, String>? environment,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     if (port <= 0 || port > 65535) {
       throw ArgumentError.value(port, 'port', 'Port out of range');
     }
@@ -37,6 +40,7 @@ class LocalBootstrap {
     await Directory(paths.logsDirectory).create(recursive: true);
     final scriptFile = File(paths.bootstrapScriptPath);
     await scriptFile.writeAsString(localBootstrapScript, flush: true);
+    cancellation?.throwIfCancelled();
 
     final result = await _executor(
       ProcessCommand(
@@ -45,8 +49,10 @@ class LocalBootstrap {
         workingDirectory: paths.dataDirectory,
         environment: environment,
         stdinText: '$password\n',
+        cancellation: cancellation,
       ),
     );
+    cancellation?.throwIfCancelled();
     if (result.exitCode != 0 || !'${result.stdout}'.contains(successMarker)) {
       final stderrText = '${result.stderr}'.trim();
       final stdoutText = '${result.stdout}'.trim();

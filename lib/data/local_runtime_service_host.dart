@@ -11,6 +11,7 @@ import '../models/instance_profile.dart';
 import '../models/local_deployment_progress.dart';
 import 'local_instance_runtime.dart';
 import 'local_instance_service.dart';
+import 'local_operation_cancellation.dart';
 import 'local_runtime_service_protocol.dart';
 
 class LocalRuntimeServiceAlreadyRunningException implements Exception {
@@ -44,6 +45,8 @@ class LocalRuntimeServiceHost {
   File? _discoveryFile;
   StreamSubscription<Map<String, LocalInstanceState>>? _stateSubscription;
   final Set<WebSocket> _clients = {};
+  final Map<WebSocket, Map<String, LocalOperationCancellation>>
+  _clientCancellations = {};
   final Map<String, LocalInstanceState> _states = {};
   final Completer<void> _done = Completer<void>();
   Future<void> _operationTail = Future<void>.value();
@@ -153,6 +156,7 @@ class LocalRuntimeServiceHost {
       return;
     }
     _clients.add(socket);
+    _clientCancellations[socket] = <String, LocalOperationCancellation>{};
     _everHadClient = true;
     _startupTimer?.cancel();
     _startupTimer = null;
@@ -172,6 +176,7 @@ class LocalRuntimeServiceHost {
 
   void _detachClient(WebSocket socket) {
     _clients.remove(socket);
+    _clientCancellations.remove(socket);
     _scheduleIdleExit();
   }
 
@@ -234,6 +239,26 @@ class LocalRuntimeServiceHost {
     final params = rawParams is Map
         ? Map<String, dynamic>.from(rawParams)
         : <String, dynamic>{};
+    if (method == 'cancelOperation') {
+      final requestId = params['requestId'];
+      final key = requestId == null ? null : '$requestId';
+      final token = key == null ? null : _clientCancellations[socket]?[key];
+      token?.cancel();
+      _send(socket, <String, Object?>{
+        'type': 'response',
+        'id': id,
+        'ok': true,
+        'result': <String, Object?>{'cancelled': token != null},
+      });
+      return;
+    }
+    final cancellation = LocalOperationCancellation();
+    final key = '$id';
+    final socketMap = _clientCancellations.putIfAbsent(
+      socket,
+      () => <String, LocalOperationCancellation>{},
+    );
+    socketMap[key] = cancellation;
     try {
       final result = await _dispatch(
         method,
@@ -243,6 +268,7 @@ class LocalRuntimeServiceHost {
           'id': id,
           'progress': encodeProgress(progress),
         }),
+        cancellation,
       );
       _send(socket, <String, Object?>{
         'type': 'response',
@@ -251,18 +277,36 @@ class LocalRuntimeServiceHost {
         'result': result,
       });
     } catch (error) {
-      final detail = error is LocalInstanceException ? error.message : '$error';
+      final cancelled =
+          error is LocalInstanceCancelledException || cancellation.isCancelled;
+      final detail = cancelled
+          ? '已取消'
+          : error is LocalInstanceException
+          ? error.message
+          : '$error';
       _send(socket, <String, Object?>{
         'type': 'response',
         'id': id,
         'ok': false,
+        if (cancelled) 'code': runtimeServiceCancelledCode,
         'error': detail,
       });
+    } finally {
+      final current = _clientCancellations[socket];
+      if (current != null && identical(current[key], cancellation)) {
+        current.remove(key);
+      }
     }
   }
 
-  Future<T> _enqueue<T>(Future<T> Function() action) {
-    final result = _operationTail.then((_) => action());
+  Future<T> _enqueue<T>(
+    Future<T> Function() action, {
+    LocalOperationCancellation? cancellation,
+  }) {
+    final result = _operationTail.then((_) async {
+      cancellation?.throwIfCancelled();
+      return action();
+    });
     _operationTail = result.then<void>((_) {}, onError: (Object _) {});
     return result;
   }
@@ -279,6 +323,7 @@ class LocalRuntimeServiceHost {
     String method,
     Map<String, dynamic> params,
     void Function(LocalDeploymentProgress progress) onProgress,
+    LocalOperationCancellation? cancellation,
   ) async {
     switch (method) {
       case 'getState':
@@ -296,9 +341,10 @@ class LocalRuntimeServiceHost {
             port: params['port'] is int ? params['port'] as int : null,
             instanceDir: params['instanceDir'] as String?,
             onProgress: onProgress,
+            cancellation: cancellation,
           );
           return _encodeCreationResult(creation);
-        });
+        }, cancellation: cancellation);
       case 'startInstance':
         final profile = _profileFromParams(params);
         return _enqueue(() async {
@@ -307,9 +353,10 @@ class LocalRuntimeServiceHost {
             password: params['password'] as String? ?? '',
             language: params['language'] as String?,
             onProgress: onProgress,
+            cancellation: cancellation,
           );
           return null;
-        });
+        }, cancellation: cancellation);
       case 'restoreRunningInstance':
         await service.restoreRunningInstance();
         return null;
@@ -318,15 +365,11 @@ class LocalRuntimeServiceHost {
         if (instanceId is! String) {
           throw const FormatException('Missing instance id');
         }
-        return _enqueue(() async {
-          await service.stopInstance(instanceId);
-          return null;
-        });
+        await service.stopInstance(instanceId);
+        return null;
       case 'stopAll':
-        return _enqueue(() async {
-          await service.stopAll();
-          return null;
-        });
+        await service.stopAll();
+        return null;
       case 'windowCount':
         return _clients.length;
       case 'quitAllWindows':
@@ -346,6 +389,7 @@ class LocalRuntimeServiceHost {
                 ? LocalRuntimeMode.parse(params['runtimeMode'])
                 : null,
             onProgress: onProgress,
+            cancellation: cancellation,
           );
           return <String, Object?>{
             'profile': result.profile.toJson(),
@@ -357,7 +401,7 @@ class LocalRuntimeServiceHost {
                 : encodeReleaseExecutableInfo(result.releaseExecutable!),
             'wasRunning': result.wasRunning,
           };
-        });
+        }, cancellation: cancellation);
       case 'listPackages':
         final profile = _profileFromParams(params);
         final packages = await service.listPackages(profile);
@@ -399,9 +443,13 @@ class LocalRuntimeServiceHost {
       case 'rebuildEnvironment':
         final profile = _profileFromParams(params);
         return _enqueue(() async {
-          await service.rebuildEnvironment(profile, onProgress: onProgress);
+          await service.rebuildEnvironment(
+            profile,
+            onProgress: onProgress,
+            cancellation: cancellation,
+          );
           return null;
-        });
+        }, cancellation: cancellation);
       case 'inspectInstanceDataArchive':
         final archivePath = params['archivePath'];
         if (archivePath is! String || archivePath.isEmpty) {
@@ -423,8 +471,9 @@ class LocalRuntimeServiceHost {
             destinationPath: destinationPath,
             appVersion: appVersion is String ? appVersion : null,
             onProgress: onProgress,
+            cancellation: cancellation,
           );
-        });
+        }, cancellation: cancellation);
       case 'importInstanceData':
         final archivePath = params['archivePath'];
         if (archivePath is! String || archivePath.isEmpty) {
@@ -443,9 +492,10 @@ class LocalRuntimeServiceHost {
             port: params['port'] is int ? params['port'] as int : null,
             instanceDir: params['instanceDir'] as String?,
             onProgress: onProgress,
+            cancellation: cancellation,
           );
           return _encodeCreationResult(creation);
-        });
+        }, cancellation: cancellation);
       default:
         throw FormatException('Unknown runtime service method: $method');
     }

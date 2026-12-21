@@ -12,6 +12,7 @@ import 'package:olivos_companion/core/local_instance_paths.dart';
 import 'package:olivos_companion/core/local_paths.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_service.dart';
+import 'package:olivos_companion/data/local_operation_cancellation.dart';
 import 'package:olivos_companion/data/local_runtime.dart';
 import 'package:olivos_companion/data/release_assets.dart';
 import 'package:olivos_companion/data/settings_store.dart';
@@ -97,7 +98,11 @@ class _FakeRuntime implements LocalInstanceRuntimeContract {
     NetworkSettings network = const NetworkSettings(),
     required String password,
     String? language,
+    LocalOperationCancellation? cancellation,
   }) async {}
+
+  @override
+  void markPreparing(String instanceId) {}
 
   @override
   Future<void> restoreRunningInstance() async {}
@@ -133,6 +138,7 @@ class _RecordingRuntimeManager extends LocalRuntimeManager {
     NetworkSettings network = const NetworkSettings(),
     bool forceDependencies = false,
     LocalDeploymentProgressSink? progress,
+    LocalOperationCancellation? cancellation,
   }) async {
     calls.add((
       config: config,
@@ -162,6 +168,7 @@ class _FakeReleaseAssets extends ReleaseAssetRepository {
     bool force = false,
     Future<void> Function()? beforeInstall,
     LocalDeploymentProgressSink? progress,
+    LocalOperationCancellation? cancellation,
   }) async {
     calls.add(tag);
     progress?.start(
@@ -229,6 +236,7 @@ class _RecordingRuntime extends _FakeRuntime {
     NetworkSettings network = const NetworkSettings(),
     required String password,
     String? language,
+    LocalOperationCancellation? cancellation,
   }) async {
     starts.add((
       profile: profile,

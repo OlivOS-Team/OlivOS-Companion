@@ -9,6 +9,7 @@ import '../../core/local_paths.dart';
 import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
 import '../../data/local_data_archive.dart';
+import '../../data/local_operation_cancellation.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/instance_profile.dart';
@@ -49,8 +50,10 @@ class _LocalInstanceImportDialogState
   String _defaultInstanceDir = '';
   bool _targetNonEmpty = false;
   bool _importing = false;
+  bool _cancelling = false;
   bool _pickingDirectory = false;
   LocalDeploymentProgress? _deploymentProgress;
+  LocalOperationCancellation? _cancellation;
   String? _error;
 
   @override
@@ -228,8 +231,11 @@ class _LocalInstanceImportDialogState
         // The service validates the directory again.
       }
     }
+    final cancellation = LocalOperationCancellation();
     setState(() {
       _importing = true;
+      _cancelling = false;
+      _cancellation = cancellation;
       _error = null;
       _deploymentProgress = null;
     });
@@ -244,18 +250,34 @@ class _LocalInstanceImportDialogState
             runtimeMode: _runtimeMode,
             port: port,
             instanceDir: directory.isEmpty ? null : directory,
+            cancellation: cancellation,
             onProgress: (progress) {
               if (mounted) setState(() => _deploymentProgress = progress);
             },
           );
       if (mounted) Navigator.of(context).pop(creation.profile);
+    } on LocalInstanceCancelledException {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.localDeployCancelled)),
+      );
+      Navigator.of(context).pop();
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _importing = false;
+        _cancelling = false;
+        _cancellation = null;
         _error = l10n.importDataFailed('$error');
       });
     }
+  }
+
+  void _cancelImport() {
+    if (_cancelling) return;
+    _cancellation?.cancel();
+    setState(() => _cancelling = true);
   }
 
   @override
@@ -369,6 +391,7 @@ class _LocalInstanceImportDialogState
               ],
               if (_importing) ...[
                 const SizedBox(height: 12),
+                if (_cancelling) const LocalDeploymentCancellingIndicator(),
                 LocalDeploymentProgressView(progress: _deploymentProgress),
               ],
               if (_error != null) ...[
@@ -386,8 +409,24 @@ class _LocalInstanceImportDialogState
       ),
       actions: [
         TextButton(
-          onPressed: _importing ? null : () => Navigator.of(context).pop(),
-          child: Text(l10n.cancel),
+          key: const Key('local-import-cancel'),
+          onPressed: _importing
+              ? (_cancelling ? null : _cancelImport)
+              : () => Navigator.of(context).pop(),
+          child: _importing && _cancelling
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(l10n.localDeployCancelling),
+                  ],
+                )
+              : Text(l10n.cancel),
         ),
         FilledButton(
           key: const Key('local-import-confirm'),

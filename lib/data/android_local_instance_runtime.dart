@@ -7,6 +7,7 @@ import '../core/local_paths.dart';
 import '../models/instance_profile.dart';
 import '../models/network_settings.dart';
 import 'local_instance_runtime.dart';
+import 'local_operation_cancellation.dart';
 
 /// Android runtime backed by the Chaquopy-powered `:olivos` foreground service.
 class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
@@ -42,6 +43,8 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
   final Map<String, Timer> _monitorTimers = {};
   final Map<String, int> _healthFailures = {};
   final Map<String, String> _baseUrls = {};
+  final Map<String, LocalOperationCancellation> _startCancellations = {};
+  final Map<String, Future<void>> _startFutures = {};
   final StreamController<Map<String, LocalInstanceState>> _stateController =
       StreamController<Map<String, LocalInstanceState>>.broadcast();
 
@@ -63,6 +66,29 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
   }
 
   @override
+  void markPreparing(String instanceId) {
+    if (_states[instanceId]?.isRunning == true) return;
+    if (_startCancellations.containsKey(instanceId)) return;
+    _setState(
+      instanceId,
+      const LocalInstanceState(
+        status: LocalInstanceStateStatus.preparing,
+        message: 'Preparing configuration',
+      ),
+    );
+  }
+
+  Future<void> _stopNativeBestEffort(String instanceId) async {
+    try {
+      await _channel.invokeMethod<bool>('stopInstance', {
+        'instanceId': instanceId,
+      });
+    } catch (_) {
+      // Service may already be gone.
+    }
+  }
+
+  @override
   Future<void> start({
     required InstanceProfile profile,
     required String pythonExecutable,
@@ -70,6 +96,7 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
     NetworkSettings network = const NetworkSettings(),
     required String password,
     String? language,
+    LocalOperationCancellation? cancellation,
   }) async {
     final config = profile.local;
     if (config == null) {
@@ -85,7 +112,12 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
       }
     }
     final baseUrl = 'http://127.0.0.1:${config.port}';
+    final activeCancellation = cancellation ?? LocalOperationCancellation();
+    final startDone = Completer<void>();
+    _startCancellations[profile.id] = activeCancellation;
+    _startFutures[profile.id] = startDone.future;
     try {
+      activeCancellation.throwIfCancelled();
       _setState(
         profile.id,
         const LocalInstanceState(
@@ -101,30 +133,34 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
         'password': password,
         'language': language ?? '',
       });
+      activeCancellation.throwIfCancelled();
       _baseUrls[profile.id] = baseUrl;
       final deadline = DateTime.now().add(readyTimeout);
       var ready = false;
       while (DateTime.now().isBefore(deadline)) {
-        ready = await _healthChecker.isReady(
-          baseUrl: baseUrl,
-          timeout: const Duration(seconds: 3),
-        );
+        activeCancellation.throwIfCancelled();
+        ready = await Future.any<bool>([
+          _healthChecker.isReady(
+            baseUrl: baseUrl,
+            timeout: const Duration(seconds: 3),
+          ),
+          activeCancellation.whenCancelled.then<bool>((_) => false),
+        ]);
+        activeCancellation.throwIfCancelled();
         if (ready) break;
         final remaining = deadline.difference(DateTime.now());
         if (remaining <= Duration.zero) break;
-        await Future<void>.delayed(
-          remaining < pollInterval ? remaining : pollInterval,
-        );
+        final wait = remaining < pollInterval ? remaining : pollInterval;
+        await Future.any<void>([
+          Future<void>.delayed(wait),
+          activeCancellation.whenCancelled,
+        ]);
+        activeCancellation.throwIfCancelled();
       }
+      activeCancellation.throwIfCancelled();
       if (!ready) {
         _baseUrls.remove(profile.id);
-        try {
-          await _channel.invokeMethod<bool>('stopInstance', {
-            'instanceId': profile.id,
-          });
-        } catch (_) {
-          // Service may already be gone.
-        }
+        await _stopNativeBestEffort(profile.id);
         _setState(
           profile.id,
           const LocalInstanceState(
@@ -144,6 +180,12 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
         ),
       );
       _startHealthMonitor(profile.id, baseUrl);
+    } on LocalInstanceCancelledException {
+      _stopHealthMonitor(profile.id);
+      _baseUrls.remove(profile.id);
+      await _stopNativeBestEffort(profile.id);
+      _setState(profile.id, LocalInstanceState.stopped);
+      rethrow;
     } on LocalInstanceException {
       rethrow;
     } on PlatformException catch (error) {
@@ -167,6 +209,12 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
         ),
       );
       throw LocalInstanceException('Failed to start Android instance: $error');
+    } finally {
+      if (identical(_startCancellations[profile.id], activeCancellation)) {
+        _startCancellations.remove(profile.id);
+        _startFutures.remove(profile.id);
+      }
+      if (!startDone.isCompleted) startDone.complete();
     }
   }
 
@@ -246,6 +294,22 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
 
   @override
   Future<void> stop(String instanceId) async {
+    final activeCancellation = _startCancellations[instanceId];
+    final activeFuture = _startFutures[instanceId];
+    if (activeCancellation != null) {
+      activeCancellation.cancel();
+      if (activeFuture != null) {
+        try {
+          await activeFuture;
+        } catch (_) {
+          // Startup cancellation already stopped the native instance.
+        }
+      }
+      if (_states[instanceId]?.status == LocalInstanceStateStatus.stopped) {
+        _baseUrls.remove(instanceId);
+        return;
+      }
+    }
     final previous = _states[instanceId] ?? LocalInstanceState.stopped;
     final baseUrl = _baseUrls[instanceId];
     _stopHealthMonitor(instanceId);
@@ -287,10 +351,14 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
 
   @override
   Future<void> stopAll() async {
-    final active = _states.entries
-        .where((entry) => entry.value.isRunning || entry.value.isTransitioning)
-        .map((entry) => entry.key)
-        .toList();
+    final active = <String>{
+      ..._states.entries
+          .where(
+            (entry) => entry.value.isRunning || entry.value.isTransitioning,
+          )
+          .map((entry) => entry.key),
+      ..._startCancellations.keys,
+    }.toList();
     if (active.isEmpty) {
       try {
         await _channel.invokeMethod<bool>(

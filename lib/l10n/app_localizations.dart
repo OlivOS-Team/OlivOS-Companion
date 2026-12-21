@@ -836,6 +836,18 @@ class AppLocalizations {
   String get trayMenuUnavailable =>
       _t('当前环境不支持系统托盘', 'System tray is unavailable');
 
+  // Local deployment cancellation and start interruption.
+  String get localDeployCancelling => _t('正在取消…', 'Cancelling…');
+  String get localDeployCancelled => _t('已取消', 'Cancelled');
+  String get localStopStartingConfirmTitle =>
+      _t('中断启动实例？', 'Cancel starting instance?');
+  String localStopStartingConfirmMessage(String name) => _t(
+    '实例“$name”正在准备或启动，停止将中断本次启动，是否继续？',
+    'The instance "$name" is preparing or starting. Stopping will interrupt '
+        'this startup. Continue?',
+  );
+  String get localStopStartingConfirmAction => _t('停止', 'Stop');
+
   // Android single local instance switching.
   String get androidLocalSwitchTitle => _t('切换本地实例', 'Switch local instance');
   String androidLocalSwitchMessage(String current, String target) => _t(

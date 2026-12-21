@@ -9,6 +9,7 @@ import 'package:olivos_companion/core/local_paths.dart';
 import 'package:olivos_companion/data/local_bootstrap.dart';
 import 'package:olivos_companion/data/local_environment.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
+import 'package:olivos_companion/data/local_operation_cancellation.dart';
 import 'package:olivos_companion/data/local_webui_auth.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
 import 'package:olivos_companion/models/network_settings.dart';
@@ -67,6 +68,28 @@ class _FakeHealthChecker implements InstanceHealthChecker {
     calls++;
     urls.add(baseUrl);
     return ready;
+  }
+}
+
+class _BlockingBootstrap extends LocalBootstrap {
+  _BlockingBootstrap(this.started);
+
+  final Completer<void> started;
+
+  @override
+  Future<void> prepare({
+    required LocalInstancePaths paths,
+    required String pythonExecutable,
+    required String sourceDir,
+    required int port,
+    required String password,
+    Map<String, String>? environment,
+    LocalOperationCancellation? cancellation,
+  }) async {
+    if (!started.isCompleted) started.complete();
+    cancellation?.throwIfCancelled();
+    await (cancellation?.whenCancelled ?? Completer<void>().future);
+    cancellation?.throwIfCancelled();
   }
 }
 
@@ -481,6 +504,81 @@ void main() {
     );
     expect(started, 0);
     expect(runtime.stateOf('local-1').status, LocalInstanceStateStatus.error);
+    await runtime.dispose();
+  });
+
+  test('准备阶段停止会中断启动并回到 stopped，不启动进程', () async {
+    final bootstrapStarted = Completer<void>();
+    var spawned = false;
+    final runtime = LocalInstanceRuntime(
+      isWindows: false,
+      bootstrap: _BlockingBootstrap(bootstrapStarted),
+      pollInterval: const Duration(milliseconds: 1),
+      readyTimeout: const Duration(seconds: 1),
+      processStarter:
+          (executable, arguments, {workingDirectory, environment}) async {
+            spawned = true;
+            return _FakeProcess(1001);
+          },
+      processTreeStopper: (process, isWindows) async {
+        process.kill();
+      },
+    );
+    final startFuture = runtime.start(
+      profile: profileFor(),
+      pythonExecutable: '/fake/python',
+      directories: directories(),
+      password: 'secret',
+    );
+    final expectation = expectLater(
+      startFuture,
+      throwsA(isA<LocalInstanceCancelledException>()),
+    );
+    await bootstrapStarted.future;
+    expect(
+      runtime.stateOf('local-1').status,
+      LocalInstanceStateStatus.preparing,
+    );
+    await runtime.stop('local-1');
+    await expectation;
+    expect(runtime.stateOf('local-1').status, LocalInstanceStateStatus.stopped);
+    expect(spawned, isFalse);
+    await runtime.dispose();
+  });
+
+  test('启动等待就绪期间停止会终止进程并回到 stopped', () async {
+    final process = _FakeProcess(1002);
+    final spawned = Completer<void>();
+    final runtime = LocalInstanceRuntime(
+      isWindows: false,
+      bootstrap: successBootstrap(),
+      healthChecker: _FakeHealthChecker(ready: false),
+      pollInterval: const Duration(milliseconds: 5),
+      readyTimeout: const Duration(seconds: 5),
+      processStarter:
+          (executable, arguments, {workingDirectory, environment}) async {
+            spawned.complete();
+            return process;
+          },
+      processTreeStopper: (process, isWindows) async {
+        process.kill();
+      },
+    );
+    final startFuture = runtime.start(
+      profile: profileFor(),
+      pythonExecutable: '/fake/python',
+      directories: directories(),
+      password: 'secret',
+    );
+    final expectation = expectLater(
+      startFuture,
+      throwsA(isA<LocalInstanceCancelledException>()),
+    );
+    await spawned.future;
+    await runtime.stop('local-1');
+    await expectation;
+    expect(runtime.stateOf('local-1').status, LocalInstanceStateStatus.stopped);
+    expect(process._exit.isCompleted, isTrue);
     await runtime.dispose();
   });
 }

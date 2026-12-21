@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import '../core/local_paths.dart';
 import '../models/local_deployment_progress.dart';
 import '../models/network_settings.dart';
+import 'local_operation_cancellation.dart';
 import 'network_client.dart';
 
 enum SourceFailure {
@@ -186,7 +187,9 @@ class SourceRepository {
     required LocalDirectories directories,
     NetworkSettings network = const NetworkSettings(),
     LocalDeploymentProgressSink? progress,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final trimmedTag = tag.trim();
     if (trimmedTag.isEmpty) {
       throw const SourceException(
@@ -206,13 +209,25 @@ class SourceRepository {
         progress: 0.01,
         detail: trimmedTag,
       );
-      final resolved = await _resolveTag(client, trimmedTag, network);
+      final resolved = await _resolveTag(
+        client,
+        trimmedTag,
+        network,
+        cancellation: cancellation,
+      );
+      cancellation?.throwIfCancelled();
       progress?.update(
         LocalDeploymentStep.downloadSource,
         progress: 0.05,
         detail: trimmedTag,
       );
-      final expectedFiles = await _loadTree(client, resolved.treeSha, network);
+      final expectedFiles = await _loadTree(
+        client,
+        resolved.treeSha,
+        network,
+        cancellation: cancellation,
+      );
+      cancellation?.throwIfCancelled();
       progress?.update(
         LocalDeploymentStep.downloadSource,
         progress: 0.1,
@@ -234,6 +249,7 @@ class SourceRepository {
 
       final attempts = <String>[];
       for (final route in routes) {
+        cancellation?.throwIfCancelled();
         progress?.update(
           LocalDeploymentStep.downloadSource,
           progress: 0.12,
@@ -246,6 +262,7 @@ class SourceRepository {
             uri: route.uri,
             headers: _downloadHeaders,
             timeout: requestTimeout,
+            cancellation: cancellation,
             onProgress: (fraction, received, total, bytesPerSecond) {
               progress?.update(
                 LocalDeploymentStep.downloadSource,
@@ -269,11 +286,14 @@ class SourceRepository {
             ),
           ).create(recursive: true);
 
+          cancellation?.throwIfCancelled();
           final fileCount = await _extractAndVerify(
             archiveBytes: archiveBytes,
             targetDirectory: tempDirectory,
             expectedFiles: expectedFiles,
+            cancellation: cancellation,
           );
+          cancellation?.throwIfCancelled();
           progress?.update(
             LocalDeploymentStep.downloadSource,
             progress: 0.98,
@@ -283,7 +303,11 @@ class SourceRepository {
           final finalDirectory = Directory(
             p.join(directories.sources.path, trimmedTag),
           );
-          await _promoteDirectory(tempDirectory, finalDirectory);
+          await _promoteDirectory(
+            tempDirectory,
+            finalDirectory,
+            cancellation: cancellation,
+          );
           tempDirectory = null;
 
           final snapshot = SourceSnapshot(
@@ -296,8 +320,18 @@ class SourceRepository {
             fileCount: fileCount,
             archiveSha256: sha256.convert(archiveBytes).toString(),
           );
+          cancellation?.throwIfCancelled();
           await _writeMetadata(directories, snapshot);
           return snapshot;
+        } on LocalInstanceCancelledException {
+          if (tempDirectory != null) {
+            try {
+              await tempDirectory.delete(recursive: true);
+            } catch (_) {
+              // Best-effort cleanup.
+            }
+          }
+          rethrow;
         } catch (error) {
           attempts.add('${route.id}: $error');
           if (tempDirectory != null) {
@@ -323,6 +357,7 @@ class SourceRepository {
     required Uri uri,
     required Map<String, String> headers,
     required Duration timeout,
+    LocalOperationCancellation? cancellation,
     required void Function(
       double? fraction,
       int received,
@@ -331,8 +366,10 @@ class SourceRepository {
     )
     onProgress,
   }) async {
+    cancellation?.throwIfCancelled();
     final request = http.Request('GET', uri)..headers.addAll(headers);
     final response = await client.send(request).timeout(timeout);
+    cancellation?.throwIfCancelled();
     if (response.statusCode != 200) {
       await response.stream.drain<void>();
       throw SourceException(
@@ -353,6 +390,7 @@ class SourceRepository {
     }
 
     await for (final chunk in response.stream.timeout(timeout)) {
+      cancellation?.throwIfCancelled();
       builder.add(chunk);
       received += chunk.length;
       if (total != null && total > 0) {
@@ -366,6 +404,7 @@ class SourceRepository {
         onProgress(null, received, null, speed());
       }
     }
+    cancellation?.throwIfCancelled();
     if (received == 0) {
       throw const SourceException(
         SourceFailure.network,
@@ -385,15 +424,18 @@ class SourceRepository {
     NetworkSettings network,
     T Function(http.Response response) parse, {
     SourceFailure? notFoundFailure,
+    LocalOperationCancellation? cancellation,
   }) async {
     final routes = network.downloadRoutes(target);
     final attempts = <String>[];
     var sawNotFound = false;
     for (final route in routes) {
+      cancellation?.throwIfCancelled();
       try {
         final response = await client
             .get(route.uri, headers: _apiHeaders)
             .timeout(requestTimeout);
+        cancellation?.throwIfCancelled();
         if (response.statusCode == 200) {
           try {
             return parse(response);
@@ -404,6 +446,8 @@ class SourceRepository {
         }
         if (response.statusCode == 404) sawNotFound = true;
         attempts.add('${route.id}: HTTP ${response.statusCode}');
+      } on LocalInstanceCancelledException {
+        rethrow;
       } catch (error) {
         attempts.add('${route.id}: $error');
       }
@@ -447,8 +491,9 @@ class SourceRepository {
   Future<({String commitSha, String treeSha})> _resolveTag(
     http.Client client,
     String tag,
-    NetworkSettings network,
-  ) async {
+    NetworkSettings network, {
+    LocalOperationCancellation? cancellation,
+  }) async {
     final refPath =
         '/repos/$owner/$repo/git/ref/tags/${Uri.encodeComponent(tag)}';
     final refObject = await _apiRequest<Map<String, dynamic>>(
@@ -466,7 +511,9 @@ class SourceRepository {
         return Map<String, dynamic>.from(refJson['object'] as Map);
       },
       notFoundFailure: SourceFailure.invalidTag,
+      cancellation: cancellation,
     );
+    cancellation?.throwIfCancelled();
     final rawSha = refObject['sha'];
     final objectType = refObject['type'];
     if (rawSha is! String) {
@@ -492,7 +539,9 @@ class SourceRepository {
           }
           return tagged['sha'] as String;
         },
+        cancellation: cancellation,
       );
+      cancellation?.throwIfCancelled();
     }
     final treeSha = await _apiRequest<String>(
       client,
@@ -509,15 +558,18 @@ class SourceRepository {
         }
         return tree['sha'] as String;
       },
+      cancellation: cancellation,
     );
+    cancellation?.throwIfCancelled();
     return (commitSha: objectSha, treeSha: treeSha);
   }
 
   Future<Map<String, String>> _loadTree(
     http.Client client,
     String treeSha,
-    NetworkSettings network,
-  ) async {
+    NetworkSettings network, {
+    LocalOperationCancellation? cancellation,
+  }) async {
     final decoded = await _apiRequest<Map<String, dynamic>>(
       client,
       _api('/repos/$owner/$repo/git/trees/$treeSha?recursive=1'),
@@ -532,7 +584,9 @@ class SourceRepository {
         }
         return Map<String, dynamic>.from(value);
       },
+      cancellation: cancellation,
     );
+    cancellation?.throwIfCancelled();
     if (decoded['truncated'] == true) {
       throw const SourceException(
         SourceFailure.verificationFailed,
@@ -541,6 +595,7 @@ class SourceRepository {
     }
     final expected = <String, String>{};
     for (final item in decoded['tree'] as List) {
+      cancellation?.throwIfCancelled();
       if (item is! Map) continue;
       final path = item['path'];
       final type = item['type'];
@@ -568,7 +623,9 @@ class SourceRepository {
     required List<int> archiveBytes,
     required Directory targetDirectory,
     required Map<String, String> expectedFiles,
+    LocalOperationCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final Archive archive;
     try {
       archive = ZipDecoder().decodeBytes(archiveBytes, verify: true);
@@ -582,6 +639,7 @@ class SourceRepository {
     final entries = <({String root, String path, Uint8List bytes})>[];
     String? rootPrefix;
     for (final entry in archive) {
+      cancellation?.throwIfCancelled();
       if (!entry.isFile) continue;
       final normalized = entry.name.replaceAll('\\', '/');
       final segments = normalized.split('/');
@@ -641,6 +699,7 @@ class SourceRepository {
     }
     final seen = <String>{};
     for (final entry in entries) {
+      cancellation?.throwIfCancelled();
       if (!seen.add(entry.path)) {
         throw SourceException(
           SourceFailure.extractionFailed,
@@ -664,8 +723,10 @@ class SourceRepository {
 
   Future<void> _promoteDirectory(
     Directory source,
-    Directory destination,
-  ) async {
+    Directory destination, {
+    LocalOperationCancellation? cancellation,
+  }) async {
+    cancellation?.throwIfCancelled();
     Directory? backup;
     if (await destination.exists()) {
       backup = Directory(
@@ -674,7 +735,17 @@ class SourceRepository {
       await destination.rename(backup.path);
     }
     try {
+      cancellation?.throwIfCancelled();
       await source.rename(destination.path);
+    } on LocalInstanceCancelledException {
+      if (backup != null && await backup.exists()) {
+        try {
+          await backup.rename(destination.path);
+        } catch (_) {
+          // Best-effort rollback on cancellation.
+        }
+      }
+      rethrow;
     } catch (error) {
       if (backup != null && await backup.exists()) {
         try {

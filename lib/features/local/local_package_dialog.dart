@@ -6,10 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/local_instance_paths.dart';
+import '../../data/local_operation_cancellation.dart';
 import '../../data/local_runtime.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/instance_profile.dart';
+import '../../models/local_deployment_progress.dart';
 import '../../state/local_instances_provider.dart';
+import '../../widgets/local_deployment_progress_view.dart';
 
 String _formatBytes(int bytes) {
   if (bytes < 1024) return '$bytes B';
@@ -35,6 +38,9 @@ class _LocalPackageDialogState extends ConsumerState<LocalPackageDialog> {
   int _venvSize = 0;
   bool _loading = true;
   bool _busy = false;
+  bool _cancelling = false;
+  LocalDeploymentProgress? _deploymentProgress;
+  LocalOperationCancellation? _cancellation;
   String? _error;
   String? _status;
 
@@ -84,6 +90,9 @@ class _LocalPackageDialogState extends ConsumerState<LocalPackageDialog> {
     final l10n = AppLocalizations.of(context);
     setState(() {
       _busy = true;
+      _cancelling = false;
+      _deploymentProgress = null;
+      _cancellation = null;
       _error = null;
       _status = null;
     });
@@ -151,11 +160,61 @@ class _LocalPackageDialogState extends ConsumerState<LocalPackageDialog> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await _runAction(() async {
+    final cancellation = LocalOperationCancellation();
+    setState(() {
+      _busy = true;
+      _cancelling = false;
+      _cancellation = cancellation;
+      _deploymentProgress = null;
+      _error = null;
+      _status = null;
+    });
+    try {
       await ref
-          .read(localInstanceServiceProvider)
-          .rebuildEnvironment(widget.profile);
-    }, successMessage: l10n.localRebuildEnvDone);
+          .read(localInstanceStatesProvider.notifier)
+          .rebuildEnvironment(
+            profile: widget.profile,
+            cancellation: cancellation,
+            onProgress: (progress) {
+              if (mounted) setState(() => _deploymentProgress = progress);
+            },
+          );
+      if (!mounted) return;
+      await _load();
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _cancelling = false;
+        _cancellation = null;
+        _deploymentProgress = null;
+        _status = l10n.localRebuildEnvDone;
+      });
+    } on LocalInstanceCancelledException {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _cancelling = false;
+        _cancellation = null;
+        _deploymentProgress = null;
+        _error = null;
+        _status = l10n.localDeployCancelled;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _cancelling = false;
+        _cancellation = null;
+        _deploymentProgress = null;
+        _error = l10n.localPackageActionFailed('$error');
+      });
+    }
+  }
+
+  void _cancelRebuild() {
+    if (_cancelling) return;
+    _cancellation?.cancel();
+    setState(() => _cancelling = true);
   }
 
   Future<void> _uninstall(LocalPackageInfo package) async {
@@ -256,6 +315,49 @@ class _LocalPackageDialogState extends ConsumerState<LocalPackageDialog> {
                 ),
               ],
             ),
+            if (_deploymentProgress != null || _cancellation != null) ...[
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 190),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_cancelling)
+                        const LocalDeploymentCancellingIndicator(),
+                      if (_deploymentProgress != null)
+                        LocalDeploymentProgressView(
+                          progress: _deploymentProgress,
+                        ),
+                      if (_cancellation != null)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            key: const Key('local-package-rebuild-cancel'),
+                            onPressed: _cancelling ? null : _cancelRebuild,
+                            child: _cancelling
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(l10n.localDeployCancelling),
+                                    ],
+                                  )
+                                : Text(l10n.cancel),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             if (_status != null)
               Text(

@@ -10,6 +10,7 @@ import 'package:olivos_companion/app/theme.dart';
 import 'package:olivos_companion/core/app_paths.dart';
 import 'package:olivos_companion/data/local_data_archive.dart';
 import 'package:olivos_companion/data/local_instance_service.dart';
+import 'package:olivos_companion/data/local_operation_cancellation.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/data/source_repository.dart';
 import 'package:olivos_companion/features/local/local_import_dialog.dart';
@@ -74,6 +75,7 @@ class _FakeImportService extends LocalInstanceService {
     int? port,
     String? instanceDir,
     LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
   }) async {
     calls.add((
       archivePath: archivePath,
