@@ -8,6 +8,7 @@ import '../core/app_paths.dart';
 import '../models/app_language.dart';
 import '../models/app_update_settings.dart';
 import '../models/general_settings.dart';
+import '../models/keep_alive_settings.dart';
 import '../models/local_storage_settings.dart';
 import '../models/network_settings.dart';
 
@@ -21,6 +22,7 @@ class SettingsStore {
   static const _localStorageKey = 'localStorage';
   static const _networkKey = 'network';
   static const _appUpdateKey = 'appUpdate';
+  static const _keepAliveKey = 'keepAlive';
 
   final Directory? dataDirectory;
 
@@ -145,4 +147,23 @@ class SettingsStore {
 
   Future<void> saveAppUpdateSettings(AppUpdateSettings settings) =>
       _writeRawSetting(_appUpdateKey, settings.toJson());
+
+  Future<KeepAliveSettings> loadKeepAliveSettings() async {
+    final settings = await _readSettings();
+    final raw = settings[_keepAliveKey];
+    if (raw is Map) {
+      return KeepAliveSettings.fromJson(Map<String, dynamic>.from(raw));
+    }
+    return const KeepAliveSettings();
+  }
+
+  Future<void> saveKeepAliveDontAsk(bool dontAsk) async {
+    final settings = await _readSettings();
+    final raw = settings[_keepAliveKey];
+    final data = raw is Map
+        ? Map<String, dynamic>.from(raw)
+        : <String, dynamic>{};
+    data['dontAsk'] = dontAsk;
+    await _writeRawSetting(_keepAliveKey, data);
+  }
 }

@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">OlivOS 托盘</string>
+    <string name="keep_alive_channel_name">本地实例</string>
+    <string name="keep_alive_notification_title">OlivOS</string>
+    <string name="keep_alive_notification_text">OlivOS 本地实例正在后台运行</string>
+    <string name="keep_alive_action">保活设置</string>
+    <string name="keep_alive_manual_toast">请在系统设置中允许自启动、后台运行和后台联网</string>
 </resources>

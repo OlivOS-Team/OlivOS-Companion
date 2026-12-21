@@ -12,12 +12,14 @@ import '../../core/system_file_launcher.dart';
 import '../../core/url_utils.dart';
 import '../../core/userdata_file_picker.dart';
 import '../../data/config_transfer.dart';
+import '../../data/keep_alive_service.dart';
 import '../../data/local_data_archive.dart';
 import '../../data/local_instance_runtime.dart';
 import '../../l10n/app_error_localizations.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/app_language.dart';
 import '../../models/instance_profile.dart';
+import '../../models/keep_alive_state.dart';
 import '../../models/local_deployment_progress.dart';
 import '../../state/app_update_provider.dart';
 import '../../state/general_settings_provider.dart';
@@ -40,6 +42,7 @@ import '../qr/qr_image_decoder.dart';
 import '../qr/qr_scanner_page.dart';
 import '../settings/download_settings_dialog.dart';
 import '../settings/general_settings_dialog.dart';
+import '../settings/keep_alive_dialog.dart';
 import '../update/app_update_dialog.dart';
 import '../webview/instance_webview_page.dart';
 
@@ -85,13 +88,147 @@ class InstanceListPage extends ConsumerStatefulWidget {
 class _InstanceListPageState extends ConsumerState<InstanceListPage> {
   bool _batchMode = false;
   final Set<String> _selectedIds = {};
+  Timer? _keepAliveTimer;
+  bool _keepAlivePrompted = false;
+  bool _keepAliveDialogOpen = false;
+  bool _pendingKeepAliveOpen = false;
+  ValueNotifier<bool>? _launchCompleted;
+  KeepAliveService? _keepAliveService;
 
   @override
   void initState() {
     super.initState();
+    if (ref.read(keepAliveSupportedProvider)) {
+      final service = ref.read(keepAliveServiceProvider);
+      _keepAliveService = service;
+      service.setOpenHandler(_handleKeepAliveOpenRequest);
+    }
+    final launchCompleted = ref.read(launchAnimationCompletedProvider);
+    _launchCompleted = launchCompleted;
+    launchCompleted.addListener(_handleLaunchAnimationChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _maybeCheckLocalUpdates();
+      if (!mounted) return;
+      _maybeCheckLocalUpdates();
+      if (_launchCompleted?.value ?? false) {
+        unawaited(_handleKeepAliveLaunchWake());
+      }
     });
+  }
+
+  @override
+  void dispose() {
+    _keepAliveTimer?.cancel();
+    _keepAliveTimer = null;
+    _launchCompleted?.removeListener(_handleLaunchAnimationChanged);
+    _keepAliveService?.setOpenHandler(null);
+    _keepAliveService = null;
+    super.dispose();
+  }
+
+  void _handleLaunchAnimationChanged() {
+    if (_launchCompleted?.value ?? false) {
+      unawaited(_handleKeepAliveLaunchWake());
+    }
+  }
+
+  Future<void> _handleKeepAliveLaunchWake() async {
+    if (!mounted || !ref.read(keepAliveSupportedProvider)) return;
+    if (_pendingKeepAliveOpen) {
+      _pendingKeepAliveOpen = false;
+      _keepAlivePrompted = true;
+      await _openKeepAliveDialog(context, guidedPrompt: false);
+      return;
+    }
+    bool pending = false;
+    try {
+      pending = await ref
+          .read(keepAliveServiceProvider)
+          .takePendingOpenKeepAlive();
+    } catch (_) {
+      pending = false;
+    }
+    if (!mounted) return;
+    if (pending) {
+      _keepAlivePrompted = true;
+      await _openKeepAliveDialog(context, guidedPrompt: false);
+      return;
+    }
+    _scheduleKeepAliveAutoPrompt();
+  }
+
+  void _handleKeepAliveOpenRequest() {
+    if (!mounted || !ref.read(keepAliveSupportedProvider)) return;
+    if (!(_launchCompleted?.value ?? false)) {
+      _pendingKeepAliveOpen = true;
+      return;
+    }
+    if (_keepAliveDialogOpen) return;
+    _keepAlivePrompted = true;
+    unawaited(_openKeepAliveDialog(context, guidedPrompt: false));
+  }
+
+  void _scheduleKeepAliveAutoPrompt() {
+    if (!mounted || !ref.read(keepAliveSupportedProvider)) return;
+    if (_keepAlivePrompted || _keepAliveDialogOpen) return;
+    _keepAliveTimer?.cancel();
+    _keepAliveTimer = Timer(ref.read(keepAlivePromptDelayProvider), () {
+      _keepAliveTimer = null;
+      unawaited(_maybeShowKeepAlivePrompt());
+    });
+  }
+
+  Future<void> _maybeShowKeepAlivePrompt() async {
+    if (!mounted || !ref.read(keepAliveSupportedProvider)) return;
+    if (_keepAlivePrompted || _keepAliveDialogOpen) return;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return;
+    final List<InstanceProfile> profiles;
+    try {
+      profiles = await ref.read(instancesProvider.future);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    if (!profiles.any((profile) => profile.isLocal)) return;
+    bool dontAsk;
+    try {
+      final settings = await ref
+          .read(settingsStoreProvider)
+          .loadKeepAliveSettings();
+      dontAsk = settings.dontAsk;
+    } catch (_) {
+      return;
+    }
+    if (!mounted || dontAsk) return;
+    final KeepAliveState state;
+    try {
+      state = await ref.read(keepAliveServiceProvider).getState();
+    } catch (_) {
+      return;
+    }
+    if (!mounted || _keepAlivePrompted || _keepAliveDialogOpen) return;
+    final currentRoute = ModalRoute.of(context);
+    if (currentRoute != null && !currentRoute.isCurrent) return;
+    if (!state.needsPrompt) return;
+    _keepAlivePrompted = true;
+    await _openKeepAliveDialog(context, guidedPrompt: true);
+  }
+
+  Future<void> _openKeepAliveDialog(
+    BuildContext context, {
+    required bool guidedPrompt,
+  }) async {
+    if (_keepAliveDialogOpen) return;
+    _keepAliveDialogOpen = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        useRootNavigator: true,
+        builder: (_) => KeepAliveDialog(guidedPrompt: guidedPrompt),
+      );
+    } finally {
+      _keepAliveDialogOpen = false;
+    }
   }
 
   Future<void> _maybeCheckLocalUpdates() async {
@@ -143,6 +280,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     final showInstanceAddress =
         ref.watch(generalSettingsProvider).value?.showInstanceAddress ?? false;
     final hasAppUpdate = ref.watch(appUpdateProvider).hasUpdate;
+    final keepAliveSupported = ref.watch(keepAliveSupportedProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(
@@ -272,6 +410,14 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                         icon: Icons.tune,
                         label: l10n.localInstancesMenuLabel,
                         onPressed: () => _showLocalSettingsDialog(context),
+                      ),
+                    if (keepAliveSupported)
+                      AppMenuItemButton(
+                        key: const Key('keep-alive-settings'),
+                        icon: Icons.battery_charging_full_outlined,
+                        label: l10n.keepAliveMenuLabel,
+                        onPressed: () =>
+                            _openKeepAliveDialog(context, guidedPrompt: false),
                       ),
                   ],
                 ),
@@ -798,6 +944,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
       builder: (_) => const LocalInstanceCreateDialog(),
     );
     if (profile == null || !context.mounted) return;
+    _scheduleKeepAliveAutoPrompt();
     await _startLocal(context, ref, profile, openAfterStart: true);
   }
 
@@ -1056,6 +1203,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           LocalInstanceImportDialog(archivePath: archivePath!, info: info),
     );
     if (profile == null || !context.mounted) return;
+    _scheduleKeepAliveAutoPrompt();
     messenger.showSnackBar(
       SnackBar(
         content: Text(l10n.importDataDone(profile.name)),
@@ -1144,6 +1292,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
         if (dialogFuture != null) await dialogFuture;
       }
       if (!context.mounted) return;
+      _scheduleKeepAliveAutoPrompt();
       if (openAfterStart) {
         await _openInstance(context, ref, profile);
       }

@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:olivos_companion/app/theme.dart';
 import 'package:olivos_companion/data/config_transfer.dart';
+import 'package:olivos_companion/data/keep_alive_service.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/data/source_repository.dart';
 import 'package:olivos_companion/features/instances/instance_list_page.dart';
@@ -13,6 +14,8 @@ import 'package:olivos_companion/l10n/app_localizations.dart';
 import 'package:olivos_companion/models/app_update_settings.dart';
 import 'package:olivos_companion/models/general_settings.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
+import 'package:olivos_companion/models/keep_alive_settings.dart';
+import 'package:olivos_companion/models/keep_alive_state.dart';
 import 'package:olivos_companion/models/local_storage_settings.dart';
 import 'package:olivos_companion/models/network_settings.dart';
 import 'package:olivos_companion/state/app_update_provider.dart';
@@ -24,9 +27,19 @@ import 'support/memory_instance_store.dart';
 import 'support/test_fixtures.dart';
 
 class _MemorySettingsStore extends SettingsStore {
-  _MemorySettingsStore(this.generalSettings);
+  _MemorySettingsStore(this.generalSettings, {this.keepAliveDontAsk = false});
 
   final GeneralSettings generalSettings;
+  bool keepAliveDontAsk;
+
+  @override
+  Future<KeepAliveSettings> loadKeepAliveSettings() async =>
+      KeepAliveSettings(dontAsk: keepAliveDontAsk);
+
+  @override
+  Future<void> saveKeepAliveDontAsk(bool dontAsk) async {
+    keepAliveDontAsk = dontAsk;
+  }
 
   @override
   Future<GeneralSettings> loadGeneralSettings() async => generalSettings;
@@ -51,16 +64,73 @@ class _FakeAppUpdateNotifier extends AppUpdateNotifier {
   AppUpdateState build() => initialState;
 }
 
+class _FakeKeepAliveService implements KeepAliveService {
+  _FakeKeepAliveService({KeepAliveState? state, this.pendingOpen = false})
+    : state =
+          state ??
+          const KeepAliveState(
+            battery: KeepAliveFlag(on: false, detectable: true),
+            autostart: KeepAliveFlag(on: false, detectable: false),
+            background: KeepAliveFlag(on: false, detectable: false),
+            notifications: KeepAliveFlag(on: true, detectable: true),
+          );
+
+  KeepAliveState state;
+  bool pendingOpen;
+  final List<String> opened = [];
+  void Function()? openHandler;
+
+  @override
+  Future<KeepAliveState> getState() async => state;
+
+  @override
+  Future<bool> openItem(String id) async {
+    opened.add(id);
+    return true;
+  }
+
+  @override
+  Future<bool> requestNotificationPermission() async => true;
+
+  @override
+  Future<bool> takePendingOpenKeepAlive() async {
+    final pending = pendingOpen;
+    pendingOpen = false;
+    return pending;
+  }
+
+  @override
+  void setOpenHandler(void Function()? handler) {
+    openHandler = handler;
+  }
+}
+
+const _allEnabledState = KeepAliveState(
+  battery: KeepAliveFlag(on: true, detectable: true),
+  autostart: KeepAliveFlag(on: true, detectable: true),
+  background: KeepAliveFlag(on: true, detectable: true),
+  notifications: KeepAliveFlag(on: true, detectable: true),
+);
+
 Widget _app(
   MemoryInstanceStore store, {
   GeneralSettings generalSettings = const GeneralSettings(),
   AppUpdateState? appUpdateState,
+  bool keepAliveSupported = false,
+  KeepAliveService? keepAliveService,
+  bool launchAnimationCompleted = false,
+  Duration keepAlivePromptDelay = const Duration(seconds: 1),
+  bool keepAliveDontAsk = false,
 }) {
   return ProviderScope(
+    key: UniqueKey(),
     overrides: [
       instanceStoreProvider.overrideWithValue(store),
       settingsStoreProvider.overrideWithValue(
-        _MemorySettingsStore(generalSettings),
+        _MemorySettingsStore(
+          generalSettings,
+          keepAliveDontAsk: keepAliveDontAsk,
+        ),
       ),
       sourceRepositoryProvider.overrideWithValue(
         SourceRepository(
@@ -68,6 +138,13 @@ Widget _app(
               MockClient((request) async => http.Response('[]', 200)),
         ),
       ),
+      keepAliveSupportedProvider.overrideWithValue(keepAliveSupported),
+      if (keepAliveService != null)
+        keepAliveServiceProvider.overrideWithValue(keepAliveService),
+      initialLaunchAnimationCompletedProvider.overrideWithValue(
+        launchAnimationCompleted,
+      ),
+      keepAlivePromptDelayProvider.overrideWithValue(keepAlivePromptDelay),
       if (appUpdateState != null)
         appUpdateProvider.overrideWith(
           () => _FakeAppUpdateNotifier(appUpdateState),
@@ -651,5 +728,195 @@ void main() {
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('后台保活入口仅在支持时显示于设置子菜单末尾', (tester) async {
+    final store = MemoryInstanceStore();
+    await tester.pumpWidget(
+      _app(
+        store,
+        keepAliveSupported: false,
+        keepAliveService: _FakeKeepAliveService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('more-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-submenu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('keep-alive-settings')), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+
+    final service = _FakeKeepAliveService(state: _allEnabledState);
+    await tester.pumpWidget(
+      _app(store, keepAliveSupported: true, keepAliveService: service),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('more-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-submenu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('keep-alive-settings')), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('local-settings'))).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const Key('keep-alive-settings'))).dy,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('keep-alive-settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('后台保活'), findsOneWidget);
+    expect(find.byKey(const Key('keep-alive-dont-ask')), findsNothing);
+    await tester.tap(find.byKey(const Key('keep-alive-done')));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('开屏未完成时不自动弹出保活引导，完成后延迟一秒弹出', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: '/src',
+            instanceDir: '/inst/local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final service = _FakeKeepAliveService();
+    await tester.pumpWidget(
+      _app(
+        store,
+        keepAliveSupported: true,
+        keepAliveService: service,
+        launchAnimationCompleted: false,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('后台保活'), findsNothing);
+
+    await tester.pumpWidget(
+      _app(
+        store,
+        keepAliveSupported: true,
+        keepAliveService: service,
+        launchAnimationCompleted: true,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('后台保活'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump();
+    expect(find.text('后台保活'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text('后台保活'), findsOneWidget);
+    expect(find.byKey(const Key('keep-alive-dont-ask')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('keep-alive-done')));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('后台保活'), findsNothing);
+  });
+
+  testWidgets('全部已开启、不再提示或无本地实例时不自动弹出', (tester) async {
+    final emptyStore = MemoryInstanceStore();
+    final service = _FakeKeepAliveService();
+    await tester.pumpWidget(
+      _app(
+        emptyStore,
+        keepAliveSupported: true,
+        keepAliveService: service,
+        launchAnimationCompleted: true,
+        keepAlivePromptDelay: Duration.zero,
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('后台保活'), findsNothing);
+
+    final localStore = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: '/src',
+            instanceDir: '/inst/local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final allOnService = _FakeKeepAliveService(state: _allEnabledState);
+    await tester.pumpWidget(
+      _app(
+        localStore,
+        keepAliveSupported: true,
+        keepAliveService: allOnService,
+        launchAnimationCompleted: true,
+        keepAlivePromptDelay: Duration.zero,
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('后台保活'), findsNothing);
+
+    await tester.pumpWidget(
+      _app(
+        localStore,
+        keepAliveSupported: true,
+        keepAliveService: service,
+        launchAnimationCompleted: true,
+        keepAlivePromptDelay: Duration.zero,
+        keepAliveDontAsk: true,
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('后台保活'), findsNothing);
+  });
+
+  testWidgets('通知栏保活设置请求直接打开手动弹窗', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: '/src',
+            instanceDir: '/inst/local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final service = _FakeKeepAliveService(pendingOpen: true);
+    await tester.pumpWidget(
+      _app(
+        store,
+        keepAliveSupported: true,
+        keepAliveService: service,
+        launchAnimationCompleted: true,
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('后台保活'), findsOneWidget);
+    expect(find.byKey(const Key('keep-alive-dont-ask')), findsNothing);
   });
 }

@@ -836,6 +836,35 @@ class AppLocalizations {
   String get trayMenuUnavailable =>
       _t('当前环境不支持系统托盘', 'System tray is unavailable');
 
+  // Background keep-alive (Android full build).
+  String get keepAliveMenuLabel => _t('后台保活', 'Background keep-alive');
+  String get keepAliveTitle => _t('后台保活', 'Background keep-alive');
+  String get keepAliveDescription => _t(
+    '部分手机会在后台禁止联网或结束进程，导致本地实例离线。已开启的项目不会跳转；未开启的请点进去开启。',
+    'Some phones block background networking or kill background processes, '
+        'causing local instances to go offline. Enabled items are not opened; '
+        'tap an item that is off to enable it in system settings.',
+  );
+  String get keepAliveBattery => _t('忽略电池优化', 'Ignore battery optimizations');
+  String get keepAliveAutostart => _t('允许自启动', 'Allow auto-start');
+  String get keepAliveBackground => _t('后台运行（无限制）', 'Background unrestricted');
+  String get keepAliveOn => _t('已开启', 'Enabled');
+  String get keepAliveOffHint =>
+      _t('点击去系统设置开启', 'Tap to enable in system settings');
+  String get keepAliveUndetectable => _t(
+    '无法自动检测，点击去系统设置确认',
+    'Cannot check automatically; tap to confirm in system settings',
+  );
+  String get keepAliveLockHint => _t(
+    '请在最近任务中下拉锁定本应用。这项无法自动检测。',
+    'Lock this app in the recent-tasks view. This cannot be checked automatically.',
+  );
+  String get keepAliveNotifications => _t('允许通知', 'Allow notifications');
+  String get keepAliveNotificationsOffHint =>
+      _t('点击请求通知权限', 'Tap to allow notifications');
+  String get keepAliveDone => _t('完成', 'Done');
+  String get keepAliveDontAsk => _t('不再提示', "Don't remind me again");
+
   // Easter egg.
   String easterEggTapsRemaining(int remaining) {
     if (!_isChinese) {

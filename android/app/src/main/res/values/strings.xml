@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">OlivOS Companion</string>
+    <string name="keep_alive_channel_name">Local instances</string>
+    <string name="keep_alive_notification_title">OlivOS</string>
+    <string name="keep_alive_notification_text">The local OlivOS instance is running in the background</string>
+    <string name="keep_alive_action">Keep-alive</string>
+    <string name="keep_alive_manual_toast">Please allow auto-start, background running and background networking in system settings</string>
 </resources>

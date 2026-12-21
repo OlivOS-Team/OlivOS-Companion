@@ -14,6 +14,7 @@ import 'core/system_ui_service.dart';
 import 'core/tray_service.dart';
 import 'core/window_close_controller.dart';
 import 'core/window_theme_service.dart';
+import 'data/keep_alive_service.dart';
 import 'data/local_instance_runtime.dart';
 import 'data/local_runtime_service_client.dart';
 import 'data/local_runtime_service_host.dart';
@@ -367,8 +368,12 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
       theme: buildOlivOSTheme(Brightness.light),
       darkTheme: buildOlivOSTheme(Brightness.dark),
       themeMode: ref.watch(themeModeProvider),
-      home: const _TitleBarThemeSync(
-        child: LaunchGate(child: InstanceListPage()),
+      home: _TitleBarThemeSync(
+        child: LaunchGate(
+          onFinished: () =>
+              ref.read(launchAnimationCompletedProvider).value = true,
+          child: const InstanceListPage(),
+        ),
       ),
     );
   }
