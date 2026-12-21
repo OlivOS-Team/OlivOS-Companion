@@ -24,10 +24,12 @@ class LocalInstanceImportDialog extends ConsumerStatefulWidget {
     super.key,
     required this.archivePath,
     required this.info,
+    this.androidRuntimeOverride,
   });
 
   final String archivePath;
   final LocalInstanceArchiveInfo info;
+  final bool? androidRuntimeOverride;
 
   @override
   ConsumerState<LocalInstanceImportDialog> createState() =>
@@ -56,6 +58,9 @@ class _LocalInstanceImportDialogState
   LocalOperationCancellation? _cancellation;
   String? _error;
 
+  bool get _usesAndroidLocalRuntime =>
+      widget.androidRuntimeOverride ?? usesAndroidLocalRuntime;
+
   @override
   void initState() {
     super.initState();
@@ -68,7 +73,7 @@ class _LocalInstanceImportDialogState
     _runtimeMode =
         manifest.runtimeMode == LocalRuntimeMode.release &&
             localReleaseAssetsSupported &&
-            !usesAndroidLocalRuntime
+            !_usesAndroidLocalRuntime
         ? LocalRuntimeMode.release
         : LocalRuntimeMode.source;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -286,7 +291,7 @@ class _LocalInstanceImportDialogState
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final canChooseRuntime =
-        localReleaseAssetsSupported && !usesAndroidLocalRuntime;
+        localReleaseAssetsSupported && !_usesAndroidLocalRuntime;
     return AlertDialog(
       title: Text(l10n.importDataTitle),
       content: SizedBox(
@@ -357,7 +362,7 @@ class _LocalInstanceImportDialogState
                 ),
                 const SizedBox(height: 8),
               ],
-              if (usesAndroidLocalRuntime)
+              if (_usesAndroidLocalRuntime)
                 Text(
                   l10n.androidBuiltInPython,
                   style: theme.textTheme.bodySmall,
@@ -504,6 +509,14 @@ class _LocalInstanceImportDialogState
   }
 
   Widget _buildInstanceDirField(AppLocalizations l10n) {
+    if (_usesAndroidLocalRuntime) {
+      return TextField(
+        key: const Key('local-import-instance-dir'),
+        controller: _instanceDirController,
+        readOnly: true,
+        decoration: InputDecoration(labelText: l10n.localInstanceDirLabel),
+      );
+    }
     final defaultPath = _defaultInstanceDir;
     final canReset =
         defaultPath.isNotEmpty &&

@@ -836,6 +836,12 @@ class AppLocalizations {
   String get trayMenuUnavailable =>
       _t('当前环境不支持系统托盘', 'System tray is unavailable');
 
+  // Android fixed local directories.
+  String localRootDirectoryHint(String path) =>
+      _t('当前根目录：$path', 'Current root: $path');
+  String get localRootDirectoryUnknown =>
+      _t('当前根目录暂不可用', 'Current root unavailable');
+
   // Local instance login credential reset.
   String get localResetCredentialsAction =>
       _t('重置登录凭证', 'Reset login credentials');

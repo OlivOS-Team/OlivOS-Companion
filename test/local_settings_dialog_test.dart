@@ -25,12 +25,17 @@ class _FakePathProvider extends PathProviderPlatform {
 }
 
 class _MemorySettingsStore extends SettingsStore {
+  _MemorySettingsStore({
+    this.initialLocalSettings = const LocalStorageSettings(),
+  });
+
+  final LocalStorageSettings initialLocalSettings;
   LocalStorageSettings? savedLocalSettings;
   NetworkSettings? savedNetworkSettings;
 
   @override
   Future<LocalStorageSettings> loadLocalStorageSettings() async {
-    return const LocalStorageSettings();
+    return initialLocalSettings;
   }
 
   @override
@@ -49,7 +54,7 @@ class _MemorySettingsStore extends SettingsStore {
   }
 }
 
-Widget _app() {
+Widget _app({bool? androidRuntimeOverride}) {
   return MaterialApp(
     locale: const Locale('zh', 'CN'),
     supportedLocales: AppLocalizations.supportedLocales,
@@ -65,7 +70,9 @@ Widget _app() {
             key: const Key('open-settings'),
             onPressed: () => showDialog<void>(
               context: context,
-              builder: (_) => const LocalSettingsDialog(),
+              builder: (_) => LocalSettingsDialog(
+                androidRuntimeOverride: androidRuntimeOverride,
+              ),
             ),
             child: const Text('open'),
           ),
@@ -216,5 +223,51 @@ void main() {
     await tester.tap(find.byKey(const Key('local-sources-dir-reset')));
     await tester.pump();
     expect(sourcesField.controller!.text, p.join(defaultRoot, 'sources'));
+  });
+
+  testWidgets('Android 完整版设置弹窗仅显示目录卡片与当前根目录文本并保留旧目录覆盖', (tester) async {
+    final temp = await initAppPaths(tester);
+    final defaultRoot = p.join(temp.path, 'install', 'userdata', 'olivos');
+    final store = _MemorySettingsStore(
+      initialLocalSettings: const LocalStorageSettings(
+        sourcesDir: r'D:\old\sources',
+        instancesDir: r'D:\old\instances',
+        runtimeDir: r'D:\old\runtimes',
+        cacheDir: r'D:\old\cache',
+        sourceChannel: SourceChannel.beta,
+        autoCheckUpdates: true,
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [settingsStoreProvider.overrideWithValue(store)],
+        child: _app(androidRuntimeOverride: true),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-settings')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('当前根目录：$defaultRoot'), findsOneWidget);
+    expect(find.byKey(const Key('local-sources-dir')), findsNothing);
+    expect(find.byKey(const Key('local-instances-dir')), findsNothing);
+    expect(find.byKey(const Key('local-runtime-dir')), findsNothing);
+    expect(find.byKey(const Key('local-cache-dir')), findsNothing);
+    for (final suffix in ['pick', 'reset']) {
+      expect(find.byKey(Key('local-sources-dir-$suffix')), findsNothing);
+      expect(find.byKey(Key('local-instances-dir-$suffix')), findsNothing);
+    }
+
+    await tester.ensureVisible(find.text('自动检查版本更新'));
+    await tester.tap(find.text('自动检查版本更新'));
+    await tester.pump();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(store.savedLocalSettings?.sourcesDir, r'D:\old\sources');
+    expect(store.savedLocalSettings?.instancesDir, r'D:\old\instances');
+    expect(store.savedLocalSettings?.runtimeDir, r'D:\old\runtimes');
+    expect(store.savedLocalSettings?.cacheDir, r'D:\old\cache');
+    expect(store.savedLocalSettings?.sourceChannel, SourceChannel.beta);
+    expect(store.savedLocalSettings?.autoCheckUpdates, isFalse);
   });
 }

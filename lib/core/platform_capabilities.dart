@@ -12,6 +12,13 @@ bool get localInstancesSupported {
 
 bool get usesAndroidLocalRuntime => Platform.isAndroid && !kOlivOSRemoteBuild;
 
+/// Android full builds keep local instance directories fixed under the
+/// platform-managed root; custom directory selection is not offered there.
+bool localDirectoryCustomizationSupported({bool? androidRuntime}) {
+  final android = androidRuntime ?? usesAndroidLocalRuntime;
+  return !android;
+}
+
 /// Whether the built-in file manager can hand folders to the OS file manager.
 bool get systemFileManagerSupported =>
     Platform.isWindows || Platform.isMacOS || Platform.isLinux;

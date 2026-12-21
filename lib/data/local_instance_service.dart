@@ -144,7 +144,9 @@ class LocalInstanceService {
           : _idGenerator();
       final chosenPort = port ?? await _portAllocator();
       final selectedInstanceDir =
-          instanceDir != null && instanceDir.trim().isNotEmpty
+          !_usesAndroidLocalRuntime &&
+              instanceDir != null &&
+              instanceDir.trim().isNotEmpty
           ? instanceDir.trim()
           : directories.instanceDirectory(id).path;
       final selectedPython = pythonSelection.trim().isEmpty
@@ -848,7 +850,9 @@ class LocalInstanceService {
           : _idGenerator();
       final chosenPort = port ?? await _portAllocator();
       final selectedInstanceDir =
-          instanceDir != null && instanceDir.trim().isNotEmpty
+          !_usesAndroidLocalRuntime &&
+              instanceDir != null &&
+              instanceDir.trim().isNotEmpty
           ? p.normalize(p.absolute(instanceDir.trim()))
           : directories.instanceDirectory(id).path;
       final targetDirectory = Directory(selectedInstanceDir);

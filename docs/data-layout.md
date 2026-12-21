@@ -30,7 +30,7 @@ WebView2 使用 `LocalAppData`，避免把可写 profile 放进只读的安装�
 
 ## 本地 OlivOS 实例目录
 
-本地实例的源码、运行时、缓存与实例数据与上述小型配置分开存放，默认路径按平台惯例，均可在设置的本地实例路径项中覆盖（`settings.json` 的 `localStorage`：`sourcesDir`、`instancesDir`、`runtimeDir`、`cacheDir`），每实例创建时也可单独指定实例目录。
+本地实例的源码、运行时、缓存与实例数据与上述小型配置分开存放，默认路径按平台惯例。桌面平台可在设置的本地实例路径项中覆盖（`settings.json` 的 `localStorage`：`sourcesDir`、`instancesDir`、`runtimeDir`、`cacheDir`），每实例创建时也可单独指定实例目录。Android 完整版将本地实例目录固定在应用私有数据目录的默认位置，设置弹窗与创建/导入对话框不提供目录修改入口，服务层也会忽略传入的自定义实例目录；旧版本已保存的目录覆盖与已有实例目录保持不变（仅禁止修改，不迁移、不清空）。
 
 - **Windows 安装版**：`<安装目录>\userdata\olivos\`；安装器为 `{app}\userdata` 授予当前用户修改权限，升级时重新应用，卸载不删除数据。
 - **Windows 便携版**：`<exe 目录>\userdata\olivos\`。

@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:olivos_companion/core/local_instance_paths.dart';
 import 'package:olivos_companion/core/local_paths.dart';
+import 'package:olivos_companion/core/platform_capabilities.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_service.dart';
 import 'package:olivos_companion/data/local_operation_cancellation.dart';
@@ -1006,5 +1007,43 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('Android 完整版创建实例忽略自定义目录并强制默认实例目录', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = LocalDirectories(
+      root: temp,
+      sources: Directory(p.join(temp.path, 'sources')),
+      instances: Directory(p.join(temp.path, 'instances')),
+      runtimes: Directory(p.join(temp.path, 'runtimes')),
+      cache: Directory(p.join(temp.path, 'cache')),
+    );
+    final service = LocalInstanceService(
+      settingsStore: SettingsStore(dataDirectory: temp),
+      sourceRepository: SourceRepository(
+        client: _fakeGitHub(requests: [], tag: _tag),
+      ),
+      directoriesResolver: (_) async => directories,
+      portAllocator: () async => 20480,
+      idGenerator: () => 'android-id',
+      isWindows: false,
+      androidRuntimeOverride: true,
+    );
+    final creation = await service.createInstance(
+      name: 'Android 实例',
+      tag: _tag,
+      pythonSelection: 'managed:3.11',
+      instanceDir: p.join(temp.path, 'custom-dir'),
+    );
+    expect(
+      creation.profile.local?.instanceDir,
+      p.join(temp.path, 'instances', 'android-id'),
+    );
+  });
+
+  test('localDirectoryCustomizationSupported 在 Android 完整版关闭目录自定义', () {
+    expect(localDirectoryCustomizationSupported(androidRuntime: true), isFalse);
+    expect(localDirectoryCustomizationSupported(androidRuntime: false), isTrue);
   });
 }

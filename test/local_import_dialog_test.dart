@@ -154,6 +154,7 @@ Widget _app({
   required MemoryInstanceStore instanceStore,
   required _FakeImportService service,
   String? Function(String? initialDirectory)? picker,
+  bool? androidRuntimeOverride,
 }) {
   return ProviderScope(
     overrides: [
@@ -186,6 +187,7 @@ Widget _app({
                 builder: (_) => LocalInstanceImportDialog(
                   archivePath: info.archivePath,
                   info: info,
+                  androidRuntimeOverride: androidRuntimeOverride,
                 ),
               ),
               child: const Text('open'),
@@ -383,5 +385,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.calls, hasLength(1));
     expect(instanceStore.profiles, hasLength(1));
+  });
+
+  testWidgets('Android 完整版导入对话框目录字段只读且无选择或重置按钮', (tester) async {
+    final service = _FakeImportService();
+    final instanceStore = MemoryInstanceStore();
+    var pickerCalls = 0;
+    await tester.pumpWidget(
+      _app(
+        info: _info(),
+        settingsStore: _MemorySettingsStore(),
+        sourceRepository: tagsRepository(['1.0.8-beta.10']),
+        instanceStore: instanceStore,
+        service: service,
+        androidRuntimeOverride: true,
+        picker: (_) {
+          pickerCalls++;
+          return p.join(temp.path, 'picked');
+        },
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-import')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('local-import-instance-dir')),
+    );
+    expect(field.readOnly, isTrue);
+    expect(field.onTap, isNull);
+    expect(
+      p.dirname(field.controller!.text),
+      p.join(temp.path, 'install', 'userdata', 'olivos', 'instances'),
+    );
+    expect(
+      find.byKey(const Key('local-import-instance-dir-pick')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('local-import-instance-dir-reset')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const Key('local-import-instance-dir')));
+    await tester.pump();
+    expect(pickerCalls, 0);
+    expect(
+      find.byKey(const Key('local-import-runtime-mode-dropdown')),
+      findsNothing,
+    );
+    expect(find.textContaining('Android 完整版使用应用内置的 Python'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('local-import-name')),
+      'Android 导入',
+    );
+    await tester.tap(find.byKey(const Key('local-import-confirm')));
+    await tester.pumpAndSettle();
+    expect(service.calls, hasLength(1));
+    expect(service.calls.single.instanceDir, field.controller!.text);
   });
 }

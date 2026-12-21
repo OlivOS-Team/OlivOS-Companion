@@ -97,7 +97,9 @@ class _LocalInstanceRenameDialogState extends State<LocalInstanceRenameDialog> {
 }
 
 class LocalInstanceCreateDialog extends ConsumerStatefulWidget {
-  const LocalInstanceCreateDialog({super.key});
+  const LocalInstanceCreateDialog({super.key, this.androidRuntimeOverride});
+
+  final bool? androidRuntimeOverride;
 
   @override
   ConsumerState<LocalInstanceCreateDialog> createState() =>
@@ -128,6 +130,9 @@ class _LocalInstanceCreateDialogState
   LocalDeploymentProgress? _deploymentProgress;
   LocalOperationCancellation? _cancellation;
   String? _error;
+
+  bool get _usesAndroidLocalRuntime =>
+      widget.androidRuntimeOverride ?? usesAndroidLocalRuntime;
 
   @override
   void initState() {
@@ -345,7 +350,7 @@ class _LocalInstanceCreateDialogState
               const SizedBox(height: 12),
               _buildTagField(l10n),
               const SizedBox(height: 12),
-              if (localReleaseAssetsSupported && !usesAndroidLocalRuntime) ...[
+              if (localReleaseAssetsSupported && !_usesAndroidLocalRuntime) ...[
                 DropdownButtonFormField<LocalRuntimeMode>(
                   key: const Key('local-runtime-mode-dropdown'),
                   initialValue: _runtimeMode,
@@ -374,7 +379,7 @@ class _LocalInstanceCreateDialogState
                 ),
                 const SizedBox(height: 8),
               ],
-              if (usesAndroidLocalRuntime)
+              if (_usesAndroidLocalRuntime)
                 Text(
                   l10n.androidBuiltInPython,
                   style: theme.textTheme.bodySmall,
@@ -517,6 +522,14 @@ class _LocalInstanceCreateDialogState
   }
 
   Widget _buildInstanceDirField(AppLocalizations l10n) {
+    if (_usesAndroidLocalRuntime) {
+      return TextField(
+        key: const Key('local-instance-dir'),
+        controller: _instanceDirController,
+        readOnly: true,
+        decoration: InputDecoration(labelText: l10n.localInstanceDirLabel),
+      );
+    }
     final defaultPath = _defaultInstanceDir;
     final canReset =
         defaultPath.isNotEmpty &&

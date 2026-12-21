@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_paths.dart';
+import '../../core/platform_capabilities.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/local_storage_settings.dart';
 import '../../state/directory_picker_provider.dart';
@@ -10,7 +11,9 @@ import '../../state/local_settings_provider.dart';
 import '../../state/theme_mode_provider.dart';
 
 class LocalSettingsDialog extends ConsumerStatefulWidget {
-  const LocalSettingsDialog({super.key});
+  const LocalSettingsDialog({super.key, this.androidRuntimeOverride});
+
+  final bool? androidRuntimeOverride;
 
   @override
   ConsumerState<LocalSettingsDialog> createState() =>
@@ -30,6 +33,10 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
   SourceChannel _sourceChannel = SourceChannel.stable;
   bool _autoCheckUpdates = true;
   bool _pickingDirectory = false;
+
+  bool get _customizeDirectories => localDirectoryCustomizationSupported(
+    androidRuntime: widget.androidRuntimeOverride,
+  );
 
   @override
   void initState() {
@@ -179,54 +186,68 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _section(
-                        theme: theme,
-                        title: l10n.localPathsSection,
-                        subtitle: _defaultRoot == null
-                            ? null
-                            : l10n.localDefaultRootHint(_defaultRoot!),
-                        children: [
-                          _pathField(
-                            fieldKey: 'local-sources-dir',
-                            controller: _sourcesController,
-                            label: l10n.localSourcesDirLabel,
-                            defaultPath: _defaultDirectory(
-                              _defaultRoot,
-                              'sources',
+                      if (_customizeDirectories)
+                        _section(
+                          theme: theme,
+                          title: l10n.localPathsSection,
+                          subtitle: _defaultRoot == null
+                              ? null
+                              : l10n.localDefaultRootHint(_defaultRoot!),
+                          children: [
+                            _pathField(
+                              fieldKey: 'local-sources-dir',
+                              controller: _sourcesController,
+                              label: l10n.localSourcesDirLabel,
+                              defaultPath: _defaultDirectory(
+                                _defaultRoot,
+                                'sources',
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          _pathField(
-                            fieldKey: 'local-instances-dir',
-                            controller: _instancesController,
-                            label: l10n.localInstancesDirLabel,
-                            defaultPath: _defaultDirectory(
-                              _defaultRoot,
-                              'instances',
+                            const SizedBox(height: 8),
+                            _pathField(
+                              fieldKey: 'local-instances-dir',
+                              controller: _instancesController,
+                              label: l10n.localInstancesDirLabel,
+                              defaultPath: _defaultDirectory(
+                                _defaultRoot,
+                                'instances',
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          _pathField(
-                            fieldKey: 'local-runtime-dir',
-                            controller: _runtimeController,
-                            label: l10n.localRuntimeDirLabel,
-                            defaultPath: _defaultDirectory(
-                              _defaultRoot,
-                              'runtimes',
+                            const SizedBox(height: 8),
+                            _pathField(
+                              fieldKey: 'local-runtime-dir',
+                              controller: _runtimeController,
+                              label: l10n.localRuntimeDirLabel,
+                              defaultPath: _defaultDirectory(
+                                _defaultRoot,
+                                'runtimes',
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          _pathField(
-                            fieldKey: 'local-cache-dir',
-                            controller: _cacheController,
-                            label: l10n.localCacheDirLabel,
-                            defaultPath: _defaultDirectory(
-                              _defaultRoot,
-                              'cache',
+                            const SizedBox(height: 8),
+                            _pathField(
+                              fieldKey: 'local-cache-dir',
+                              controller: _cacheController,
+                              label: l10n.localCacheDirLabel,
+                              defaultPath: _defaultDirectory(
+                                _defaultRoot,
+                                'cache',
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        )
+                      else
+                        _section(
+                          theme: theme,
+                          title: l10n.localPathsSection,
+                          children: [
+                            Text(
+                              _defaultRoot == null
+                                  ? l10n.localRootDirectoryUnknown
+                                  : l10n.localRootDirectoryHint(_defaultRoot!),
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          ],
+                        ),
                       const SizedBox(height: 12),
                       _section(
                         theme: theme,

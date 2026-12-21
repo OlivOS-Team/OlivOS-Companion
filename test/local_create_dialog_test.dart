@@ -204,4 +204,102 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('local-python-dropdown')), findsOneWidget);
   });
+
+  testWidgets('Android 完整版创建对话框目录字段只读且无选择或重置按钮', (tester) async {
+    AppPaths.resetForTesting();
+    final temp = (await tester.runAsync(() async {
+      final dir = await Directory.systemTemp.createTemp(
+        'olivos-create-android-test-',
+      );
+      await AppPaths.initialize(
+        environment: AppPathsEnvironment(
+          isWindows: true,
+          resolvedExecutable: p.join(
+            dir.path,
+            'install',
+            'olivos_companion.exe',
+          ),
+          environment: const {},
+          pathProvider: _FakePathProvider(p.join(dir.path, 'support')),
+        ),
+      );
+      return dir;
+    }))!;
+    addTearDown(() async {
+      AppPaths.resetForTesting();
+      await temp.delete(recursive: true);
+    });
+    final defaultRoot = p.join(temp.path, 'install', 'userdata', 'olivos');
+    var pickerCalls = 0;
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8-beta.10',
+              'commit': {'sha': 'a'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsStoreProvider.overrideWithValue(_MemorySettingsStore()),
+          sourceRepositoryProvider.overrideWithValue(repository),
+          directoryPickerProvider.overrideWithValue(({
+            String? initialDirectory,
+          }) async {
+            pickerCalls++;
+            return p.join(temp.path, 'picked');
+          }),
+        ],
+        child: MaterialApp(
+          locale: const Locale('zh', 'CN'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: [
+            ...GlobalMaterialLocalizations.delegates,
+            AppLocalizations.delegate,
+          ],
+          theme: buildOlivOSTheme(Brightness.light),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: FilledButton(
+                  key: const Key('open-create'),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => const LocalInstanceCreateDialog(
+                      androidRuntimeOverride: true,
+                    ),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-create')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('local-instance-dir')),
+    );
+    expect(field.readOnly, isTrue);
+    expect(field.onTap, isNull);
+    expect(p.dirname(field.controller!.text), p.join(defaultRoot, 'instances'));
+    expect(find.byKey(const Key('local-instance-dir-pick')), findsNothing);
+    expect(find.byKey(const Key('local-instance-dir-reset')), findsNothing);
+    await tester.tap(find.byKey(const Key('local-instance-dir')));
+    await tester.pump();
+    expect(pickerCalls, 0);
+    expect(find.byKey(const Key('local-runtime-mode-dropdown')), findsNothing);
+    expect(find.byKey(const Key('local-python-dropdown')), findsNothing);
+    expect(find.textContaining('Android 完整版使用应用内置的 Python'), findsOneWidget);
+  });
 }
