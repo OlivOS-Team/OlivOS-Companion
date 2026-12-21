@@ -12,6 +12,10 @@ bool get localInstancesSupported {
 
 bool get usesAndroidLocalRuntime => Platform.isAndroid && !kOlivOSRemoteBuild;
 
+/// Whether the built-in file manager can hand folders to the OS file manager.
+bool get systemFileManagerSupported =>
+    Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
 /// Desktop platforms can run official GitHub Release CLI builds.
 bool get localReleaseAssetsSupported =>
     Platform.isWindows || Platform.isMacOS || Platform.isLinux;

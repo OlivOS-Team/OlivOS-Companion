@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/platform_capabilities.dart';
+import '../../core/system_file_launcher.dart';
 import '../../data/userdata_file_manager.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/instance_profile.dart';
@@ -20,10 +22,16 @@ import 'userdata_transfer_dialogs.dart';
 enum _EntryAction { open, details, download, rename, delete }
 
 class UserdataFileManagerPage extends ConsumerStatefulWidget {
-  const UserdataFileManagerPage({super.key, this.manager, this.initialPath});
+  const UserdataFileManagerPage({
+    super.key,
+    this.manager,
+    this.initialPath,
+    this.systemFileManagerSupportedOverride,
+  });
 
   final UserdataFileManager? manager;
   final String? initialPath;
+  final bool? systemFileManagerSupportedOverride;
 
   @override
   ConsumerState<UserdataFileManagerPage> createState() =>
@@ -98,6 +106,25 @@ class _UserdataFileManagerPageState
 
   String _errorMessage(Object error) =>
       error is UserdataFileException ? error.message : '$error';
+
+  bool get _supportsSystemFileManager =>
+      widget.systemFileManagerSupportedOverride ?? systemFileManagerSupported;
+
+  Future<void> _openInSystemFileManager() async {
+    final path = _currentPath;
+    if (path == null || _busy) return;
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(systemFileLauncherProvider).openDirectory(path: path);
+    } catch (error) {
+      if (!mounted) return;
+      final detail = error is SystemFileException ? error.message : '$error';
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.fileManagerOpenSystemFailed(detail))),
+      );
+    }
+  }
 
   Future<void> _loadDirectory(String path) async {
     final manager = _manager;
@@ -588,29 +615,46 @@ class _UserdataFileManagerPageState
       appBar: AppBar(
         title: Text(l10n.fileManagerTitle),
         actions: [
-          IconButton(
-            key: const Key('file-manager-new-folder'),
-            tooltip: l10n.fileManagerNewFolder,
-            icon: const Icon(Icons.create_new_folder_outlined),
-            onPressed: manager == null || currentPath == null || _busy
-                ? null
-                : _createFolder,
-          ),
-          IconButton(
-            key: const Key('file-manager-upload'),
-            tooltip: l10n.fileManagerUpload,
-            icon: const Icon(Icons.upload_file_outlined),
-            onPressed: manager == null || currentPath == null || _busy
-                ? null
-                : _upload,
-          ),
-          IconButton(
-            key: const Key('file-manager-refresh'),
-            tooltip: l10n.fileManagerRefresh,
-            icon: const Icon(Icons.refresh),
-            onPressed: manager == null || currentPath == null || _busy
-                ? null
-                : () => _loadDirectory(currentPath),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  key: const Key('file-manager-new-folder'),
+                  tooltip: l10n.fileManagerNewFolder,
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                  onPressed: manager == null || currentPath == null || _busy
+                      ? null
+                      : _createFolder,
+                ),
+                IconButton(
+                  key: const Key('file-manager-upload'),
+                  tooltip: l10n.fileManagerUpload,
+                  icon: const Icon(Icons.upload_file_outlined),
+                  onPressed: manager == null || currentPath == null || _busy
+                      ? null
+                      : _upload,
+                ),
+                IconButton(
+                  key: const Key('file-manager-refresh'),
+                  tooltip: l10n.fileManagerRefresh,
+                  icon: const Icon(Icons.refresh),
+                  onPressed: manager == null || currentPath == null || _busy
+                      ? null
+                      : () => _loadDirectory(currentPath),
+                ),
+                if (_supportsSystemFileManager)
+                  IconButton(
+                    key: const Key('file-manager-open-system'),
+                    tooltip: l10n.fileManagerOpenInSystem,
+                    icon: const Icon(Icons.open_in_new),
+                    onPressed: manager == null || currentPath == null || _busy
+                        ? null
+                        : _openInSystemFileManager,
+                  ),
+              ],
+            ),
           ),
         ],
       ),

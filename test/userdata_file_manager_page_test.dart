@@ -29,6 +29,8 @@ class _FakeLauncher extends SystemFileLauncher {
   _FakeLauncher();
 
   final opened = <({String path, String mimeType})>[];
+  final openedDirectories = <String>[];
+  SystemFileException? directoryError;
 
   @override
   Future<void> openFile({
@@ -36,6 +38,13 @@ class _FakeLauncher extends SystemFileLauncher {
     required String mimeType,
   }) async {
     opened.add((path: path, mimeType: mimeType));
+  }
+
+  @override
+  Future<void> openDirectory({required String path}) async {
+    final error = directoryError;
+    if (error != null) throw error;
+    openedDirectories.add(path);
   }
 }
 
@@ -429,6 +438,7 @@ Widget _wrapPage({
   MemoryInstanceStore? store,
   LocalInstanceService? service,
   SystemFileLauncher? launcher,
+  bool? systemFileManagerSupportedOverride,
   UserdataUploadFilesPicker? uploadPicker,
   UserdataSaveTargetPicker? savePicker,
 }) {
@@ -452,7 +462,11 @@ Widget _wrapPage({
         AppLocalizations.delegate,
       ],
       theme: buildOlivOSTheme(Brightness.light),
-      home: UserdataFileManagerPage(manager: manager, initialPath: initialPath),
+      home: UserdataFileManagerPage(
+        manager: manager,
+        initialPath: initialPath,
+        systemFileManagerSupportedOverride: systemFileManagerSupportedOverride,
+      ),
     ),
   );
 }
@@ -765,5 +779,37 @@ void main() {
       p.join(temp.path, 'out', 'a.txt'),
     );
     expect(find.textContaining('已保存到：'), findsOneWidget);
+  });
+
+  testWidgets('桌面顶部栏刷新按钮右侧提供在系统文件管理器中打开按钮', (tester) async {
+    manager.addText(p.join(rootPath, 'note.txt'), 'note');
+    final launcher = _FakeLauncher();
+    await tester.pumpWidget(_wrapPage(manager: manager, launcher: launcher));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('file-manager-open-system')), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('file-manager-refresh'))).dx,
+      lessThan(
+        tester.getTopLeft(find.byKey(const Key('file-manager-open-system'))).dx,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('file-manager-open-system')));
+    await tester.pumpAndSettle();
+    expect(launcher.openedDirectories, [rootPath]);
+
+    launcher.directoryError = const SystemFileException('boom');
+    await tester.tap(find.byKey(const Key('file-manager-open-system')));
+    await tester.pump();
+    expect(find.text('无法在系统文件管理器中打开：boom'), findsOneWidget);
+  });
+
+  testWidgets('不支持系统文件管理器的平台隐藏打开按钮', (tester) async {
+    await tester.pumpWidget(
+      _wrapPage(manager: manager, systemFileManagerSupportedOverride: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('file-manager-open-system')), findsNothing);
+    expect(find.byKey(const Key('file-manager-refresh')), findsOneWidget);
   });
 }

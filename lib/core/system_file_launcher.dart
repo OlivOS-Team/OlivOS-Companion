@@ -110,6 +110,52 @@ class SystemFileLauncher {
     }
   }
 
+  Future<void> openDirectory({required String path}) async {
+    if (!Directory(path).existsSync()) {
+      throw SystemFileException('目录不存在：$path');
+    }
+    if (Platform.isAndroid) {
+      throw const SystemFileException('当前平台不支持在系统文件管理器中打开目录');
+    }
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        Uri.file(path),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      opened = false;
+    }
+    if (opened) return;
+    try {
+      if (Platform.isWindows) {
+        await Process.start(
+          'powershell.exe',
+          const [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            r'Start-Process -LiteralPath $env:OLIVOS_OPEN_PATH',
+          ],
+          environment: <String, String>{
+            ...Platform.environment,
+            'OLIVOS_OPEN_PATH': path,
+          },
+          mode: ProcessStartMode.detached,
+        );
+      } else if (Platform.isMacOS) {
+        await Process.start('open', <String>[path]);
+      } else if (Platform.isLinux) {
+        await Process.start('xdg-open', <String>[path]);
+      } else {
+        throw const SystemFileException('当前平台不支持在系统文件管理器中打开目录');
+      }
+    } catch (error) {
+      if (error is SystemFileException) rethrow;
+      throw SystemFileException('无法打开目录：$error');
+    }
+  }
+
   Future<void> installAndroidPackage({required String path}) async {
     if (!Platform.isAndroid) {
       throw const SystemFileException('当前平台不支持安装 APK');

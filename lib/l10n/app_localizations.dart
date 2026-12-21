@@ -836,6 +836,14 @@ class AppLocalizations {
   String get trayMenuUnavailable =>
       _t('当前环境不支持系统托盘', 'System tray is unavailable');
 
+  // File manager system open.
+  String get fileManagerOpenInSystem =>
+      _t('在系统文件管理器中打开', 'Open in system file manager');
+  String fileManagerOpenSystemFailed(String detail) => _t(
+    '无法在系统文件管理器中打开：$detail',
+    'Failed to open in system file manager: $detail',
+  );
+
   // Local instance management menu and open directory.
   String get localManageInstanceAction => _t('管理实例', 'Manage instance');
   String get localOpenInstanceDirAction => _t('打开实例目录', 'Open instance folder');
