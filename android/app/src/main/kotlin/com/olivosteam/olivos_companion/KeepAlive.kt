@@ -289,11 +289,16 @@ object KeepAlive {
         try {
             val appOps = context.getSystemService(AppOpsManager::class.java)
             val uid = context.applicationInfo.uid
-            val mode = appOps.unsafeCheckOpNoThrow(
-                "10008",
-                uid,
-                packageName,
-            )
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    "10008",
+                    uid,
+                    packageName,
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow("10008", uid, packageName)
+            }
             if (mode != AppOpsManager.MODE_ERRORED) return mode == AppOpsManager.MODE_ALLOWED
         } catch (_: Throwable) {
             // Undetectable on this ROM.
