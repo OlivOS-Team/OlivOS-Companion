@@ -348,7 +348,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                   label: l10n.appUpdateMenuLabel,
                   onPressed: () => _showAppUpdateDialog(context),
                 ),
-                AppMenu.divider(context),
+                if (!localInstancesSupported) AppMenu.divider(context),
                 if (localInstancesSupported) ...[
                   AppMenuItemButton(
                     key: const Key('userdata-file-manager'),
