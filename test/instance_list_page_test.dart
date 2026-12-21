@@ -574,6 +574,16 @@ void main() {
       ),
       findsOneWidget,
     );
+    await tester.tap(find.byKey(const Key('more-menu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('app-update-badge')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('app-update-entry')),
+        matching: find.byKey(const Key('app-update-badge')),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('无更新时更多菜单图标不显示角标', (tester) async {
@@ -590,6 +600,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('app-menu-badge')), findsNothing);
+    await tester.tap(find.byKey(const Key('more-menu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('app-update-badge')), findsNothing);
   });
 
   testWidgets('批量模式导出只包含选中实例', (tester) async {

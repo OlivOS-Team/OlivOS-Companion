@@ -90,6 +90,8 @@ class AppMenuItemButton extends StatelessWidget {
     required this.onPressed,
     this.color,
     this.checked = false,
+    this.showBadge = false,
+    this.badgeKey,
   });
 
   final IconData? icon;
@@ -97,16 +99,36 @@ class AppMenuItemButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final Color? color;
   final bool checked;
+  final bool showBadge;
+  final Key? badgeKey;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final checkIcon = checked
+        ? Icon(Icons.check, size: 18, color: theme.colorScheme.primary)
+        : null;
+    final badge = showBadge
+        ? Container(
+            key: badgeKey ?? const Key('app-menu-item-badge'),
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.error,
+              shape: BoxShape.circle,
+            ),
+          )
+        : null;
+    final trailing = checked && showBadge
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [checkIcon!, const SizedBox(width: 6), badge!],
+          )
+        : checkIcon ?? badge;
     return MenuItemButton(
       style: AppMenu.itemStyle(theme, foreground: color),
       onPressed: onPressed,
-      trailingIcon: checked
-          ? Icon(Icons.check, size: 18, color: theme.colorScheme.primary)
-          : null,
+      trailingIcon: trailing,
       child: AppMenuRow(icon: icon, label: label, color: color),
     );
   }

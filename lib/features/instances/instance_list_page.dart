@@ -346,6 +346,8 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                   key: const Key('app-update-entry'),
                   icon: Icons.system_update_outlined,
                   label: l10n.appUpdateMenuLabel,
+                  showBadge: hasAppUpdate,
+                  badgeKey: const Key('app-update-badge'),
                   onPressed: () => _showAppUpdateDialog(context),
                 ),
                 if (!localInstancesSupported) AppMenu.divider(context),
