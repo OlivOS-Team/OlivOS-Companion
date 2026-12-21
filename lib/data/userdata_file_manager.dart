@@ -55,11 +55,13 @@ class UserdataRoot {
     required this.id,
     required this.path,
     this.isPrimary = false,
+    this.label,
   });
 
   final String id;
   final String path;
   final bool isPrimary;
+  final String? label;
 }
 
 class UserdataEntry {
@@ -189,6 +191,7 @@ class UserdataFileManager {
   static Future<UserdataFileManager> resolve({
     SettingsStore? settingsStore,
     Directory? primaryRootOverride,
+    List<UserdataRoot> extraRoots = const <UserdataRoot>[],
   }) async {
     final store = settingsStore ?? SettingsStore();
     final localStorage = await store.loadLocalStorageSettings();
@@ -219,6 +222,22 @@ class UserdataFileManager {
     addRoot('instances', localDirectories.instances.path);
     addRoot('runtimes', localDirectories.runtimes.path);
     addRoot('cache', localDirectories.cache.path);
+    for (final extra in extraRoots) {
+      final rawPath = extra.path.trim();
+      if (rawPath.isEmpty) continue;
+      final normalized = p.normalize(p.absolute(rawPath));
+      if (result.any(
+        (root) =>
+            _samePath(root.path, normalized) ||
+            _isWithinPath(normalized, root.path) ||
+            _isWithinPath(root.path, normalized),
+      )) {
+        continue;
+      }
+      result.add(
+        UserdataRoot(id: extra.id, path: normalized, label: extra.label),
+      );
+    }
     return UserdataFileManager(
       roots: result,
       localDirectories: localDirectories,

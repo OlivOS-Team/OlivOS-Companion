@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as p;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/platform_capabilities.dart';
@@ -475,6 +477,8 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                 _showLocalRenameDialog(context, ref, profile),
             onManagePackages: (profile) =>
                 _showLocalPackagesDialog(context, profile),
+            onOpenInstanceDir: (profile) =>
+                _openLocalInstanceDir(context, profile),
             onUpdateSource: (profile) =>
                 _showLocalSourceUpdateDialog(context, ref, profile),
             onExportRunData: (profile) =>
@@ -1018,6 +1022,44 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     );
   }
 
+  Future<void> _openLocalInstanceDir(
+    BuildContext context,
+    InstanceProfile profile,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final config = profile.local;
+    if (config == null) return;
+    final dir = config.instanceDir.trim();
+    if (dir.isEmpty) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.localOpenInstanceDirMissing(dir))),
+      );
+      return;
+    }
+    try {
+      if (!Directory(dir).existsSync()) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.localOpenInstanceDirMissing(dir))),
+        );
+        return;
+      }
+    } catch (error) {
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.localOpenInstanceDirFailed('$error'))),
+      );
+      return;
+    }
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            UserdataFileManagerPage(initialPath: p.normalize(p.absolute(dir))),
+      ),
+    );
+  }
+
   Future<void> _showLocalLogsDialog(
     BuildContext context,
     InstanceProfile profile,
@@ -1527,6 +1569,7 @@ class _InstanceListBody extends StatefulWidget {
     required this.onStopLocal,
     required this.onRenameLocal,
     required this.onManagePackages,
+    required this.onOpenInstanceDir,
     required this.onUpdateSource,
     required this.onExportRunData,
     required this.onViewLogs,
@@ -1560,6 +1603,7 @@ class _InstanceListBody extends StatefulWidget {
   final ValueChanged<InstanceProfile> onStopLocal;
   final ValueChanged<InstanceProfile> onRenameLocal;
   final ValueChanged<InstanceProfile> onManagePackages;
+  final ValueChanged<InstanceProfile> onOpenInstanceDir;
   final ValueChanged<InstanceProfile> onUpdateSource;
   final ValueChanged<InstanceProfile> onExportRunData;
   final ValueChanged<InstanceProfile> onViewLogs;
@@ -1739,6 +1783,10 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                                       widget.onManagePackages(
                                                         profile,
                                                       ),
+                                                  onOpenInstanceDir: () =>
+                                                      widget.onOpenInstanceDir(
+                                                        profile,
+                                                      ),
                                                   onUpdateSource: () => widget
                                                       .onUpdateSource(profile),
                                                   onExportRunData: () => widget
@@ -1794,6 +1842,8 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                               widget.onRenameLocal(profile),
                                           onManagePackages: () =>
                                               widget.onManagePackages(profile),
+                                          onOpenInstanceDir: () =>
+                                              widget.onOpenInstanceDir(profile),
                                           onUpdateSource: () =>
                                               widget.onUpdateSource(profile),
                                           onExportRunData: () =>
@@ -2331,6 +2381,7 @@ class _InstanceCard extends StatelessWidget {
     required this.onStopLocal,
     required this.onRenameLocal,
     required this.onManagePackages,
+    required this.onOpenInstanceDir,
     required this.onUpdateSource,
     required this.onExportRunData,
     required this.onViewLogs,
@@ -2353,6 +2404,7 @@ class _InstanceCard extends StatelessWidget {
   final VoidCallback onStopLocal;
   final VoidCallback onRenameLocal;
   final VoidCallback onManagePackages;
+  final VoidCallback onOpenInstanceDir;
   final VoidCallback onUpdateSource;
   final VoidCallback onExportRunData;
   final VoidCallback onViewLogs;
@@ -2545,31 +2597,46 @@ class _InstanceCard extends StatelessWidget {
                             label: l10n.localRenameAction,
                             onPressed: onRenameLocal,
                           ),
-                          if (localInstancesSupported) ...[
+                          if (localInstancesSupported)
                             AppMenuItemButton(
                               icon: Icons.swap_horiz,
                               label: l10n.localUpdateSourceAction,
                               onPressed: onUpdateSource,
                             ),
-                            if (localPackageManagementAvailable(
-                              isRelease: profile.local?.isRelease == true,
-                            ))
+                          AppMenuSubmenuButton(
+                            key: const Key('local-manage-instance-submenu'),
+                            icon: Icons.build_outlined,
+                            label: l10n.localManageInstanceAction,
+                            menuChildren: [
+                              if (localInstancesSupported &&
+                                  localPackageManagementAvailable(
+                                    isRelease: profile.local?.isRelease == true,
+                                  ))
+                                AppMenuItemButton(
+                                  icon: Icons.inventory_2_outlined,
+                                  label: l10n.localPackagesAction,
+                                  onPressed: onManagePackages,
+                                ),
                               AppMenuItemButton(
-                                icon: Icons.inventory_2_outlined,
-                                label: l10n.localPackagesAction,
-                                onPressed: onManagePackages,
+                                key: const Key(
+                                  'local-open-instance-dir-action',
+                                ),
+                                icon: Icons.folder_open_outlined,
+                                label: l10n.localOpenInstanceDirAction,
+                                onPressed: onOpenInstanceDir,
                               ),
-                          ],
-                          AppMenuItemButton(
-                            key: const Key('export-run-data-action'),
-                            icon: Icons.archive_outlined,
-                            label: l10n.exportRunDataAction,
-                            onPressed: onExportRunData,
-                          ),
-                          AppMenuItemButton(
-                            icon: Icons.article_outlined,
-                            label: l10n.localLogsAction,
-                            onPressed: onViewLogs,
+                              AppMenuItemButton(
+                                key: const Key('export-run-data-action'),
+                                icon: Icons.archive_outlined,
+                                label: l10n.exportRunDataAction,
+                                onPressed: onExportRunData,
+                              ),
+                              AppMenuItemButton(
+                                icon: Icons.article_outlined,
+                                label: l10n.localLogsAction,
+                                onPressed: onViewLogs,
+                              ),
+                            ],
                           ),
                           AppMenu.divider(context),
                         ] else ...[

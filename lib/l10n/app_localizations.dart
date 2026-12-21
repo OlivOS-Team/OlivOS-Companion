@@ -836,6 +836,14 @@ class AppLocalizations {
   String get trayMenuUnavailable =>
       _t('当前环境不支持系统托盘', 'System tray is unavailable');
 
+  // Local instance management menu and open directory.
+  String get localManageInstanceAction => _t('管理实例', 'Manage instance');
+  String get localOpenInstanceDirAction => _t('打开实例目录', 'Open instance folder');
+  String localOpenInstanceDirMissing(String path) =>
+      _t('实例目录不存在：$path', 'Instance folder not found: $path');
+  String localOpenInstanceDirFailed(String detail) =>
+      _t('无法打开实例目录：$detail', 'Failed to open instance folder: $detail');
+
   // Local deployment cancellation and start interruption.
   String get localDeployCancelling => _t('正在取消…', 'Cancelling…');
   String get localDeployCancelled => _t('已取消', 'Cancelled');

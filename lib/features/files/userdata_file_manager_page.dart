@@ -47,11 +47,7 @@ class _UserdataFileManagerPageState
 
   Future<void> _initialize() async {
     try {
-      final manager =
-          widget.manager ??
-          await UserdataFileManager.resolve(
-            settingsStore: ref.read(settingsStoreProvider),
-          );
+      final manager = widget.manager ?? await _resolveManager();
       if (!mounted) return;
       _manager = manager;
       final start = widget.initialPath ?? manager.primaryRootPath;
@@ -63,6 +59,30 @@ class _UserdataFileManagerPageState
         _loadError = _errorMessage(error);
       });
     }
+  }
+
+  Future<UserdataFileManager> _resolveManager() async {
+    var extraRoots = const <UserdataRoot>[];
+    try {
+      final profiles = await ref.read(instancesProvider.future);
+      extraRoots = [
+        for (final profile in profiles)
+          if (profile.isLocal &&
+              profile.local != null &&
+              profile.local!.instanceDir.trim().isNotEmpty)
+            UserdataRoot(
+              id: 'instance-${profile.id}',
+              path: profile.local!.instanceDir,
+              label: profile.name,
+            ),
+      ];
+    } catch (_) {
+      // Instance folders are a convenience; keep default roots available.
+    }
+    return UserdataFileManager.resolve(
+      settingsStore: ref.read(settingsStoreProvider),
+      extraRoots: extraRoots,
+    );
   }
 
   UserdataProtection _protection() {
@@ -142,6 +162,8 @@ class _UserdataFileManagerPageState
   }
 
   String _rootLabel(AppLocalizations l10n, UserdataRoot root) {
+    final label = root.label?.trim();
+    if (label != null && label.isNotEmpty) return label;
     return switch (root.id) {
       'userdata' => l10n.fileManagerRootUserdata,
       'local-root' => l10n.fileManagerRootLocalRoot,
@@ -149,6 +171,7 @@ class _UserdataFileManagerPageState
       'instances' => l10n.fileManagerRootInstances,
       'runtimes' => l10n.fileManagerRootRuntimes,
       'cache' => l10n.fileManagerRootCache,
+      _ when root.id.startsWith('instance-') => l10n.fileManagerRootInstances,
       _ => root.id,
     };
   }

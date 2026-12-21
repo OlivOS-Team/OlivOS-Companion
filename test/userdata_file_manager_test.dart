@@ -4,11 +4,23 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:olivos_companion/core/app_paths.dart';
 import 'package:olivos_companion/core/local_paths.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
+import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/data/userdata_file_manager.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+class _FakePathProvider extends PathProviderPlatform {
+  _FakePathProvider(this.supportPath);
+
+  final String supportPath;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => supportPath;
+}
 
 Future<void> _writeFile(String path, String content) async {
   final file = File(path);
@@ -23,6 +35,7 @@ Matcher _fileError(UserdataFileErrorCode code) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory temp;
   late Directory root;
   late UserdataFileManager manager;
@@ -517,5 +530,47 @@ void main() {
         reason: name,
       );
     }
+  });
+
+  test('UserdataFileManager.resolve 支持额外实例目录根并保留标签', () async {
+    final primary = Directory(p.join(temp.path, 'primary'));
+    await primary.create(recursive: true);
+    final instanceDir = Directory(p.join(temp.path, 'custom', 'instance-1'));
+    await instanceDir.create(recursive: true);
+    await _writeFile(p.join(instanceDir.path, 'config.txt'), 'ok');
+    AppPaths.resetForTesting();
+    final fakePaths = _FakePathProvider(p.join(temp.path, 'support'));
+    await AppPaths.initialize(
+      environment: AppPathsEnvironment(
+        isWindows: false,
+        resolvedExecutable: p.join(temp.path, 'olivos_companion'),
+        environment: const {},
+        pathProvider: fakePaths,
+      ),
+    );
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final resolved = await UserdataFileManager.resolve(
+      settingsStore: settingsStore,
+      primaryRootOverride: primary,
+      extraRoots: [
+        UserdataRoot(
+          id: 'instance-local-1',
+          path: instanceDir.path,
+          label: '我的实例',
+        ),
+      ],
+    );
+    final extra = resolved.roots.firstWhere(
+      (root) => root.id == 'instance-local-1',
+    );
+    expect(extra.label, '我的实例');
+    expect(extra.isPrimary, isFalse);
+    final entries = await resolved.listDirectory(instanceDir.path);
+    expect(entries.map((entry) => entry.name), contains('config.txt'));
+    await expectLater(
+      resolved.listDirectory(p.join(temp.path, 'custom', 'outside')),
+      _fileError(UserdataFileErrorCode.invalidPath),
+    );
+    AppPaths.resetForTesting();
   });
 }

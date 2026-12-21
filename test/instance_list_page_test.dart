@@ -299,6 +299,15 @@ void main() {
     expect(find.text('包管理'), findsNothing);
     expect(find.text('重命名'), findsOneWidget);
     expect(find.text('删除'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('local-manage-instance-submenu')));
+    await tester.pumpAndSettle();
+    expect(find.text('包管理'), findsNothing);
+    expect(
+      find.byKey(const Key('local-open-instance-dir-action')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('export-run-data-action')), findsOneWidget);
+    expect(find.text('查看日志'), findsOneWidget);
   });
 
   testWidgets('源码本地实例菜单保留包管理', (tester) async {
@@ -324,7 +333,26 @@ void main() {
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pumpAndSettle();
     expect(find.text('切换版本'), findsOneWidget);
+    expect(find.text('管理实例'), findsOneWidget);
+    expect(find.text('包管理'), findsNothing);
+    await tester.tap(find.byKey(const Key('local-manage-instance-submenu')));
+    await tester.pumpAndSettle();
     expect(find.text('包管理'), findsOneWidget);
+    expect(find.text('打开实例目录'), findsOneWidget);
+    expect(find.text('导出运行数据'), findsOneWidget);
+    expect(find.text('查看日志'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('包管理')).dy,
+      lessThan(tester.getTopLeft(find.text('打开实例目录')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('打开实例目录')).dy,
+      lessThan(tester.getTopLeft(find.text('导出运行数据')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('导出运行数据')).dy,
+      lessThan(tester.getTopLeft(find.text('查看日志')).dy),
+    );
   });
 
   testWidgets('远程实例显示远程与自动登录标签', (tester) async {
@@ -440,6 +468,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-manage-instance-submenu')));
     await tester.pumpAndSettle();
     expect(find.text('导出运行数据'), findsOneWidget);
 
@@ -1004,5 +1034,46 @@ void main() {
     await tester.tap(find.byKey(const Key('local-stop-starting-confirm')));
     await tester.pumpAndSettle();
     expect(service.stopCalls, 1);
+  });
+
+  testWidgets('本地实例管理子菜单包含打开实例目录并提示目录不存在', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: '/src',
+            instanceDir: '/olivos-missing-instance-dir-for-test',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('切换版本')).dy,
+      lessThan(tester.getTopLeft(find.text('管理实例')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('管理实例')).dy,
+      lessThan(tester.getTopLeft(find.text('删除')).dy),
+    );
+    await tester.tap(find.byKey(const Key('local-manage-instance-submenu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-open-instance-dir-action')));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('实例目录不存在：/olivos-missing-instance-dir-for-test'),
+      findsOneWidget,
+    );
+    expect(find.text('文件管理器'), findsNothing);
   });
 }
