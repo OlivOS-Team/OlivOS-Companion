@@ -115,7 +115,7 @@ class OlivOSService : Service() {
             } catch (error: Throwable) {
                 Log.e(TAG, "Local OlivOS runtime failed", error)
                 handleStartFailure(config)
-                return
+                return@Thread
             }
             Log.i(TAG, "Local OlivOS runtime returned")
         }, "olivos-android-python").start()
@@ -263,14 +263,15 @@ class OlivOSService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pendingIntentFlags =
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val contentIntent = PendingIntent.getActivity(
             this,
             NOTIFICATION_ID,
             Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
-            flags,
+            pendingIntentFlags,
         )
         val keepAliveIntent = PendingIntent.getActivity(
             this,
@@ -279,7 +280,7 @@ class OlivOSService : Service() {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(KeepAlive.EXTRA_OPEN_KEEP_ALIVE, true)
             },
-            flags,
+            pendingIntentFlags,
         )
         builder
             .setContentTitle(getString(R.string.keep_alive_notification_title))
@@ -289,13 +290,7 @@ class OlivOSService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            builder.setSilent(true)
-            builder.setPriority(Notification.PRIORITY_LOW)
-        } else {
-            @Suppress("DEPRECATION")
-            builder.setPriority(Notification.PRIORITY_LOW)
-        }
+        builder.setPriority(Notification.PRIORITY_LOW)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setForegroundServiceBehavior(
                 Notification.FOREGROUND_SERVICE_IMMEDIATE,
