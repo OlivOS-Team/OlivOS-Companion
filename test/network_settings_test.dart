@@ -12,7 +12,25 @@ void main() {
     expect(settings.proxyMode, ProxyMode.system);
     expect(settings.downloadSourceId, NetworkSettings.directSourceId);
     expect(settings.proxyBypass, contains('127.0.0.1'));
-    expect(settings.proxyStations, hasLength(6));
+    expect(settings.proxyStations, hasLength(7));
+    expect(settings.proxyStations.map((station) => station.id).toList(), [
+      'gh-proxy-com',
+      'ghfast-top',
+      'gh-proxy-org',
+      'fastgit-cc',
+      'hub-ddayh',
+      'gh-monlor',
+      'xsadwsd-kdns-fr',
+    ]);
+    expect(settings.proxyStations.map((station) => station.url).toList(), [
+      'https://gh-proxy.com/',
+      'https://ghfast.top/',
+      'https://gh-proxy.org/',
+      'https://fastgit.cc/',
+      'https://hub.ddayh.com/',
+      'https://gh.monlor.com/',
+      'https://xsadwsd.kdns.fr/',
+    ]);
 
     final routes = settings.downloadRoutes(githubArchive);
     expect(routes.map((r) => r.id).toList(), [
@@ -20,9 +38,10 @@ void main() {
       'gh-proxy-com',
       'ghfast-top',
       'gh-proxy-org',
-      'ghproxy-net',
-      'githubproxy-cc',
       'fastgit-cc',
+      'hub-ddayh',
+      'gh-monlor',
+      'xsadwsd-kdns-fr',
     ]);
     expect(routes.first.uri, githubArchive);
     expect(
@@ -39,14 +58,15 @@ void main() {
       'ghfast-top',
       'gh-proxy-com',
       'gh-proxy-org',
-      'ghproxy-net',
-      'githubproxy-cc',
       'fastgit-cc',
+      'hub-ddayh',
+      'gh-monlor',
+      'xsadwsd-kdns-fr',
       'direct',
     ]);
   });
 
-  test('旧版内置代理站设置会补充新增内置站点', () {
+  test('旧版内置代理站设置会补充新增站点并保留启用状态', () {
     final restored = NetworkSettings.fromJson({
       'proxyStations': [
         {
@@ -72,12 +92,82 @@ void main() {
       'gh-proxy-com',
       'ghfast-top',
       'gh-proxy-org',
-      'ghproxy-net',
-      'githubproxy-cc',
       'fastgit-cc',
+      'hub-ddayh',
+      'gh-monlor',
+      'xsadwsd-kdns-fr',
     ]);
     expect(restored.proxyStations.first.enabled, isFalse);
     expect(restored.proxyStations[2].url, 'https://gh-proxy.org/');
+  });
+
+  test('旧版完整内置代理站列表会移除下架站点并更新定义', () {
+    final restored = NetworkSettings.fromJson({
+      'downloadSourceId': 'githubproxy-cc',
+      'proxyStations': [
+        {
+          'id': 'gh-proxy-com',
+          'name': 'GH-Proxy (gh-proxy.com)',
+          'type': 'prefix',
+          'url': 'https://gh-proxy.com/',
+          'priority': 10,
+          'enabled': false,
+        },
+        {
+          'id': 'ghfast-top',
+          'name': 'GHFast (ghfast.top)',
+          'type': 'prefix',
+          'url': 'https://ghfast.top/',
+          'priority': 20,
+          'enabled': true,
+        },
+        {
+          'id': 'gh-proxy-org',
+          'name': 'GH-Proxy (gh-proxy.org)',
+          'type': 'prefix',
+          'url': 'https://gh-proxy.org/',
+          'priority': 30,
+          'enabled': true,
+        },
+        {
+          'id': 'ghproxy-net',
+          'name': 'GHProxy (ghproxy.net)',
+          'type': 'prefix',
+          'url': 'https://ghproxy.net/',
+          'priority': 40,
+          'enabled': true,
+        },
+        {
+          'id': 'githubproxy-cc',
+          'name': 'GitHubProxy (githubproxy.cc)',
+          'type': 'prefix',
+          'url': 'https://githubproxy.cc/',
+          'priority': 50,
+          'enabled': true,
+        },
+        {
+          'id': 'fastgit-cc',
+          'name': 'FastGit (fastgit.cc)',
+          'type': 'prefix',
+          'url': 'https://fastgit.cc/',
+          'priority': 60,
+          'enabled': true,
+        },
+      ],
+    });
+
+    expect(restored.proxyStations.map((station) => station.id).toList(), [
+      'gh-proxy-com',
+      'ghfast-top',
+      'gh-proxy-org',
+      'fastgit-cc',
+      'hub-ddayh',
+      'gh-monlor',
+      'xsadwsd-kdns-fr',
+    ]);
+    expect(restored.proxyStations.first.enabled, isFalse);
+    expect(restored.proxyStations[3].priority, 40);
+    expect(restored.downloadSourceId, NetworkSettings.directSourceId);
   });
 
   test('关闭自动回退时只保留选中的路线', () {

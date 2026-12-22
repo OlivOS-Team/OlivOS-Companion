@@ -163,27 +163,41 @@ const builtinProxyStations = <ProxyStation>[
     priority: 30,
   ),
   ProxyStation(
-    id: 'ghproxy-net',
-    name: 'GHProxy (ghproxy.net)',
-    type: ProxyStationType.prefix,
-    url: 'https://ghproxy.net/',
-    priority: 40,
-  ),
-  ProxyStation(
-    id: 'githubproxy-cc',
-    name: 'GitHubProxy (githubproxy.cc)',
-    type: ProxyStationType.prefix,
-    url: 'https://githubproxy.cc/',
-    priority: 50,
-  ),
-  ProxyStation(
     id: 'fastgit-cc',
     name: 'FastGit (fastgit.cc)',
     type: ProxyStationType.prefix,
     url: 'https://fastgit.cc/',
+    priority: 40,
+  ),
+  ProxyStation(
+    id: 'hub-ddayh',
+    name: 'Hub Ddayh (hub.ddayh.com)',
+    type: ProxyStationType.prefix,
+    url: 'https://hub.ddayh.com/',
+    priority: 50,
+  ),
+  ProxyStation(
+    id: 'gh-monlor',
+    name: 'GH Monlor (gh.monlor.com)',
+    type: ProxyStationType.prefix,
+    url: 'https://gh.monlor.com/',
     priority: 60,
   ),
+  ProxyStation(
+    id: 'xsadwsd-kdns-fr',
+    name: 'KDNS (xsadwsd.kdns.fr)',
+    type: ProxyStationType.prefix,
+    url: 'https://xsadwsd.kdns.fr/',
+    priority: 70,
+  ),
 ];
+
+/// Built-in proxy stations that were removed after the plugin market list
+/// changed; old saved settings are migrated away from them.
+const _removedBuiltinProxyStationIds = <String>{
+  'ghproxy-net',
+  'githubproxy-cc',
+};
 
 /// A PyPI index mirror preset.
 class PyPiMirror {
@@ -369,14 +383,17 @@ class NetworkSettings {
       'manual' => ProxyMode.manual,
       _ => ProxyMode.system,
     };
+    var downloadSourceId = json['downloadSourceId'] is String
+        ? json['downloadSourceId'] as String
+        : directSourceId;
     final rawStations = json['proxyStations'];
     List<ProxyStation> stations = builtinProxyStations;
     if (rawStations is List) {
-      stations = <ProxyStation>[];
+      final savedStations = <ProxyStation>[];
       for (final item in rawStations) {
         if (item is Map) {
           try {
-            stations.add(
+            savedStations.add(
               ProxyStation.fromJson(Map<String, dynamic>.from(item)),
             );
           } on FormatException {
@@ -384,15 +401,40 @@ class NetworkSettings {
           }
         }
       }
-      // Existing installations persisted the old built-in station list.
-      // Append built-in stations added in newer versions while preserving
-      // the user's saved settings for existing entries.
-      final builtinIds = builtinProxyStations.map((s) => s.id).toSet();
-      if (stations.any((s) => builtinIds.contains(s.id))) {
-        final existingIds = stations.map((s) => s.id).toSet();
-        for (final station in builtinProxyStations) {
-          if (!existingIds.contains(station.id)) stations.add(station);
+      final builtinById = <String, ProxyStation>{
+        for (final station in builtinProxyStations) station.id: station,
+      };
+      final hasBuiltin = savedStations.any(
+        (station) =>
+            builtinById.containsKey(station.id) ||
+            _removedBuiltinProxyStationIds.contains(station.id),
+      );
+      if (hasBuiltin) {
+        // Keep the list aligned with the plugin market definitions while
+        // preserving each built-in station's enabled flag and any custom
+        // stations the user added.
+        final resolved = <ProxyStation>[];
+        final seen = <String>{};
+        for (final saved in savedStations) {
+          if (_removedBuiltinProxyStationIds.contains(saved.id)) continue;
+          final builtin = builtinById[saved.id];
+          if (builtin != null) {
+            if (seen.add(saved.id)) {
+              resolved.add(builtin.copyWith(enabled: saved.enabled));
+            }
+          } else if (seen.add(saved.id)) {
+            resolved.add(saved);
+          }
         }
+        for (final builtin in builtinProxyStations) {
+          if (seen.add(builtin.id)) resolved.add(builtin);
+        }
+        stations = resolved;
+        if (_removedBuiltinProxyStationIds.contains(downloadSourceId)) {
+          downloadSourceId = directSourceId;
+        }
+      } else {
+        stations = savedStations;
       }
     }
     return NetworkSettings(
@@ -401,9 +443,7 @@ class NetworkSettings {
       proxyBypass: json['proxyBypass'] is String
           ? json['proxyBypass'] as String
           : defaultProxyBypass,
-      downloadSourceId: json['downloadSourceId'] is String
-          ? json['downloadSourceId'] as String
-          : directSourceId,
+      downloadSourceId: downloadSourceId,
       proxyStations: stations,
       autoFallback: json['autoFallback'] is bool
           ? json['autoFallback'] as bool
