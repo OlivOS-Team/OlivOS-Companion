@@ -1,9 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/network_settings.dart';
 import 'network_client.dart';
+
+const int speedTestFileBytes = 32768;
+const String speedTestFileSha256 =
+    '713fd58301a5836f9247ee80baecb554f844c097f942810591c3722c40d925fc';
+const String speedTestFileUrl =
+    'https://raw.githubusercontent.com/OlivOS-Team/OlivOS-Companion/main/resource/speedtest.txt';
 
 /// Result of probing one GitHub download route.
 class SourceSpeedTestResult {
@@ -33,21 +41,26 @@ typedef SpeedTestClientProvider = Future<http.Client> Function(
 );
 
 /// Measures latency and throughput of the direct route and every enabled
-/// proxy station against a small GitHub API endpoint.
+/// proxy station against the fixed speed-test file.
+///
+/// The default target is `resource/speedtest.txt` on the `main` branch
+/// (32 KiB, SHA-256 verified). To change the file, update
+/// [speedTestFileBytes] and [speedTestFileSha256] and run
+/// `test/source_speed_test.dart`.
 class SourceSpeedTester {
   SourceSpeedTester({
     SpeedTestClientProvider? clientProvider,
     Uri? target,
     this.timeout = const Duration(seconds: 15),
     this.owner = 'OlivOS-Team',
-    this.repo = 'OlivOS',
+    this.repo = 'OlivOS-Companion',
+    this.maxBytes = speedTestFileBytes,
+    this.expectedSha256 = speedTestFileSha256,
   }) : _clientProvider = clientProvider ?? NetworkClientFactory.create,
-       target =
-           target ??
-           Uri.parse('https://api.github.com/repos/OlivOS-Team/OlivOS');
+       target = target ?? Uri.parse(speedTestFileUrl);
 
   static const _headers = <String, String>{
-    'Accept': 'application/vnd.github+json',
+    'Accept-Encoding': 'identity',
     'User-Agent': 'OlivOS-Companion',
   };
 
@@ -56,6 +69,8 @@ class SourceSpeedTester {
   final Duration timeout;
   final String owner;
   final String repo;
+  final int maxBytes;
+  final String expectedSha256;
 
   Future<List<SourceSpeedTestResult>> testAll(NetworkSettings network) async {
     final stations = network.proxyStations
@@ -95,21 +110,62 @@ class SourceSpeedTester {
     }
     final stopwatch = Stopwatch()..start();
     http.Client? client;
-    try {
-      client = await _clientProvider(network);
-      final response = await client
-          .get(uri, headers: _headers)
-          .timeout(timeout);
+
+    SourceSpeedTestResult failure(String error) {
       stopwatch.stop();
-      if (response.statusCode != 200) {
-        return SourceSpeedTestResult(
-          sourceId: sourceId,
-          sourceName: sourceName,
-          success: false,
-          error: 'HTTP ${response.statusCode}',
+      return SourceSpeedTestResult(
+        sourceId: sourceId,
+        sourceName: sourceName,
+        success: false,
+        error: error,
+      );
+    }
+
+    Duration remaining() {
+      final left = timeout - stopwatch.elapsed;
+      if (left <= Duration.zero) {
+        throw TimeoutException(
+          'Timed out downloading speed test file',
+          timeout,
         );
       }
-      final bytes = response.bodyBytes.length;
+      return left;
+    }
+
+    try {
+      client = await _clientProvider(network);
+      final request = http.Request('GET', uri)..headers.addAll(_headers);
+      final response = await client.send(request).timeout(remaining());
+      if (response.statusCode != 200) {
+        await response.stream.listen((_) {}).cancel();
+        return failure('HTTP ${response.statusCode}');
+      }
+
+      var bytes = 0;
+      Digest? digest;
+      final hashSink = sha256.startChunkedConversion(
+        ChunkedConversionSink<Digest>.withCallback((digests) {
+          digest = digests.single;
+        }),
+      );
+      await for (final chunk in response.stream.timeout(remaining())) {
+        bytes += chunk.length;
+        if (bytes > maxBytes) {
+          return failure('Response size exceeded');
+        }
+        hashSink.add(chunk);
+        if (stopwatch.elapsed >= timeout) {
+          throw TimeoutException(
+            'Timed out downloading speed test file',
+            timeout,
+          );
+        }
+      }
+      hashSink.close();
+      if (digest.toString() != expectedSha256.toLowerCase()) {
+        return failure('SHA-256 mismatch');
+      }
+      stopwatch.stop();
       final seconds = stopwatch.elapsedMicroseconds / 1000000;
       final speed = seconds > 0 ? bytes / seconds : null;
       return SourceSpeedTestResult(
@@ -121,13 +177,7 @@ class SourceSpeedTester {
         bytesPerSecond: speed,
       );
     } catch (error) {
-      stopwatch.stop();
-      return SourceSpeedTestResult(
-        sourceId: sourceId,
-        sourceName: sourceName,
-        success: false,
-        error: '$error',
-      );
+      return failure('$error');
     } finally {
       client?.close();
     }

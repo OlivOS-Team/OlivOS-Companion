@@ -20,6 +20,9 @@
 *.py text eol=lf
 *.iss text eol=lf
 
+# 下载测速文件需保持原始字节，不进行换行转换
+resource/speedtest.txt -text
+
 # 图片资源按二进制处理
 *.ico binary
 *.png binary
