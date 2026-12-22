@@ -371,12 +371,16 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
           port: config.port,
           language: language,
         );
+        await LocalWebUiAuth.ensureAuthFile(
+          path: paths.authPath,
+          password: password,
+        );
+        activeCancellation.throwIfCancelled();
         await _bootstrap.prepare(
           paths: paths,
           pythonExecutable: pythonExecutable,
           sourceDir: config.sourceDir,
           port: config.port,
-          password: password,
           environment: env,
           cancellation: activeCancellation,
         );
@@ -599,23 +603,19 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
     if (config == null) {
       throw const LocalInstanceException('实例缺少本地配置');
     }
+    if (password.isEmpty) {
+      throw const LocalInstanceException('密码不能为空');
+    }
     final paths = LocalInstancePaths(config);
-    if (config.isRelease) {
+    try {
       await LocalWebUiAuth.ensureAuthFile(
         path: paths.authPath,
         password: password,
+        force: true,
       );
-      return;
+    } catch (error) {
+      throw LocalInstanceException('重置本地实例登录凭证失败：$error');
     }
-    final pythonExecutable = paths.pythonExecutable(isWindows: _isWindows);
-    if (!await File(pythonExecutable).exists()) {
-      throw const LocalInstanceException('本地实例环境尚未部署，请先启动一次实例');
-    }
-    await _bootstrap.resetWebUiPassword(
-      paths: paths,
-      pythonExecutable: pythonExecutable,
-      password: password,
-    );
   }
 
   @override

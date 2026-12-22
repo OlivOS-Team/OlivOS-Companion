@@ -1,13 +1,17 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:olivos_companion/core/local_instance_paths.dart';
 import 'package:olivos_companion/core/local_paths.dart';
 import 'package:olivos_companion/core/platform_capabilities.dart';
 import 'package:olivos_companion/data/android_local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_operation_cancellation.dart';
+import 'package:olivos_companion/data/local_webui_auth.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
+import 'package:path/path.dart' as p;
 
 const _channel = MethodChannel('olivos_companion/local_runtime');
 
@@ -38,6 +42,9 @@ LocalDirectories _directories() {
   );
 }
 
+Directory? _instanceRoot;
+bool _authValidBeforeStart = false;
+
 InstanceProfile _profile(String id, {int port = 20480}) {
   return InstanceProfile(
     id: id,
@@ -47,7 +54,7 @@ InstanceProfile _profile(String id, {int port = 20480}) {
     local: LocalInstanceConfig(
       tag: '1.0.8-beta.10',
       sourceDir: '/src',
-      instanceDir: '/inst/$id',
+      instanceDir: p.join(_instanceRoot!.path, 'instances', id),
       port: port,
     ),
   );
@@ -58,18 +65,51 @@ void main() {
 
   late List<MethodCall> calls;
 
-  setUp(() {
+  setUp(() async {
+    _instanceRoot = await Directory.systemTemp.createTemp(
+      'olivos-android-runtime-',
+    );
+    _authValidBeforeStart = false;
     calls = <MethodCall>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, (call) async {
           calls.add(call);
+          if (call.method == 'startInstance') {
+            final args = Map<String, dynamic>.from(call.arguments as Map);
+            final instanceDir = args['instanceDir'] as String;
+            final authFile = File(
+              LocalInstancePaths(
+                LocalInstanceConfig(
+                  tag: '1.0.8-beta.10',
+                  sourceDir: args['sourceDir'] as String,
+                  instanceDir: instanceDir,
+                  port: args['port'] as int,
+                ),
+              ).authPath,
+            );
+            if (authFile.existsSync()) {
+              try {
+                final decoded = jsonDecode(authFile.readAsStringSync());
+                _authValidBeforeStart = LocalWebUiAuth.verifyPassword(
+                  args['password'] as String,
+                  decoded,
+                );
+              } catch (_) {
+                _authValidBeforeStart = false;
+              }
+            }
+          }
           return true;
         });
   });
 
-  tearDown(() {
+  tearDown(() async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, null);
+    if (_instanceRoot != null) {
+      await _instanceRoot!.delete(recursive: true);
+      _instanceRoot = null;
+    }
   });
 
   test('启动通过 MethodChannel 调用服务，就绪后进入 running，停止后回到 stopped', () async {
@@ -93,10 +133,15 @@ void main() {
     final args = Map<String, dynamic>.from(calls.single.arguments as Map);
     expect(args['instanceId'], 'a');
     expect(args['sourceDir'], '/src');
-    expect(args['instanceDir'], '/inst/a');
+    expect(args['instanceDir'], profile.local!.instanceDir);
     expect(args['port'], 20480);
     expect(args['password'], 'secret');
     expect(args['language'], 'zh-CN');
+    expect(_authValidBeforeStart, isTrue);
+    final auth = jsonDecode(
+      await File(LocalInstancePaths(profile.local!).authPath).readAsString(),
+    );
+    expect(LocalWebUiAuth.verifyPassword('secret', auth), isTrue);
 
     await runtime.stop('a');
     expect(runtime.stateOf('a').status, LocalInstanceStateStatus.stopped);
@@ -367,32 +412,58 @@ void main() {
     await runtime.dispose();
   });
 
-  test('重置 WebUI 密码通过原生通道传递实例与密码', () async {
+  test('重置 WebUI 密码统一由 Dart 写认证文件且不经过原生通道', () async {
     final runtime = AndroidLocalInstanceRuntime(
       healthChecker: _FakeHealthChecker(),
     );
-    await runtime.resetWebUiPassword(
-      profile: _profile('a'),
-      password: 'new-secret',
-    );
-    expect(calls.single.method, 'resetWebUiPassword');
-    final args = Map<String, dynamic>.from(calls.single.arguments as Map);
-    expect(args['instanceId'], 'a');
-    expect(args['sourceDir'], '/src');
-    expect(args['instanceDir'], '/inst/a');
-    expect(args['password'], 'new-secret');
+    final profile = _profile('a');
+    final authPath = LocalInstancePaths(profile.local!).authPath;
+    await LocalWebUiAuth.ensureAuthFile(path: authPath, password: 'old-secret');
 
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_channel, (call) async {
-          throw PlatformException(code: 'reset_failed', message: 'boom');
-        });
+    await runtime.resetWebUiPassword(profile: profile, password: 'new-secret');
+    final updated = jsonDecode(await File(authPath).readAsString());
+    expect(LocalWebUiAuth.verifyPassword('new-secret', updated), isTrue);
+    expect(LocalWebUiAuth.verifyPassword('old-secret', updated), isFalse);
+    expect(calls, isEmpty);
+
     await expectLater(
-      runtime.resetWebUiPassword(profile: _profile('a'), password: 'x'),
+      runtime.resetWebUiPassword(profile: profile, password: ''),
+      throwsA(isA<LocalInstanceException>()),
+    );
+
+    final releaseProfile = InstanceProfile(
+      id: 'release',
+      name: '发布成品',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: const LocalInstanceConfig(
+        tag: '1.0.8-beta.10',
+        sourceDir: '',
+        instanceDir: '/inst/release',
+        port: 20480,
+        runtimeMode: LocalRuntimeMode.release,
+        executablePath: '/inst/release/runtime/OlivOS',
+      ),
+    );
+    await expectLater(
+      runtime.resetWebUiPassword(profile: releaseProfile, password: 'x'),
+      throwsA(isA<LocalInstanceException>()),
+    );
+
+    final failingProfile = _profile('fail');
+    final dataPath = p.join(failingProfile.local!.instanceDir, 'data');
+    await Directory(p.dirname(dataPath)).create(recursive: true);
+    await File(dataPath).writeAsString('not a directory');
+    await expectLater(
+      runtime.resetWebUiPassword(
+        profile: failingProfile,
+        password: 'new-secret',
+      ),
       throwsA(
         isA<LocalInstanceException>().having(
           (error) => error.message,
           'message',
-          contains('boom'),
+          contains('重置本地实例登录凭证失败'),
         ),
       ),
     );

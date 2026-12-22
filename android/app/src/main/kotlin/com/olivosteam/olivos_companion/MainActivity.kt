@@ -123,40 +123,6 @@ class MainActivity : FlutterActivity() {
                         )
                     }
                 }
-                "resetWebUiPassword" -> {
-                    val sourceDir = call.argument<String>("sourceDir")
-                    val instanceDir = call.argument<String>("instanceDir")
-                    val instanceId = call.argument<String>("instanceId")
-                    val password = call.argument<String>("password") ?: ""
-                    if (sourceDir == null || instanceDir == null || password.isEmpty()) {
-                        result.error("invalid_arguments", "Missing reset arguments", null)
-                        return@setMethodCallHandler
-                    }
-                    Thread({
-                        try {
-                            val running = KeepAlive.loadRunningConfig(applicationContext)
-                            if (running != null &&
-                                ((instanceId != null && running.instanceId == instanceId) ||
-                                    (running.sourceDir == sourceDir &&
-                                        running.instanceDir == instanceDir))
-                            ) {
-                                KeepAlive.clearRunningConfig(applicationContext)
-                                KeepAlive.cancelWatchdog(applicationContext)
-                            }
-                            AndroidPythonRunner.resetPassword(
-                                applicationContext,
-                                sourceDir,
-                                instanceDir,
-                                password,
-                            )
-                            Handler(Looper.getMainLooper()).post { result.success(true) }
-                        } catch (error: Throwable) {
-                            Handler(Looper.getMainLooper()).post {
-                                result.error("reset_failed", error.message, null)
-                            }
-                        }
-                    }, "olivos-reset-password").start()
-                }
                 else -> result.notImplemented()
             }
         }

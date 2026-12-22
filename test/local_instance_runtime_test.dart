@@ -82,7 +82,6 @@ class _BlockingBootstrap extends LocalBootstrap {
     required String pythonExecutable,
     required String sourceDir,
     required int port,
-    required String password,
     Map<String, String>? environment,
     LocalOperationCancellation? cancellation,
   }) async {
@@ -146,6 +145,10 @@ void main() {
     final paths = LocalInstancePaths(profile.local!);
     await Directory(paths.confDirectory).create(recursive: true);
     await File(paths.basicConfPath).writeAsString('{"custom":true}');
+    await LocalWebUiAuth.ensureAuthFile(
+      path: paths.authPath,
+      password: 'old-password',
+    );
     final runtime = LocalInstanceRuntime(
       isWindows: false,
       readyTimeout: const Duration(seconds: 1),
@@ -183,7 +186,16 @@ void main() {
         stopped++;
         process.completeExit(-1);
       },
-      bootstrap: successBootstrap(),
+      bootstrap: LocalBootstrap(
+        executor: (_) async {
+          final auth = jsonDecode(
+            await File(paths.authPath).readAsString(),
+          ) as Map<String, dynamic>;
+          expect(LocalWebUiAuth.verifyPassword('password123', auth), isTrue);
+          expect(LocalWebUiAuth.verifyPassword('old-password', auth), isFalse);
+          return ProcessResult(1, 0, '${LocalBootstrap.successMarker}\n', '');
+        },
+      ),
     );
 
     await runtime.start(
@@ -197,6 +209,13 @@ void main() {
 
     expect(started, ['/venv/bin/python']);
     expect(await File(paths.basicConfPath).readAsString(), '{"custom":true}');
+    expect(
+      LocalWebUiAuth.verifyPassword(
+        'password123',
+        jsonDecode(await File(paths.authPath).readAsString()),
+      ),
+      isTrue,
+    );
     expect(health.urls, ['http://127.0.0.1:20480']);
     expect(runtime.stateOf('local-1').status, LocalInstanceStateStatus.running);
     expect(runtime.stateOf('local-1').pid, 1234);
@@ -212,6 +231,75 @@ void main() {
     await runtime.stop('local-1');
     expect(stopped, 1);
     expect(runtime.stateOf('local-1').status, LocalInstanceStateStatus.stopped);
+    await runtime.dispose();
+  });
+
+  test('重置 WebUI 密码统一由 Dart 写入，源码未部署环境也可重置', () async {
+    final sourceProfile = profileFor();
+    final sourcePaths = LocalInstancePaths(sourceProfile.local!);
+    await LocalWebUiAuth.ensureAuthFile(
+      path: sourcePaths.authPath,
+      password: 'old-password',
+    );
+    final runtime = LocalInstanceRuntime(isWindows: false);
+
+    await runtime.resetWebUiPassword(
+      profile: sourceProfile,
+      password: 'new-password-123',
+    );
+    final updatedSource = jsonDecode(
+      await File(sourcePaths.authPath).readAsString(),
+    ) as Map<String, dynamic>;
+    expect(
+      LocalWebUiAuth.verifyPassword('new-password-123', updatedSource),
+      isTrue,
+    );
+    expect(
+      LocalWebUiAuth.verifyPassword('old-password', updatedSource),
+      isFalse,
+    );
+
+    final releaseDir = p.join(temp.path, 'instances', 'release-reset');
+    final releaseConfig = LocalInstanceConfig(
+      tag: '1.0.8-beta.10',
+      sourceDir: '',
+      instanceDir: releaseDir,
+      port: 20481,
+      runtimeMode: LocalRuntimeMode.release,
+      executablePath: p.join(releaseDir, 'runtime', 'OlivOS'),
+    );
+    final releaseProfile = InstanceProfile(
+      id: 'release-reset',
+      name: '发布成品实例',
+      baseUrl: 'http://127.0.0.1:20481',
+      kind: InstanceKind.local,
+      local: releaseConfig,
+    );
+    final releasePaths = LocalInstancePaths(releaseConfig);
+    await LocalWebUiAuth.ensureAuthFile(
+      path: releasePaths.authPath,
+      password: 'old-password',
+    );
+    await runtime.resetWebUiPassword(
+      profile: releaseProfile,
+      password: 'release-password-456',
+    );
+    final updatedRelease = jsonDecode(
+      await File(releasePaths.authPath).readAsString(),
+    ) as Map<String, dynamic>;
+    expect(
+      LocalWebUiAuth.verifyPassword('release-password-456', updatedRelease),
+      isTrue,
+    );
+    expect(
+      LocalWebUiAuth.verifyPassword('old-password', updatedRelease),
+      isFalse,
+    );
+
+    await expectLater(
+      runtime.resetWebUiPassword(profile: sourceProfile, password: ''),
+      throwsA(isA<LocalInstanceException>()),
+    );
     await runtime.dispose();
   });
 

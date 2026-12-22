@@ -19,7 +19,7 @@ void main() {
     );
   }
 
-  test('prepare 写出引导脚本并通过 stdin 传递密码', () async {
+  test('prepare 写出引导脚本且不再传递密码或处理认证文件', () async {
     final temp = await Directory.systemTemp.createTemp('olivos-bootstrap-');
     addTearDown(() => temp.delete(recursive: true));
     final paths = pathsFor(temp);
@@ -36,7 +36,6 @@ void main() {
       pythonExecutable: '/venv/bin/python',
       sourceDir: '/sources/1.0.8-beta.10',
       port: 20481,
-      password: 'secret-password',
     );
 
     expect(commands, hasLength(1));
@@ -48,16 +47,15 @@ void main() {
       paths.bootstrapScriptPath,
       '/sources/1.0.8-beta.10',
     ]);
-    expect(command.stdinText, 'secret-password\n');
+    expect(command.stdinText, isNull);
     final script = await File(paths.bootstrapScriptPath).readAsString();
     expect(script, contains(LocalBootstrap.successMarker));
     expect(script, isNot(contains('default_Conf')));
     expect(script, isNot(contains('basic.json')));
     expect(script, contains('config.json'));
-    expect(script, contains('webui_auth.json'));
-    expect(script, contains('authAPI.read_record'));
-    expect(script, contains('authAPI.verify'));
-    expect(script, contains('overwrite=True'));
+    expect(script, isNot(contains('webui_auth.json')));
+    expect(script, isNot(contains('authAPI')));
+    expect(script, isNot(contains('--reset-auth')));
     expect(Directory(paths.confDirectory).existsSync(), isTrue);
     expect(Directory(paths.logsDirectory).existsSync(), isTrue);
   });
@@ -78,7 +76,6 @@ void main() {
       pythonExecutable: '/venv/bin/python',
       sourceDir: '/sources/1.0.8-beta.10',
       port: 20480,
-      password: 'secret-password',
     );
 
     expect(await File(paths.basicConfPath).readAsString(), '{"custom":true}');
@@ -98,7 +95,6 @@ void main() {
         pythonExecutable: '/venv/bin/python',
         sourceDir: '/sources/1.0.8-beta.10',
         port: 20480,
-        password: 'secret-password',
       ),
       throwsA(
         isA<LocalBootstrapException>().having(
@@ -124,7 +120,6 @@ void main() {
         pythonExecutable: '/venv/bin/python',
         sourceDir: '/sources/1.0.8-beta.10',
         port: 0,
-        password: 'secret-password',
       ),
       throwsArgumentError,
     );
@@ -137,62 +132,5 @@ void main() {
     expect(first.length, greaterThanOrEqualTo(24));
     expect(first, isNot(second));
     expect(RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(first), isTrue);
-  });
-
-  test('resetWebUiPassword 通过 --reset-auth 脚本与 stdin 传递密码', () async {
-    final temp = await Directory.systemTemp.createTemp('olivos-bootstrap-');
-    addTearDown(() => temp.delete(recursive: true));
-    final paths = pathsFor(temp);
-    final commands = <ProcessCommand>[];
-    final bootstrap = LocalBootstrap(
-      executor: (command) async {
-        commands.add(command);
-        return ProcessResult(1, 0, '${LocalBootstrap.resetAuthMarker}\n', '');
-      },
-    );
-
-    await bootstrap.resetWebUiPassword(
-      paths: paths,
-      pythonExecutable: '/venv/bin/python',
-      password: 'new-secret-password',
-    );
-
-    expect(commands, hasLength(1));
-    final command = commands.single;
-    expect(command.arguments, [
-      '-u',
-      paths.bootstrapScriptPath,
-      paths.config.sourceDir,
-      '--reset-auth',
-    ]);
-    expect(command.stdinText, 'new-secret-password\n');
-    final script = await File(paths.bootstrapScriptPath).readAsString();
-    expect(script, contains('--reset-auth'));
-    expect(script, contains(LocalBootstrap.resetAuthMarker));
-    expect(script, contains('force=False'));
-    expect(script, isNot(contains('default_Conf')));
-  });
-
-  test('resetWebUiPassword 失败时抛出异常', () async {
-    final temp = await Directory.systemTemp.createTemp('olivos-bootstrap-');
-    addTearDown(() => temp.delete(recursive: true));
-    final paths = pathsFor(temp);
-    final bootstrap = LocalBootstrap(
-      executor: (_) async => ProcessResult(1, 1, '', 'reset boom'),
-    );
-    await expectLater(
-      bootstrap.resetWebUiPassword(
-        paths: paths,
-        pythonExecutable: '/venv/bin/python',
-        password: 'new-secret-password',
-      ),
-      throwsA(
-        isA<LocalBootstrapException>().having(
-          (e) => e.message,
-          'message',
-          contains('reset boom'),
-        ),
-      ),
-    );
   });
 }

@@ -179,6 +179,11 @@ List<int>? _hexDecode(Object? value, int expectedBytes) {
 }
 
 /// Generates and verifies OlivOS WebUI scrypt auth records.
+///
+/// This is the only implementation that writes `conf/webui_auth.json` across
+/// all Companion platforms and runtime modes. When upgrading OlivOS, verify
+/// that `OlivOS/webUI/authAPI.py` still uses version 1 with
+/// scrypt(16384, 8, 1) before relying on this format.
 class LocalWebUiAuth {
   static Map<String, Object?> generateRecord(
     String password, {
@@ -233,9 +238,10 @@ class LocalWebUiAuth {
   static Future<void> ensureAuthFile({
     required String path,
     required String password,
+    bool force = false,
   }) async {
     final file = File(path);
-    if (await file.exists()) {
+    if (!force && await file.exists()) {
       try {
         final decoded = jsonDecode(await file.readAsString());
         if (verifyPassword(password, decoded)) return;

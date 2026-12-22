@@ -27,22 +27,4 @@ object AndroidPythonRunner {
             language,
         )
     }
-
-    fun resetPassword(
-        context: Context,
-        sourceDir: String,
-        instanceDir: String,
-        password: String,
-    ) {
-        if (!Python.isStarted()) {
-            Python.start(AndroidPlatform(context.applicationContext))
-        }
-        val module = Python.getInstance().getModule("olivos_android_boot")
-        module.callAttr(
-            "reset_webui_password",
-            sourceDir,
-            instanceDir,
-            password,
-        )
-    }
 }

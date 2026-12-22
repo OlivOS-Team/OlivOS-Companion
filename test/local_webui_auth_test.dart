@@ -66,6 +66,38 @@ void main() {
     expect(LocalWebUiAuth.verifyPassword('wrong-password', record), isFalse);
   });
 
+  test('ensureAuthFile force 为 true 时强制覆盖匹配密码的旧记录', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-auth-force-');
+    addTearDown(() => temp.delete(recursive: true));
+    final authPath = '${temp.path}/conf/webui_auth.json';
+
+    await LocalWebUiAuth.ensureAuthFile(
+      path: authPath,
+      password: 'same-password-123',
+    );
+    final before = await File(authPath).readAsString();
+    final beforeRecord = jsonDecode(before) as Map<String, dynamic>;
+
+    await LocalWebUiAuth.ensureAuthFile(
+      path: authPath,
+      password: 'same-password-123',
+      force: true,
+    );
+    final after = await File(authPath).readAsString();
+    final afterRecord = jsonDecode(after) as Map<String, dynamic>;
+
+    expect(after, isNot(before));
+    expect(afterRecord['revision'], isNot(beforeRecord['revision']));
+    expect(
+      LocalWebUiAuth.verifyPassword('same-password-123', afterRecord),
+      isTrue,
+    );
+    expect(
+      LocalWebUiAuth.verifyPassword('same-password-123', beforeRecord),
+      isTrue,
+    );
+  });
+
   test('ensureAuthFile 保留匹配密码并重置不匹配/损坏文件', () async {
     final temp = await Directory.systemTemp.createTemp('olivos-auth-');
     addTearDown(() => temp.delete(recursive: true));

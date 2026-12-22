@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../core/local_instance_paths.dart';
 import '../core/local_paths.dart';
 import '../models/instance_profile.dart';
 import '../models/network_settings.dart';
 import 'local_instance_runtime.dart';
 import 'local_operation_cancellation.dart';
+import 'local_webui_auth.dart';
 
 /// Android runtime backed by the Chaquopy-powered `:olivos` foreground service.
 class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
@@ -125,6 +127,11 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
           message: 'Starting OlivOS',
         ),
       );
+      await LocalWebUiAuth.ensureAuthFile(
+        path: LocalInstancePaths(config).authPath,
+        password: password,
+      );
+      activeCancellation.throwIfCancelled();
       await _channel.invokeMethod<bool>('startInstance', {
         'instanceId': profile.id,
         'sourceDir': config.sourceDir,
@@ -256,20 +263,17 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
     if (config.isRelease) {
       throw const LocalInstanceException('Android 完整版仅支持源码方式运行本地实例');
     }
+    if (password.isEmpty) {
+      throw const LocalInstanceException('密码不能为空');
+    }
     try {
-      final result = await _channel.invokeMethod<bool>('resetWebUiPassword', {
-        'instanceId': profile.id,
-        'sourceDir': config.sourceDir,
-        'instanceDir': config.instanceDir,
-        'password': password,
-      });
-      if (result != true) {
-        throw const LocalInstanceException('重置本地实例登录凭证失败');
-      }
-    } on PlatformException catch (error) {
-      throw LocalInstanceException(
-        '重置本地实例登录凭证失败：${error.message ?? error.code}',
+      await LocalWebUiAuth.ensureAuthFile(
+        path: LocalInstancePaths(config).authPath,
+        password: password,
+        force: true,
       );
+    } catch (error) {
+      throw LocalInstanceException('重置本地实例登录凭证失败：$error');
     }
   }
 

@@ -200,7 +200,7 @@ def _install_compat():
         sys.modules['multiprocessing.util'] = util
 
 
-def _prepare_conf(data_dir, password):
+def _prepare_conf(data_dir):
     conf_dir = Path(data_dir) / 'conf'
     conf_dir.mkdir(parents=True, exist_ok=True)
     # Do not generate or modify conf/basic.json: fresh instances use OlivOS's
@@ -211,20 +211,6 @@ def _prepare_conf(data_dir, password):
             json.dumps({'system': {'name': 'OlivOS'}}, ensure_ascii=False,
                        indent=4),
             encoding='utf-8')
-    auth_path = conf_dir / 'webui_auth.json'
-    if password:
-        from OlivOS.webUI import authAPI
-
-        keep_existing = False
-        if auth_path.exists():
-            try:
-                record = authAPI.read_record(str(auth_path))
-                keep_existing = authAPI.verify(password, record)
-            except Exception:
-                keep_existing = False
-        if not keep_existing:
-            record = authAPI.password_record(password)
-            authAPI.write_record(str(auth_path), record, overwrite=True)
 
 
 def _patch_proc_mode():
@@ -251,25 +237,12 @@ def _configure_logging(instance_dir):
     return stream
 
 
-def reset_webui_password(source_dir, instance_dir, password):
-    """Immediately overwrite WebUI credentials using OlivOS authAPI."""
-    if not password:
-        raise ValueError('password must not be empty')
-    conf_dir = Path(instance_dir) / 'data' / 'conf'
-    conf_dir.mkdir(parents=True, exist_ok=True)
-    if source_dir not in sys.path:
-        sys.path.insert(0, source_dir)
-    import OlivOS  # noqa: F401
-    from OlivOS.webUI import authAPI
-
-    record = authAPI.password_record(password)
-    authAPI.write_record(str(conf_dir / 'webui_auth.json'), record,
-                         overwrite=True)
-    print('[olivos-android] webui credentials reset', flush=True)
-
-
 def start_instance(source_dir, instance_dir, port, password, language=''):
-    """Entry point called by AndroidPythonRunner in the :olivos process."""
+    """Entry point called by AndroidPythonRunner in the :olivos process.
+
+    ``password`` is kept for channel compatibility; the auth file is written
+    by Dart before the native service starts.
+    """
     stream = None
     try:
         data_dir = Path(instance_dir) / 'data'
@@ -281,7 +254,7 @@ def start_instance(source_dir, instance_dir, port, password, language=''):
         if source_dir not in sys.path:
             sys.path.insert(0, source_dir)
         import OlivOS  # noqa: F401
-        _prepare_conf(str(data_dir), password)
+        _prepare_conf(str(data_dir))
         _patch_proc_mode()
         import importlib.util
 
