@@ -24,7 +24,9 @@ void main() {
     await tester.pumpWidget(
       _app(
         ThirdPartyNoticesPage(
-          notices: Future.value('THIRD-PARTY NOTICES\nChaquopy — MIT'),
+          notices: Future.value(
+            'THIRD-PARTY NOTICES / 第三方组件声明\nChaquopy — MIT',
+          ),
         ),
       ),
     );
@@ -32,6 +34,10 @@ void main() {
 
     expect(find.byKey(const Key('third-party-notices-page')), findsOneWidget);
     expect(find.text('第三方组件声明'), findsOneWidget);
+    expect(
+      find.textContaining('THIRD-PARTY NOTICES / 第三方组件声明'),
+      findsOneWidget,
+    );
     expect(find.textContaining('Chaquopy'), findsOneWidget);
   });
 

@@ -1,4 +1,4 @@
-﻿GNU Affero 通用公共许可证 v3 中文参考译本（中英双语）
+GNU Affero 通用公共许可证 v3 中文参考译本（中英双语）
 来源：开放原子开源基金会「源译识」项目
 https://legal.openatom.tech/zones/licenses/article/mJh21bfxVv6
 说明：本译文为非官方参考译文，不具法律效力；以英文原文为准。

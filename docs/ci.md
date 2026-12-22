@@ -98,7 +98,8 @@ python3 tools/coverage/coverage_summary.py coverage/lcov.info \
 - 启动时提供简体中文 / English 语言选择；中文界面显示 AGPLv3 中英双语参考译文，
   英文界面显示项目根目录的英文 `LICENSE`。
 - 中文参考译文来自开放原子开源基金会「源译识」项目，文件位于
-  `windows/installer/license/AGPL-3.0-zh-CN.txt`；译文为非官方参考，以英文原文为准。
+  `assets/licenses/agpl-3.0-zh-CN.txt`；应用内关于页的 AGPL-3.0 入口也使用同一份中英双语文本。
+  译文为非官方参考，以英文原文为准。
 - 默认安装到 `Program Files\OlivOS Companion`，需要管理员权限；创建开始菜单
   快捷方式、开始菜单中的「第三方组件声明」快捷方式，桌面快捷方式可选，并带卸载程序。
   `THIRD_PARTY_NOTICES.txt` 会随安装目录和便携包根目录分发。

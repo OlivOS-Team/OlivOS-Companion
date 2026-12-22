@@ -42,5 +42,20 @@ void main() {
     expect(text, contains('WPE WebKit'));
     expect(text, contains('Visual C++ 2015-2022'));
     expect(text, contains('AGPL-3.0-only'));
+    expect(text, contains('第三方组件声明'));
+    expect(text, contains('内置 Python 包'));
+    expect(text, contains('其他传递性 AndroidX / Kotlin / Android Gradle 构件'));
+  });
+
+  testWidgets('打包的 AGPL 许可文本提供中英双语对照', (tester) async {
+    final data = await rootBundle.load('assets/licenses/agpl-3.0-zh-CN.txt');
+    final text = utf8.decode(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
+    expect(text, contains('GNU Affero General Public License'));
+    expect(text, contains('GNU Affero 通用公共许可证'));
+    expect(text, contains('第 3 版 2007 年 11 月 19 日'));
+    expect(text, contains('TERMS AND CONDITIONS'));
+    expect(text, contains('条款与条件'));
   });
 }

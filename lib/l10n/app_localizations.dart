@@ -140,6 +140,15 @@ class AppLocalizations {
     'Unable to load third-party notices.\n$detail',
   );
 
+  // AGPL license page.
+  String get agplLicenseTitle =>
+      _t('AGPL-3.0 许可证（中英对照）', 'AGPL-3.0 License (Chinese-English)');
+  String agplLicenseLoadFailed(String detail) => _t(
+    '无法加载 AGPL-3.0 许可证。\n$detail',
+    'Unable to load the AGPL-3.0 license.\n$detail',
+  );
+  String get agplLicenseOpenEnglish => _t('英文原文', 'English original');
+
   // Instance list.
   String instancesLoadFailed(String detail) =>
       _t('读取实例失败：$detail', 'Failed to load instances: $detail');

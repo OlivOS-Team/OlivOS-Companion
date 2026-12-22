@@ -91,6 +91,7 @@ flutter:
     - pubspec.yaml
     - .dart_tool/package_graph.json
     - THIRD_PARTY_NOTICES.txt
+    - assets/licenses/agpl-3.0-zh-CN.txt
   licenses:
     - assets/licenses/flutter_sdk.txt
     - assets/licenses/file_selector_android.txt

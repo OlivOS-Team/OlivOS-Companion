@@ -35,11 +35,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('关于 OlivOS Companion'), findsOneWidget);
 
+    await tester.tap(find.byKey(const Key('about-agpl-link')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('agpl-license-page')), findsOneWidget);
+    expect(find.text('AGPL-3.0 许可证（中英对照）'), findsOneWidget);
+    expect(find.byKey(const Key('agpl-open-english')), findsOneWidget);
+    expect(
+      find.textContaining('GNU Affero General Public License'),
+      findsWidgets,
+    );
+    expect(find.textContaining('GNU Affero 通用公共许可证'), findsWidgets);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('关于 OlivOS Companion'), findsOneWidget);
+
     await tester.tap(find.byKey(const Key('about-third-party-notices')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('third-party-notices-page')), findsOneWidget);
     expect(find.text('第三方组件声明'), findsOneWidget);
     expect(find.textContaining('Chaquopy'), findsOneWidget);
+    expect(find.textContaining('内置 Python 包'), findsOneWidget);
 
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();

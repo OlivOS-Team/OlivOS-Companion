@@ -1,5 +1,8 @@
 OlivOS Companion — Third-Party Notices
-Last updated: 2026-12-22
+OlivOS Companion — 第三方组件声明
+
+Last updated: 2026-12-23
+最后更新：2026-12-23
 
 OlivOS Companion is licensed under AGPL-3.0-only (see LICENSE). This file
 lists native, build-time, and runtime third-party components that are not
@@ -7,21 +10,34 @@ included in pubspec.lock. Dart, Flutter, and pub package versions and license
 texts are available in the app under About -> version -> Components &
 Licenses, and in the Flutter-generated NOTICES.Z bundled with the app.
 
+OlivOS Companion 以 AGPL-3.0-only 许可发布（见 LICENSE）。本文件列出未包含在
+pubspec.lock 中的原生、构建期与运行时第三方组件。Dart、Flutter 与 pub 包的
+版本及许可证文本可在应用内「关于 → 版本 → 组件与许可证」查看，也随应用附带
+Flutter 生成的 NOTICES.Z。
+
 ================================================================================
 Android full build (com.olivosteam.olivos_companion)
+Android 完整版构建（com.olivosteam.olivos_companion）
 ================================================================================
 
 The full Android build bundles a Python runtime through Chaquopy. The Android
 remote build does not include Chaquopy or the Python packages below, but uses
 the same AndroidX / ML Kit / CameraX / Tink libraries.
 
+Android 完整版通过 Chaquopy 内置 Python 运行时。Android 远程版不包含 Chaquopy
+及下列 Python 包，但使用相同的 AndroidX / ML Kit / CameraX / Tink 库。
+
 Chaquopy 17.2.0 — MIT — https://github.com/chaquo/chaquopy
 Python 3.10 runtime (bundled by Chaquopy) — PSF-2.0 —
+  https://docs.python.org/3/license.html
+Python 3.10 运行时（由 Chaquopy 内置）— PSF-2.0 —
   https://docs.python.org/3/license.html
 
 Bundled Python packages (direct requirements in android/app/build.gradle.kts
 plus transitive dependencies resolved by pip at build time; license metadata
 from PyPI as of 2026-12-22):
+内置 Python 包（android/app/build.gradle.kts 中的直接依赖，以及构建时由 pip
+解析的传递依赖；许可证元数据取自 2026-12-22 的 PyPI）：
   - aiohttp: Apache-2.0 AND MIT — https://pypi.org/project/aiohttp/
   - aiosignal: Apache-2.0 — https://pypi.org/project/aiosignal/
   - anyio: MIT — https://pypi.org/project/anyio/
@@ -96,6 +112,7 @@ from PyPI as of 2026-12-22):
   - chaquopy-libyaml: MIT — https://github.com/chaquo/chaquopy
 
 Android / Gradle libraries:
+Android / Gradle 库：
   - androidx.core:core-ktx 1.13.1 — Apache-2.0 —
     https://developer.android.com/jetpack/androidx
   - AndroidX Camera (camera-core, camera-camera2, camera-lifecycle) 1.6.1 —
@@ -108,34 +125,51 @@ Android / Gradle libraries:
     https://developers.google.com/ml-kit/terms
   - Other transitive AndroidX / Kotlin / Android Gradle artifacts —
     Apache-2.0 (see each artifact's POM license metadata)
+  - 其他传递性 AndroidX / Kotlin / Android Gradle 构件 —
+    Apache-2.0（见各构件的 POM 许可证元数据）
 
 ================================================================================
 Windows
+Windows 平台
 ================================================================================
 
 Microsoft Visual C++ 2015-2022 Redistributable (x64)
+Microsoft Visual C++ 2015-2022 可再发行组件（x64）
   License: Microsoft Visual Studio license terms (redistributable terms)
+  许可证：Microsoft Visual Studio 许可条款（可再发行组件条款）
   https://visualstudio.microsoft.com/license-terms/
   The Windows installer downloads/runs vc_redist.x64.exe when the runtime is
   missing; the portable package requires the runtime to be installed.
+  Windows 安装版在缺少该运行库时会下载并运行 vc_redist.x64.exe；
+  便携版要求系统已安装该运行库。
 
 Microsoft Edge WebView2 Runtime
+Microsoft Edge WebView2 运行时
   License: Microsoft Software License Terms (system component)
+  许可证：Microsoft 软件许可条款（系统组件）
   https://developer.microsoft.com/microsoft-edge/webview2/
   Required system runtime; not bundled by OlivOS Companion.
+  必需的系统运行时；OlivOS Companion 不随附该组件。
 
 Inno Setup 6
   License: Inno Setup License — https://jrsoftware.org/isinfo.php
+  许可证：Inno Setup License — https://jrsoftware.org/isinfo.php
   Used to build the Windows installer.
+  用于构建 Windows 安装程序。
 
 ================================================================================
 Linux
+Linux 平台
 ================================================================================
 
 The AppImage bundles WPE WebKit and its supporting shared libraries; the .deb
 package declares the corresponding system packages as dependencies. Debian
 copyright files for the bundled libraries are included in the AppImage under
 usr/share/doc/olivos-companion/third-party/ when available.
+
+AppImage 内置 WPE WebKit 及其配套共享库；.deb 包将对应的系统包声明为依赖。
+AppImage 在可用时于 usr/share/doc/olivos-companion/third-party/ 下附带所捆绑
+库的 Debian copyright 文件。
 
   - WPE WebKit — LGPL-2.1-or-later and BSD-2-Clause — https://wpewebkit.org/
   - libwpe — BSD-2-Clause — https://github.com/WebPlatformForEmbedded/libwpe
@@ -152,9 +186,12 @@ usr/share/doc/olivos-companion/third-party/ when available.
     https://gnupg.org/software/libgcrypt/
   - Other shared libraries copied by tools/package_linux.sh — see the bundled
     Debian copyright files or the upstream project licenses.
+    由 tools/package_linux.sh 复制的其他共享库 — 见所附 Debian copyright
+    文件或上游项目许可证。
 
 ================================================================================
 Runtime-downloaded components (desktop local instances)
+桌面本地实例运行时下载的组件
 ================================================================================
 
   - OlivOS source snapshots and CLI releases — AGPL-3.0-only —
@@ -163,3 +200,4 @@ Runtime-downloaded components (desktop local instances)
   - uv — Apache-2.0 or MIT — https://github.com/astral-sh/uv
   - Python packages installed into local instances by OlivOS / uv — governed
     by their respective PyPI license metadata.
+  - 由 OlivOS / uv 安装到本地实例的 Python 包 — 适用各自在 PyPI 上的许可证元数据。

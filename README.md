@@ -117,9 +117,9 @@ OlivOS Companion（中文名 **OlivOS 托盘**）是一个跨平台的 OlivOS �
 
 本项目以 [GNU Affero General Public License v3（AGPL-3.0）](LICENSE) 发布。
 
-- 应用内「关于 → 版本」可查看 Dart/Flutter 组件版本与许可证。
-- Android Python/Chaquopy、Linux WPE WebKit、Windows VC++ 运行库等原生与运行期第三方组件声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
-- Windows 安装器中文界面使用开放原子开源基金会「源译识」项目整理的中英双语参考译文（非官方译文，以 [英文原文](https://www.gnu.org/licenses/agpl-3.0.en.html) 为准）。
+- 应用内「关于 → 版本」可查看 Dart/Flutter 组件版本与许可证；关于页可直接打开 AGPL-3.0 与第三方组件声明的中英双语对照文本。
+- Android Python/Chaquopy、Linux WPE WebKit、Windows VC++ 运行库等原生与运行期第三方组件声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)（中英双语）。
+- 应用内 AGPL-3.0 与 Windows 安装器中文界面使用开放原子开源基金会「源译识」项目整理的中英双语参考译文（非官方译文，以 [英文原文](https://www.gnu.org/licenses/agpl-3.0.en.html) 为准）。
 
 ## 开发文档
 

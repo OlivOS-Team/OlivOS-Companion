@@ -48,7 +48,7 @@ LanguageDetectionMethod=uilanguage
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"; LicenseFile: "..\..\LICENSE"
-Name: "chinesesimplified"; MessagesFile: "languages\ChineseSimplified.isl"; LicenseFile: "license\AGPL-3.0-zh-CN.txt"
+Name: "chinesesimplified"; MessagesFile: "languages\ChineseSimplified.isl"; LicenseFile: "..\..\assets\licenses\agpl-3.0-zh-CN.txt"
 
 [CustomMessages]
 english.MyAppName=OlivOS Companion

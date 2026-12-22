@@ -2,16 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../startup/launch_gate.dart';
+import 'agpl_license_page.dart';
 import 'app_version.dart';
 import 'component_licenses_page.dart';
 import 'easter_egg_mode.dart';
+import 'external_link.dart';
 import 'third_party_notices_page.dart';
 
-const _agplUrl = 'https://www.gnu.org/licenses/agpl-3.0.html';
 const _projectUrl = 'https://github.com/OlivOS-Team/OlivOS-Companion';
 
 Future<void> showOlivOSCompanionAboutDialog(BuildContext context) {
@@ -73,7 +73,13 @@ class _AboutDialog extends StatelessWidget {
                     child: _InlineLink(
                       key: const Key('about-agpl-link'),
                       label: 'AGPL-3.0',
-                      uri: Uri.parse(_agplUrl),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (context) => const AgplLicensePage(),
+                          ),
+                        );
+                      },
                     ),
                   ),
                   TextSpan(text: l10n.aboutLicenseSuffix),
@@ -85,7 +91,8 @@ class _AboutDialog extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: TextButton(
                 key: const Key('about-project-link'),
-                onPressed: () => _openExternal(context, Uri.parse(_projectUrl)),
+                onPressed: () =>
+                    openExternalLink(context, Uri.parse(_projectUrl)),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 2),
                   minimumSize: const Size(0, 32),
@@ -148,31 +155,11 @@ class _AboutDialog extends StatelessWidget {
   }
 }
 
-Future<void> _openExternal(BuildContext context, Uri uri) async {
-  try {
-    if (await canLaunchUrl(uri)) {
-      final launched = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
-      if (launched) return;
-    }
-  } catch (_) {
-    // Fall through to the snackbar below.
-  }
-  if (!context.mounted) return;
-  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-    SnackBar(
-      content: Text(AppLocalizations.of(context).openLinkFailed('$uri')),
-    ),
-  );
-}
-
 class _InlineLink extends StatelessWidget {
-  const _InlineLink({super.key, required this.label, required this.uri});
+  const _InlineLink({super.key, required this.label, required this.onTap});
 
   final String label;
-  final Uri uri;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -184,7 +171,7 @@ class _InlineLink extends StatelessWidget {
     return Semantics(
       link: true,
       child: InkWell(
-        onTap: () => _openExternal(context, uri),
+        onTap: onTap,
         child: Text(label, style: style),
       ),
     );
