@@ -218,8 +218,8 @@ packages:
     dependency: "direct main"
     description:
       path: flutter_inappwebview
-      ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
-      resolved-ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
+      ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
+      resolved-ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
       url: "https://github.com/OlivOS-Team/flutter_inappwebview.git"
     source: git
     version: "6.2.0-beta.3"
@@ -227,8 +227,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: flutter_inappwebview_android
-      ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
-      resolved-ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
+      ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
+      resolved-ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
       url: "https://github.com/OlivOS-Team/flutter_inappwebview.git"
     source: git
     version: "1.2.0-beta.3"
@@ -236,8 +236,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: "dev_packages/flutter_inappwebview_internal_annotations"
-      ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
-      resolved-ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
+      ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
+      resolved-ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
       url: "https://github.com/OlivOS-Team/flutter_inappwebview.git"
     source: git
     version: "1.3.0"
@@ -245,8 +245,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: flutter_inappwebview_ios
-      ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
-      resolved-ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
+      ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
+      resolved-ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
       url: "https://github.com/OlivOS-Team/flutter_inappwebview.git"
     source: git
     version: "1.2.0-beta.3"
@@ -254,8 +254,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: flutter_inappwebview_linux
-      ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
-      resolved-ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
+      ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
+      resolved-ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
       url: "https://github.com/OlivOS-Team/flutter_inappwebview.git"
     source: git
     version: "0.1.0-beta.1"
@@ -263,8 +263,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: flutter_inappwebview_macos
-      ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
-      resolved-ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
+      ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
+      resolved-ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
       url: "https://github.com/OlivOS-Team/flutter_inappwebview.git"
     source: git
     version: "1.2.0-beta.3"
@@ -272,8 +272,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: flutter_inappwebview_platform_interface
-      ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
-      resolved-ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
+      ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
+      resolved-ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
       url: "https://github.com/OlivOS-Team/flutter_inappwebview.git"
     source: git
     version: "1.4.0-beta.3"
@@ -281,8 +281,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: flutter_inappwebview_web
-      ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
-      resolved-ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
+      ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
+      resolved-ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
       url: "https://github.com/OlivOS-Team/flutter_inappwebview.git"
     source: git
     version: "1.2.0-beta.3"
@@ -290,8 +290,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: flutter_inappwebview_windows
-      ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
-      resolved-ref: b05de5dd2f299e8c04527906673d7e1deca1e1c3
+      ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
+      resolved-ref: "576dcf8b24004dc896bd3a9fbedd42e9bba42197"
       url: "https://github.com/OlivOS-Team/flutter_inappwebview.git"
     source: git
     version: "0.7.0-beta.3"
