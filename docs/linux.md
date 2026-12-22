@@ -38,9 +38,9 @@ flutter build linux --release
 PACKAGE_VERSION=0.2.5 ./tools/package_linux.sh
 ```
 
-脚本输出到 `dist/`。`.deb` 安装到 `/opt/olivos-companion`，并提供 `/usr/bin/olivos-companion`、桌面文件和图标，使用系统 WPE WebKit；AppImage 打包 Debian 13 的 WPE WebKit 2.48、辅助进程和 injected bundle，并在启动时把辅助进程路径映射到 bundle 内。
+脚本输出到 `dist/`。`.deb` 安装到 `/opt/olivos-companion`，并提供 `/usr/bin/olivos-companion`、桌面文件和图标，使用系统 WPE WebKit；AppImage 打包 Debian 13 的 WPE WebKit 2.48、辅助进程和 injected bundle，并在启动时把辅助进程路径映射到 bundle 内。`.deb` 与 AppImage 的 `/usr/share/doc/olivos-companion/` 中附带 `THIRD_PARTY_NOTICES.txt`，AppImage 根目录也提供该文件，并尽量收集内嵌 WPE/GTK 等库的 Debian copyright 文件到 `third-party/`。
 
-CI 中由主 `.github/workflows/build.yml` 的 `build-linux` 任务在 Debian 13 容器内构建；Release 阶段生成 `olivos-companion-<version>-linux-x64.tar.gz`，并附带 `linux-deb` 和 `linux-appimage` 中的 `.deb` 与 AppImage。
+CI 中由主 `.github/workflows/build.yml` 的 `build-linux` 任务在 Debian 13 容器内构建；Release 阶段生成 `olivos-companion-<version>-linux-x64.tar.gz`（bundle 根目录包含 `THIRD_PARTY_NOTICES.txt`），并附带 `linux-deb` 和 `linux-appimage` 中的 `.deb` 与 AppImage。
 
 ## 当前能力
 

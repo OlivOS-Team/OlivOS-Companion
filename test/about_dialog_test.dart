@@ -35,6 +35,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('关于 OlivOS Companion'), findsOneWidget);
 
+    await tester.tap(find.byKey(const Key('about-third-party-notices')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('third-party-notices-page')), findsOneWidget);
+    expect(find.text('第三方组件声明'), findsOneWidget);
+    expect(find.textContaining('Chaquopy'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('关于 OlivOS Companion'), findsOneWidget);
+
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
     expect(find.text('关于 OlivOS Companion'), findsNothing);

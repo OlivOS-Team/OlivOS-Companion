@@ -55,6 +55,8 @@ english.MyAppName=OlivOS Companion
 chinesesimplified.MyAppName=OlivOS 托盘
 english.LaunchApp=Launch OlivOS Companion
 chinesesimplified.LaunchApp=启动 OlivOS 托盘
+english.ThirdPartyNotices=Third-Party Notices
+chinesesimplified.ThirdPartyNotices=第三方组件声明
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -67,10 +69,12 @@ Name: "{app}\userdata"; Permissions: users-modify; Flags: uninsneveruninstall
 
 [Files]
 Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "redist\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Icons]
 Name: "{autoprograms}\{cm:MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autoprograms}\{cm:MyAppName} - {cm:ThirdPartyNotices}"; Filename: "{app}\THIRD_PARTY_NOTICES.txt"
 Name: "{autodesktop}\{cm:MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]

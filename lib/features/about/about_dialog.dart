@@ -9,6 +9,7 @@ import '../startup/launch_gate.dart';
 import 'app_version.dart';
 import 'component_licenses_page.dart';
 import 'easter_egg_mode.dart';
+import 'third_party_notices_page.dart';
 
 const _agplUrl = 'https://www.gnu.org/licenses/agpl-3.0.html';
 const _projectUrl = 'https://github.com/OlivOS-Team/OlivOS-Companion';
@@ -93,6 +94,32 @@ class _AboutDialog extends StatelessWidget {
                 ),
                 child: Text(
                   _projectUrl,
+                  style: textTheme.bodySmall?.copyWith(
+                    decoration: TextDecoration.underline,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: const Key('about-third-party-notices'),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (context) => const ThirdPartyNoticesPage(),
+                    ),
+                  );
+                },
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: colors.primary,
+                ),
+                child: Text(
+                  l10n.thirdPartyNoticesTitle,
                   style: textTheme.bodySmall?.copyWith(
                     decoration: TextDecoration.underline,
                   ),

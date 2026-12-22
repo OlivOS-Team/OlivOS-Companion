@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUNDLE_DIR="${BUNDLE_DIR:-$ROOT/build/linux/x64/release/bundle}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
+NOTICES_SOURCE="$ROOT/THIRD_PARTY_NOTICES.txt"
 APP_ID="com.olivosteam.olivos_companion"
 APP_NAME="olivos-companion"
 
@@ -100,9 +101,11 @@ package_deb() {
   mkdir -p "$root/DEBIAN" "$installed" \
     "$root/usr/bin" \
     "$root/usr/share/applications" \
+    "$root/usr/share/doc/$APP_NAME" \
     "$root/usr/share/icons/hicolor/256x256/apps"
 
   cp -a "$BUNDLE_DIR/." "$installed/"
+  cp "$NOTICES_SOURCE" "$root/usr/share/doc/$APP_NAME/THIRD_PARTY_NOTICES.txt"
   ln -s "/opt/olivos-companion/olivos_companion" "$root/usr/bin/$APP_NAME"
   write_desktop_file "$root/usr/share/applications/$APP_ID.desktop"
   write_appstream_metainfo "$root/usr/share/metainfo/$APP_ID.appdata.xml"
@@ -159,7 +162,29 @@ copy_library_dependencies() {
     if [[ ! -e "$target" ]]; then
       cp -L "$library" "$target"
     fi
+    if [[ -n "${BUNDLED_LIBS_FILE:-}" ]]; then
+      printf '%s\n' "$library" >> "$BUNDLED_LIBS_FILE"
+    fi
   done < <(ldd "$elf" 2>/dev/null | awk '/=> \// {print $3}')
+}
+
+copy_bundled_copyrights() {
+  local dest="$APPDIR/usr/share/doc/$APP_NAME/third-party"
+  mkdir -p "$dest"
+  local pkg
+  for pkg in libwpewebkit-2.0-1 libwpebackend-fdo-1.0-1 libwpe-1.0-1; do
+    if [[ -f "/usr/share/doc/$pkg/copyright" ]]; then
+      cp -f "/usr/share/doc/$pkg/copyright" "$dest/$pkg.copyright"
+    fi
+  done
+  if [[ -f "${BUNDLED_LIBS_FILE:-}" ]] && command -v dpkg >/dev/null 2>&1; then
+    sort -u "$BUNDLED_LIBS_FILE" | while IFS= read -r library; do
+      pkg="$(dpkg -S "$library" 2>/dev/null | head -n 1 | cut -d: -f1 || true)"
+      if [[ -n "$pkg" && -f "/usr/share/doc/$pkg/copyright" ]]; then
+        cp -f "/usr/share/doc/$pkg/copyright" "$dest/$pkg.copyright"
+      fi
+    done
+  fi
 }
 
 patch_wpe_library() {
@@ -198,9 +223,12 @@ package_appimage() {
     "$APPDIR/usr/bin" \
     "$APPDIR/usr/lib/x86_64-linux-gnu" \
     "$APPDIR/usr/share/applications" \
+    "$APPDIR/usr/share/doc/$APP_NAME" \
     "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 
   cp -a "$BUNDLE_DIR/." "$appdir_app/"
+  cp "$NOTICES_SOURCE" "$APPDIR/THIRD_PARTY_NOTICES.txt"
+  cp "$NOTICES_SOURCE" "$APPDIR/usr/share/doc/$APP_NAME/THIRD_PARTY_NOTICES.txt"
   ln -s "../lib/olivos-companion/olivos_companion" "$APPDIR/usr/bin/$APP_NAME"
 
   if [[ -d "$wpe_dir" ]]; then
@@ -243,9 +271,12 @@ exec "$HERE/usr/lib/olivos-companion/olivos_companion" "$@"
 EOF
   chmod 755 "$APPDIR/AppRun"
 
+  BUNDLED_LIBS_FILE="$WORK/bundled_libs.txt"
+  : > "$BUNDLED_LIBS_FILE"
   while IFS= read -r -d '' elf; do
     copy_library_dependencies "$elf"
   done < <(find "$APPDIR/usr/lib" -type f -print0)
+  copy_bundled_copyrights
 
   patch_wpe_library
 

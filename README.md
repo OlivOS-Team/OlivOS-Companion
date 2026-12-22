@@ -132,6 +132,8 @@ Linux 目前为开发预览，已提供 `.deb`、AppImage 和通用 tar.gz；Fla
 
 本项目使用 GNU Affero General Public License v3（AGPL-3.0）发布，完整协议文本见 [LICENSE](LICENSE)。
 
+Dart/Flutter 依赖组件的版本与许可证可在应用内「关于 → 版本 → 组件与许可证」查看；Android Python/Chaquopy、Linux WPE WebKit 及系统库、Windows VC++ 运行库等原生与运行期第三方组件的声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。该文件也会随各平台安装包/便携包分发。
+
 安装器的中文界面展示基于开放原子开源基金会「源译识」项目整理的中英双语参考译文；该译文为非官方译文，不具法律效力，以英文原文为准：
 
 - 参考译文来源：<https://legal.openatom.tech/zones/licenses/article/mJh21bfxVv6>

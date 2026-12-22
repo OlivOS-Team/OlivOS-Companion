@@ -271,6 +271,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force dist\portable | Out-Null
           Copy-Item -Path build\windows\x64\runner\Release\* -Destination dist\portable -Recurse -Force
+          Copy-Item -Path THIRD_PARTY_NOTICES.txt -Destination dist\portable\THIRD_PARTY_NOTICES.txt -Force
           New-Item -ItemType File -Force dist\portable\portable.flag | Out-Null
       - name: Build Windows installer
         shell: pwsh
@@ -440,6 +441,7 @@ jobs:
               flutter --version
               flutter pub get
               flutter build linux --release
+              cp THIRD_PARTY_NOTICES.txt build/linux/x64/release/bundle/THIRD_PARTY_NOTICES.txt
 
               if ldd build/linux/x64/release/bundle/olivos_companion \
                   | tee /tmp/ldd.txt \
