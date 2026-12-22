@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -30,6 +31,13 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog> {
   String? _actionError;
   String? _infoMessage;
   bool _launching = false;
+  final ScrollController _releaseNotesScrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _releaseNotesScrollController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -139,11 +147,15 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog> {
   }
 
   Future<void> _openReleasesPage() async {
-    final l10n = AppLocalizations.of(context);
     final url = ref
         .read(appReleaseRepositoryProvider)
         .releasesPageUrl
         .toString();
+    await _openExternalUrl(url);
+  }
+
+  Future<void> _openExternalUrl(String url) async {
+    final l10n = AppLocalizations.of(context);
     setState(() {
       _actionError = null;
       _infoMessage = null;
@@ -218,6 +230,70 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog> {
     final release = state.latestRelease;
     final busy = state.checking || _downloading || _launching;
     final maxContentHeight = MediaQuery.sizeOf(context).height * 0.72;
+    final maxReleaseNotesHeight = (MediaQuery.sizeOf(context).height * 0.30)
+        .clamp(160.0, 300.0)
+        .toDouble();
+    final releaseNotesStyle = MarkdownStyleSheet(
+      a: theme.textTheme.bodySmall?.copyWith(
+        color: scheme.primary,
+        decoration: TextDecoration.underline,
+      ),
+      p: theme.textTheme.bodySmall,
+      pPadding: EdgeInsets.zero,
+      code: theme.textTheme.bodySmall?.copyWith(
+        fontFamily: 'monospace',
+        backgroundColor: scheme.surfaceContainerHighest,
+      ),
+      h1: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+      h1Padding: EdgeInsets.zero,
+      h2: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+      h2Padding: EdgeInsets.zero,
+      h3: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold),
+      h3Padding: EdgeInsets.zero,
+      h4: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.bold),
+      h4Padding: EdgeInsets.zero,
+      h5: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+      h5Padding: EdgeInsets.zero,
+      h6: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+      h6Padding: EdgeInsets.zero,
+      em: const TextStyle(fontStyle: FontStyle.italic),
+      strong: const TextStyle(fontWeight: FontWeight.bold),
+      del: const TextStyle(decoration: TextDecoration.lineThrough),
+      blockquote: theme.textTheme.bodySmall,
+      img: theme.textTheme.bodySmall,
+      checkbox: theme.textTheme.bodySmall?.copyWith(color: scheme.primary),
+      blockSpacing: 6,
+      listIndent: 24,
+      listBullet: theme.textTheme.bodySmall,
+      listBulletPadding: const EdgeInsets.only(right: 4),
+      tableHead: theme.textTheme.bodySmall?.copyWith(
+        fontWeight: FontWeight.bold,
+      ),
+      tableBody: theme.textTheme.bodySmall,
+      tableHeadAlign: TextAlign.center,
+      tablePadding: const EdgeInsets.only(bottom: 4),
+      tableBorder: TableBorder.all(color: scheme.outlineVariant),
+      tableColumnWidth: const FlexColumnWidth(),
+      tableCellsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      tableCellsDecoration: const BoxDecoration(),
+      blockquotePadding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 4,
+      ),
+      blockquoteDecoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(3),
+        border: Border(left: BorderSide(color: scheme.primary, width: 3)),
+      ),
+      codeblockPadding: const EdgeInsets.all(8),
+      codeblockDecoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      horizontalRuleDecoration: BoxDecoration(
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
+      ),
+    );
     return AlertDialog(
       title: Text(l10n.appUpdateDialogTitle),
       content: SizedBox(
@@ -353,11 +429,18 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog> {
                   const SizedBox(height: 16),
                   Text(
                     l10n.appUpdateReleaseNotes,
-                    style: theme.textTheme.labelLarge,
+                    key: const Key('app-update-release-notes-title'),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    key: const Key('app-update-release-notes'),
+                    constraints: BoxConstraints(
+                      maxHeight: maxReleaseNotesHeight,
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
                       color: scheme.surfaceContainerHighest.withValues(
                         alpha: 0.5,
@@ -365,11 +448,24 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog> {
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: scheme.outlineVariant),
                     ),
-                    child: Text(
-                      release.body.trim(),
-                      style: theme.textTheme.bodySmall,
-                      maxLines: 12,
-                      overflow: TextOverflow.ellipsis,
+                    child: Scrollbar(
+                      controller: _releaseNotesScrollController,
+                      thumbVisibility: true,
+                      child: SingleChildScrollView(
+                        key: const Key('app-update-release-notes-scroll'),
+                        controller: _releaseNotesScrollController,
+                        padding: const EdgeInsets.all(10),
+                        child: MarkdownBody(
+                          data: release.body.trim(),
+                          selectable: true,
+                          styleSheet: releaseNotesStyle,
+                          onTapLink: (text, href, title) {
+                            if (href != null && href.isNotEmpty) {
+                              unawaited(_openExternalUrl(href));
+                            }
+                          },
+                        ),
+                      ),
                     ),
                   ),
                 ],

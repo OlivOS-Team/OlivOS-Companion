@@ -87,6 +87,7 @@ MockClient _releaseClient({
   required List<int> assetBytes,
   required String assetName,
   String? htmlUrl,
+  String body = '更新说明内容',
 }) {
   final digest = sha256.convert(assetBytes).toString();
   final releaseTag = 'v1.0.0';
@@ -95,7 +96,7 @@ MockClient _releaseClient({
     'prerelease': false,
     'draft': false,
     'name': 'Release 1.0.0',
-    'body': '更新说明内容',
+    'body': body,
     'html_url':
         htmlUrl ??
         'https://github.com/OlivOS-Team/OlivOS-Companion/releases/tag/$releaseTag',
@@ -376,5 +377,56 @@ void main() {
     expect(installer.openedUrls, [
       'https://github.com/OlivOS-Team/OlivOS-Companion/releases',
     ]);
+  });
+
+  testWidgets('更新说明标题加粗并支持 Markdown 与内部滚动', (tester) async {
+    await initAppPaths(tester);
+    final store = _MemorySettingsStore();
+    final installer = _FakeInstaller();
+    const target = AppUpdateTarget(
+      type: AppUpdateTargetType.windowsPortable,
+      abi: Abi.windowsX64,
+    );
+    final body = [
+      '## 新版本亮点',
+      '',
+      '- 支持 **Markdown** 与 [链接](https://example.com)',
+      ...List.generate(30, (index) => '- 列表项 $index'),
+    ].join('\n');
+    final client = _releaseClient(
+      assetBytes: utf8.encode('portable-zip'),
+      assetName: 'olivos-companion-1.0.0-windows-portable-x64.zip',
+      body: body,
+    );
+    await tester.pumpWidget(
+      _dialogHost(
+        store: store,
+        target: target,
+        installer: installer,
+        client: client,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-update-dialog')));
+    await tester.pumpAndSettle();
+
+    final title = tester.widget<Text>(
+      find.byKey(const Key('app-update-release-notes-title')),
+    );
+    expect(title.style?.fontWeight, FontWeight.bold);
+    expect(find.textContaining('新版本亮点'), findsOneWidget);
+    expect(find.textContaining('列表项 0'), findsOneWidget);
+
+    final notes = find.byKey(const Key('app-update-release-notes'));
+    final scroll = find.byKey(const Key('app-update-release-notes-scroll'));
+    expect(notes, findsOneWidget);
+    expect(scroll, findsOneWidget);
+    expect(tester.getSize(notes).height, lessThanOrEqualTo(300));
+
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(of: scroll, matching: find.byType(Scrollable)).first,
+    );
+    await tester.drag(scroll, const Offset(0, -160));
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, greaterThan(0));
   });
 }
