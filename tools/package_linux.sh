@@ -59,6 +59,9 @@ EOF
 
 write_appstream_metainfo() {
   local destination="$1"
+  local release_date
+  release_date="$(date -u +%Y-%m-%d)"
+  local RELEASE_DATE="$release_date"
   mkdir -p "$(dirname "$destination")"
   cat > "$destination" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -79,12 +82,12 @@ write_appstream_metainfo() {
     <binary>olivos_companion</binary>
   </provides>
   <url type="homepage">https://github.com/OlivOS-Team/OlivOS-Companion</url>
-  <developer>
+  <developer id="com.olivosteam">
     <name>OlivOS-Team</name>
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="$PACKAGE_VERSION"/>
+    <release version="$PACKAGE_VERSION" date="$RELEASE_DATE"/>
   </releases>
 </component>
 EOF
@@ -102,7 +105,7 @@ package_deb() {
   cp -a "$BUNDLE_DIR/." "$installed/"
   ln -s "/opt/olivos-companion/olivos_companion" "$root/usr/bin/$APP_NAME"
   write_desktop_file "$root/usr/share/applications/$APP_NAME.desktop"
-  write_appstream_metainfo "$root/usr/share/metainfo/$APP_NAME.appdata.xml"
+  write_appstream_metainfo "$root/usr/share/metainfo/$APP_ID.appdata.xml"
   cp "$ICON_SOURCE" "$root/usr/share/icons/hicolor/256x256/apps/$APP_NAME.png"
 
   local installed_size
@@ -213,7 +216,7 @@ package_appimage() {
 
   write_desktop_file "$APPDIR/$APP_NAME.desktop" "AppRun"
   cp "$APPDIR/$APP_NAME.desktop" "$APPDIR/usr/share/applications/"
-  write_appstream_metainfo "$APPDIR/usr/share/metainfo/$APP_NAME.appdata.xml"
+  write_appstream_metainfo "$APPDIR/usr/share/metainfo/$APP_ID.appdata.xml"
   cp "$ICON_SOURCE" "$APPDIR/$APP_NAME.png"
   cp "$ICON_SOURCE" "$APPDIR/usr/share/icons/hicolor/256x256/apps/$APP_NAME.png"
 
