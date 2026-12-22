@@ -57,6 +57,39 @@ StartupWMClass=$APP_ID
 EOF
 }
 
+write_appstream_metainfo() {
+  local destination="$1"
+  mkdir -p "$(dirname "$destination")"
+  cat > "$destination" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>$APP_ID</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <name>OlivOS Companion</name>
+  <name xml:lang="zh_CN">OlivOS 托盘</name>
+  <summary>OlivOS WebUI multi-instance client</summary>
+  <summary xml:lang="zh_CN">OlivOS WebUI 多实例客户端</summary>
+  <description>
+    <p>OlivOS Companion opens and switches between multiple OlivOS WebUI instances without modifying OlivOS.</p>
+    <p xml:lang="zh_CN">OlivOS 托盘用于快速进入、切换甚至在本机搭建多个 OlivOS 实例。</p>
+  </description>
+  <launchable type="desktop-id">$APP_NAME.desktop</launchable>
+  <provides>
+    <binary>olivos_companion</binary>
+  </provides>
+  <url type="homepage">https://github.com/OlivOS-Team/OlivOS-Companion</url>
+  <developer>
+    <name>OlivOS-Team</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="$PACKAGE_VERSION"/>
+  </releases>
+</component>
+EOF
+}
+
 package_deb() {
   local root="$WORK/deb"
   local installed="$root/opt/olivos-companion"
@@ -69,6 +102,7 @@ package_deb() {
   cp -a "$BUNDLE_DIR/." "$installed/"
   ln -s "/opt/olivos-companion/olivos_companion" "$root/usr/bin/$APP_NAME"
   write_desktop_file "$root/usr/share/applications/$APP_NAME.desktop"
+  write_appstream_metainfo "$root/usr/share/metainfo/$APP_NAME.appdata.xml"
   cp "$ICON_SOURCE" "$root/usr/share/icons/hicolor/256x256/apps/$APP_NAME.png"
 
   local installed_size
@@ -179,6 +213,7 @@ package_appimage() {
 
   write_desktop_file "$APPDIR/$APP_NAME.desktop" "AppRun"
   cp "$APPDIR/$APP_NAME.desktop" "$APPDIR/usr/share/applications/"
+  write_appstream_metainfo "$APPDIR/usr/share/metainfo/$APP_NAME.appdata.xml"
   cp "$ICON_SOURCE" "$APPDIR/$APP_NAME.png"
   cp "$ICON_SOURCE" "$APPDIR/usr/share/icons/hicolor/256x256/apps/$APP_NAME.png"
 
