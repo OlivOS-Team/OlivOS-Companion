@@ -107,9 +107,22 @@ class AppLocalizations {
 
   // Component licenses page.
   String get componentLicensesTitle => _t('组件与许可证', 'Components & Licenses');
-  String componentVersion(String version, {required bool isDevDependency}) {
-    final suffix = isDevDependency ? _t(' · 开发依赖', ' · dev dependency') : '';
-    return _t('版本 $version$suffix', 'Version $version$suffix');
+  String componentVersion(
+    String version, {
+    required bool isDevDependency,
+    String? gitCommit,
+  }) {
+    final devSuffix = isDevDependency ? _t(' · 开发依赖', ' · dev dependency') : '';
+    final shortCommit = gitCommit == null || gitCommit.isEmpty
+        ? null
+        : (gitCommit.length > 7 ? gitCommit.substring(0, 7) : gitCommit);
+    final gitSuffix = shortCommit == null
+        ? ''
+        : _t(' · Git 提交 $shortCommit', ' · git commit $shortCommit');
+    return _t(
+      '版本 $version$devSuffix$gitSuffix',
+      'Version $version$devSuffix$gitSuffix',
+    );
   }
 
   String get componentLicenseMissing =>
@@ -118,6 +131,13 @@ class AppLocalizations {
   String componentLoadFailed(String detail) => _t(
     '无法加载组件信息。\n$detail',
     'Unable to load component information.\n$detail',
+  );
+
+  // Third-party notices page.
+  String get thirdPartyNoticesTitle => _t('第三方组件声明', 'Third-Party Notices');
+  String thirdPartyNoticesLoadFailed(String detail) => _t(
+    '无法加载第三方组件声明。\n$detail',
+    'Unable to load third-party notices.\n$detail',
   );
 
   // Instance list.

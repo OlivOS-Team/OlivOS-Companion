@@ -34,6 +34,13 @@ void main() {
               version: '1.0.0',
               dependency: 'direct dev',
             ),
+            const ComponentVersion(
+              name: 'fork_pkg',
+              version: '1.2.3',
+              dependency: 'direct main',
+              isDevDependency: false,
+              gitCommit: '0123456789abcdef',
+            ),
           ]),
           licenses: Future.value({
             'flutter_riverpod': [
@@ -45,6 +52,11 @@ void main() {
               LicenseEntryWithLineBreaks(const [
                 'license_only',
               ], 'Apache License'),
+            ],
+            'Copyright 2013 The Flutter Authors': [
+              LicenseEntryWithLineBreaks(const [
+                'Copyright 2013 The Flutter Authors',
+              ], 'BSD License'),
             ],
           }),
         ),
@@ -61,7 +73,10 @@ void main() {
     expect(find.text('版本 3.5.0'), findsOneWidget);
     expect(find.text('dev_tool'), findsOneWidget);
     expect(find.text('版本 1.0.0 · 开发依赖'), findsOneWidget);
+    expect(find.text('fork_pkg'), findsOneWidget);
+    expect(find.text('版本 1.2.3 · Git 提交 0123456'), findsOneWidget);
     expect(find.text('license_only'), findsOneWidget);
+    expect(find.text('Copyright 2013 The Flutter Authors'), findsNothing);
     expect(find.text('版本未知'), findsNothing);
     expect(find.textContaining('本页面列出'), findsNothing);
     expect(find.textContaining('pubspec.lock'), findsNothing);

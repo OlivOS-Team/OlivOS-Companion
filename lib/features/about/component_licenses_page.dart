@@ -105,11 +105,14 @@ class _ComponentLicensesPageState extends State<ComponentLicensesPage> {
   }
 }
 
+bool _isLicensePackageName(String name) =>
+    name.isNotEmpty && !name.contains(RegExp(r'\s'));
+
 Future<ComponentLicenseMap> _loadRegisteredLicenses() async {
   final byPackage = <String, List<LicenseEntry>>{};
   await for (final entry in LicenseRegistry.licenses) {
     for (final package in entry.packages) {
-      if (package.isEmpty) continue;
+      if (!_isLicensePackageName(package)) continue;
       byPackage.putIfAbsent(package, () => []).add(entry);
     }
   }
@@ -131,7 +134,8 @@ class _ComponentCatalog {
     final versionsByName = {
       for (final version in versions) version.name: version,
     };
-    final names = <String>{...versionsByName.keys, ...licenses.keys}.toList()
+    final licenseNames = licenses.keys.where(_isLicensePackageName);
+    final names = <String>{...versionsByName.keys, ...licenseNames}.toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
 
     return [
@@ -162,6 +166,7 @@ class _ComponentEntry {
     return l10n.componentVersion(
       lockedVersion.version,
       isDevDependency: lockedVersion.isDevDependency,
+      gitCommit: lockedVersion.gitCommit,
     );
   }
 }

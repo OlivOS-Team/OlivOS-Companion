@@ -1,0 +1,165 @@
+OlivOS Companion — Third-Party Notices
+Last updated: 2026-12-22
+
+OlivOS Companion is licensed under AGPL-3.0-only (see LICENSE). This file
+lists native, build-time, and runtime third-party components that are not
+included in pubspec.lock. Dart, Flutter, and pub package versions and license
+texts are available in the app under About -> version -> Components &
+Licenses, and in the Flutter-generated NOTICES.Z bundled with the app.
+
+================================================================================
+Android full build (com.olivosteam.olivos_companion)
+================================================================================
+
+The full Android build bundles a Python runtime through Chaquopy. The Android
+remote build does not include Chaquopy or the Python packages below, but uses
+the same AndroidX / ML Kit / CameraX / Tink libraries.
+
+Chaquopy 17.2.0 — MIT — https://github.com/chaquo/chaquopy
+Python 3.10 runtime (bundled by Chaquopy) — PSF-2.0 —
+  https://docs.python.org/3/license.html
+
+Bundled Python packages (direct requirements in android/app/build.gradle.kts
+plus transitive dependencies resolved by pip at build time; license metadata
+from PyPI as of 2026-12-22):
+  - aiohttp: Apache-2.0 AND MIT — https://pypi.org/project/aiohttp/
+  - aiosignal: Apache-2.0 — https://pypi.org/project/aiosignal/
+  - anyio: MIT — https://pypi.org/project/anyio/
+  - APScheduler: MIT — https://pypi.org/project/APScheduler/
+  - async-timeout: Apache-2.0 — https://pypi.org/project/async-timeout/
+  - attrs: MIT — https://pypi.org/project/attrs/
+  - blinker: MIT — https://pypi.org/project/blinker/
+  - brotli: MIT — https://pypi.org/project/brotli/
+  - certifi: MPL-2.0 — https://pypi.org/project/certifi/
+  - cffi: MIT-0 — https://pypi.org/project/cffi/
+  - charset-normalizer: MIT — https://pypi.org/project/charset-normalizer/
+  - click: BSD-3-Clause — https://pypi.org/project/click/
+  - cryptography: Apache-2.0 OR BSD-3-Clause — https://pypi.org/project/cryptography/
+  - et-xmlfile: MIT — https://pypi.org/project/et-xmlfile/
+  - exceptiongroup: MIT — https://pypi.org/project/exceptiongroup/
+  - filetype: MIT — https://pypi.org/project/filetype/
+  - Flask: BSD-3-Clause — https://pypi.org/project/Flask/
+  - frozenlist: Apache-2.0 — https://pypi.org/project/frozenlist/
+  - gevent: MIT — https://pypi.org/project/gevent/
+  - greenlet: MIT AND PSF-2.0 — https://pypi.org/project/greenlet/
+  - grpcio: Apache-2.0 — https://pypi.org/project/grpcio/
+  - h11: MIT — https://pypi.org/project/h11/
+  - httpcore: BSD-3-Clause — https://pypi.org/project/httpcore/
+  - httpx: BSD-3-Clause — https://pypi.org/project/httpx/
+  - idna: BSD-3-Clause — https://pypi.org/project/idna/
+  - itsdangerous: BSD-3-Clause — https://pypi.org/project/itsdangerous/
+  - jinja2: BSD-3-Clause — https://pypi.org/project/jinja2/
+  - json5: Apache-2.0 — https://pypi.org/project/json5/
+  - lxml: BSD-3-Clause — https://pypi.org/project/lxml/
+  - markdown-it-py: MIT — https://pypi.org/project/markdown-it-py/
+  - MarkupSafe: BSD-3-Clause — https://pypi.org/project/MarkupSafe/
+  - mdurl: MIT — https://pypi.org/project/mdurl/
+  - multidict: Apache-2.0 — https://pypi.org/project/multidict/
+  - openpyxl: MIT — https://pypi.org/project/openpyxl/
+  - packaging: Apache-2.0 OR BSD-2-Clause — https://pypi.org/project/packaging/
+  - Pillow: MIT-CMU — https://pypi.org/project/Pillow/
+  - pip: MIT — https://pypi.org/project/pip/
+  - prompt-toolkit: BSD-3-Clause — https://pypi.org/project/prompt-toolkit/
+  - propcache: Apache-2.0 — https://pypi.org/project/propcache/
+  - protobuf: BSD-3-Clause — https://pypi.org/project/protobuf/
+  - psutil: BSD-3-Clause — https://pypi.org/project/psutil/
+  - pyasn1: BSD-2-Clause — https://pypi.org/project/pyasn1/
+  - pycparser: BSD-3-Clause — https://pypi.org/project/pycparser/
+  - pygments: BSD-2-Clause — https://pypi.org/project/pygments/
+  - pytz: MIT — https://pypi.org/project/pytz/
+  - PyYAML: MIT — https://pypi.org/project/PyYAML/
+  - qrcode: BSD-3-Clause — https://pypi.org/project/qrcode/
+  - regex: Apache-2.0 AND CNRI-Python — https://pypi.org/project/regex/
+  - requests: Apache-2.0 — https://pypi.org/project/requests/
+  - requests-toolbelt: Apache-2.0 — https://pypi.org/project/requests-toolbelt/
+  - rich: MIT — https://pypi.org/project/rich/
+  - rsa: Apache-2.0 — https://pypi.org/project/rsa/
+  - setuptools: MIT — https://pypi.org/project/setuptools/
+  - six: MIT — https://pypi.org/project/six/
+  - typing-extensions: PSF-2.0 — https://pypi.org/project/typing-extensions/
+  - tzdata: Apache-2.0 — https://pypi.org/project/tzdata/
+  - tzlocal: MIT — https://pypi.org/project/tzlocal/
+  - urllib3: MIT — https://pypi.org/project/urllib3/
+  - wcwidth: MIT — https://pypi.org/project/wcwidth/
+  - websocket-client: Apache-2.0 — https://pypi.org/project/websocket-client/
+  - websockets: BSD-3-Clause — https://pypi.org/project/websockets/
+  - Werkzeug: BSD-3-Clause — https://pypi.org/project/Werkzeug/
+  - yarl: Apache-2.0 — https://pypi.org/project/yarl/
+  - zope.event: ZPL-2.1 — https://pypi.org/project/zope.event/
+  - zope.interface: ZPL-2.1 — https://pypi.org/project/zope.interface/
+  - chaquopy-freetype: FreeType License / GPL-2.0 — https://github.com/chaquo/chaquopy
+  - chaquopy-libcxx: Apache-2.0 WITH LLVM-exception — https://github.com/chaquo/chaquopy
+  - chaquopy-libffi: MIT — https://github.com/chaquo/chaquopy
+  - chaquopy-libjpeg: IJG License — https://github.com/chaquo/chaquopy
+  - chaquopy-libxml2: MIT — https://github.com/chaquo/chaquopy
+  - chaquopy-libxslt: MIT — https://github.com/chaquo/chaquopy
+  - chaquopy-libyaml: MIT — https://github.com/chaquo/chaquopy
+
+Android / Gradle libraries:
+  - androidx.core:core-ktx 1.13.1 — Apache-2.0 —
+    https://developer.android.com/jetpack/androidx
+  - AndroidX Camera (camera-core, camera-camera2, camera-lifecycle) 1.6.1 —
+    Apache-2.0 — https://developer.android.com/jetpack/androidx/releases/camera
+  - Kotlin Coroutines Android 1.11.0 — Apache-2.0 —
+    https://github.com/Kotlin/kotlinx.coroutines
+  - Google Tink Android 1.23.0 — Apache-2.0 —
+    https://github.com/google/tink
+  - Google ML Kit Barcode Scanning 17.3.0 — Google ML Kit Terms of Service —
+    https://developers.google.com/ml-kit/terms
+  - Other transitive AndroidX / Kotlin / Android Gradle artifacts —
+    Apache-2.0 (see each artifact's POM license metadata)
+
+================================================================================
+Windows
+================================================================================
+
+Microsoft Visual C++ 2015-2022 Redistributable (x64)
+  License: Microsoft Visual Studio license terms (redistributable terms)
+  https://visualstudio.microsoft.com/license-terms/
+  The Windows installer downloads/runs vc_redist.x64.exe when the runtime is
+  missing; the portable package requires the runtime to be installed.
+
+Microsoft Edge WebView2 Runtime
+  License: Microsoft Software License Terms (system component)
+  https://developer.microsoft.com/microsoft-edge/webview2/
+  Required system runtime; not bundled by OlivOS Companion.
+
+Inno Setup 6
+  License: Inno Setup License — https://jrsoftware.org/isinfo.php
+  Used to build the Windows installer.
+
+================================================================================
+Linux
+================================================================================
+
+The AppImage bundles WPE WebKit and its supporting shared libraries; the .deb
+package declares the corresponding system packages as dependencies. Debian
+copyright files for the bundled libraries are included in the AppImage under
+usr/share/doc/olivos-companion/third-party/ when available.
+
+  - WPE WebKit — LGPL-2.1-or-later and BSD-2-Clause — https://wpewebkit.org/
+  - libwpe — BSD-2-Clause — https://github.com/WebPlatformForEmbedded/libwpe
+  - WPEBackend-FDO — BSD-2-Clause — https://github.com/Igalia/WPEBackend-fdo
+  - GTK 3 — LGPL-2.1-or-later — https://www.gtk.org/
+  - GLib / GIO / GObject — LGPL-2.1-or-later — https://docs.gtk.org/glib/
+  - libsoup 3 — LGPL-2.1-or-later — https://libsoup.gnome.org/
+  - libsecret — LGPL-2.1-or-later — https://gitlab.gnome.org/GNOME/libsecret
+  - json-glib — LGPL-2.1-or-later — https://gitlab.gnome.org/GNOME/json-glib
+  - libepoxy — MIT — https://github.com/anholt/libepoxy
+  - Wayland client / cursor / EGL — MIT — https://wayland.freedesktop.org/
+  - libxkbcommon — MIT — https://xkbcommon.org/
+  - libgcrypt / libgpg-error — LGPL-2.1-or-later —
+    https://gnupg.org/software/libgcrypt/
+  - Other shared libraries copied by tools/package_linux.sh — see the bundled
+    Debian copyright files or the upstream project licenses.
+
+================================================================================
+Runtime-downloaded components (desktop local instances)
+================================================================================
+
+  - OlivOS source snapshots and CLI releases — AGPL-3.0-only —
+    https://github.com/OlivOS-Team/OlivOS
+  - Managed Python 3.10-3.15 runtime — PSF-2.0 — https://www.python.org/
+  - uv — Apache-2.0 or MIT — https://github.com/astral-sh/uv
+  - Python packages installed into local instances by OlivOS / uv — governed
+    by their respective PyPI license metadata.

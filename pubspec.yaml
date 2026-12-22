@@ -89,6 +89,13 @@ flutter:
     - assets/branding/olivos.png
     - pubspec.lock
     - pubspec.yaml
+    - .dart_tool/package_graph.json
+    - THIRD_PARTY_NOTICES.txt
+  licenses:
+    - assets/licenses/flutter_sdk.txt
+    - assets/licenses/file_selector_android.txt
+    - assets/licenses/image_picker_platform.txt
+    - assets/licenses/sky_engine.txt
 
   # To add assets to your application, add an assets section, like this:
   # assets:
