@@ -20,6 +20,11 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 subprojects {
+    tasks.withType<org.gradle.api.tasks.compile.JavaCompile>().configureEach {
+        options.compilerArgs.add("-Xlint:deprecation")
+    }
+}
+subprojects {
     project.evaluationDependsOn(":app")
 }
 
