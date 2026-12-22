@@ -78,7 +78,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.10'
       - name: Expose python3.10 for Chaquopy
@@ -247,7 +247,14 @@ jobs:
           cache: true
       - name: Install Inno Setup
         shell: pwsh
-        run: choco install innosetup --no-progress -y
+        run: |
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $candidate = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+            if (-not (Test-Path $candidate)) {
+              choco install innosetup --no-progress -y
+            }
+          }
       - name: Download VC++ redistributable
         shell: pwsh
         run: |
@@ -419,7 +426,9 @@ jobs:
                 libwpe-1.0-dev \
                 libwpewebkit-2.0-dev \
                 libwpebackend-fdo-1.0-dev \
-                libsoup-3.0-dev
+                libsoup-3.0-dev \
+                appstream \
+                gnupg
 
               curl -fsSL \
                 "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" \
@@ -468,7 +477,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           path: release-artifacts
       - name: Resolve release version
