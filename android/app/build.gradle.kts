@@ -126,10 +126,12 @@ if (!isRemote) {
         defaultConfig {
             version = "3.10"
             pip {
-                // Mirrors OlivOS PyInstaller CI extras filtered to packages
-                // with Chaquopy Android wheels (see docs/plan).
+                // Mirrors OlivOS's Python 3.10 runtime dependencies filtered
+                // to packages with Chaquopy Android wheels (see docs/plan).
                 install("Flask")
                 install("Werkzeug==2.2.2")
+                // Upstream pins gevent 25.5.1 for Python 3.10, but Chaquopy's
+                // pypi-13.1 index only ships an Android wheel for 23.9.1.
                 install("gevent==23.9.1")
                 install("Pillow==11.0.0")
                 install("psutil")
