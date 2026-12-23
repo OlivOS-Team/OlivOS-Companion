@@ -125,17 +125,20 @@ class _LaunchGateState extends State<LaunchGate>
 
   @override
   Widget build(BuildContext context) {
-    if (_finished) return widget.child;
+    final appOpacity = _finished
+        ? const AlwaysStoppedAnimation<double>(1)
+        : _appOpacity;
     return Stack(
       fit: StackFit.expand,
       children: [
-        FadeTransition(opacity: _appOpacity, child: widget.child),
-        FadeTransition(
-          opacity: _splashOpacity,
-          child: AbsorbPointer(
-            child: _LaunchSplash(animation: _controller, lines: widget.lines),
+        FadeTransition(opacity: appOpacity, child: widget.child),
+        if (!_finished)
+          FadeTransition(
+            opacity: _splashOpacity,
+            child: AbsorbPointer(
+              child: _LaunchSplash(animation: _controller, lines: widget.lines),
+            ),
           ),
-        ),
       ],
     );
   }

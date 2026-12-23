@@ -16,6 +16,7 @@ import 'package:olivos_companion/data/local_operation_cancellation.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/data/source_repository.dart';
 import 'package:olivos_companion/features/instances/instance_list_page.dart';
+import 'package:olivos_companion/features/startup/launch_gate.dart';
 import 'package:olivos_companion/l10n/app_localizations.dart';
 import 'package:olivos_companion/models/app_update_settings.dart';
 import 'package:olivos_companion/models/general_settings.dart';
@@ -187,6 +188,7 @@ Widget _app(
   bool keepAliveDontAsk = false,
   LocalStorageSettings localStorageSettings = const LocalStorageSettings(),
   SourceRepository? sourceRepository,
+  bool withLaunchGate = false,
 }) {
   return ProviderScope(
     key: UniqueKey(),
@@ -230,7 +232,9 @@ Widget _app(
       theme: buildOlivOSTheme(Brightness.light),
       darkTheme: buildOlivOSTheme(Brightness.dark),
       themeMode: ThemeMode.light,
-      home: const InstanceListPage(),
+      home: withLaunchGate
+          ? LaunchGate(child: const InstanceListPage())
+          : const InstanceListPage(),
     ),
   );
 }
@@ -1482,6 +1486,70 @@ void main() {
     await tester.pumpAndSettle();
     pending.complete(http.Response('[]', 500));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('开屏结束后更新提示只弹出一次且首次点击查看即可打开弹窗', (tester) async {
+    const oldSha = '1111111111111111111111111111111111111111';
+    const newSha = '2222222222222222222222222222222222222222';
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'main-1',
+          name: 'main 实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: 'main',
+            commitSha: oldSha,
+            sourceDir: '/sources/main@old',
+            instanceDir: '/instances/main-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': newSha,
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8',
+              'commit': {'sha': 'b'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+    await tester.pumpWidget(
+      _app(store, sourceRepository: repository, withLaunchGate: true),
+    );
+    expect(find.byKey(const Key('launch-splash')), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('launch-splash')), findsNothing);
+    expect(find.textContaining('有可用的 OlivOS 更新'), findsOneWidget);
+
+    await tester.tap(find.text('查看'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('切换版本 - main 实例'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('local-update-cancel')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('有可用的 OlivOS 更新'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
