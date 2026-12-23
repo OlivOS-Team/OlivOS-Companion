@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../core/local_paths.dart';
+import '../core/source_version.dart';
 import '../models/local_deployment_progress.dart';
 import '../models/network_settings.dart';
 import 'local_operation_cancellation.dart';
@@ -44,6 +45,36 @@ class SourceTagInfo {
 
   /// Pre-release tags contain a suffix such as `-beta.10`.
   bool get isPrerelease => name.contains('-');
+}
+
+/// Resolved branch or commit head used for rolling snapshots.
+class SourceBranchHead {
+  const SourceBranchHead({
+    required this.branch,
+    required this.commitSha,
+    required this.treeSha,
+  });
+
+  final String branch;
+  final String commitSha;
+  final String treeSha;
+
+  String get shortSha => shortCommitSha(commitSha);
+}
+
+/// Available OlivOS versions: published tags plus the rolling main branch.
+class SourceVersionCatalog {
+  const SourceVersionCatalog({
+    required this.tags,
+    this.rolling,
+    this.rollingError,
+  });
+
+  final List<SourceTagInfo> tags;
+  final SourceBranchHead? rolling;
+  final String? rollingError;
+
+  bool get isEmpty => tags.isEmpty && rolling == null;
 }
 
 class SourceSnapshot {
@@ -167,19 +198,92 @@ class SourceRepository {
   SourceSnapshot? readCachedSnapshot({
     required String tag,
     required LocalDirectories directories,
+    String? commitSha,
   }) {
     try {
-      final metadata = _metadataFile(directories, tag);
+      final trimmedTag = tag.trim();
+      if (trimmedTag.isEmpty) return null;
+      final String key;
+      if (isRollingVersionTag(trimmedTag)) {
+        final pinned = commitSha?.trim() ?? '';
+        if (pinned.isEmpty) return null;
+        key = rollingSnapshotKey(pinned);
+      } else {
+        key = trimmedTag;
+      }
+      final metadata = _metadataFileForKey(directories, key);
       if (!metadata.existsSync()) return null;
       final decoded = jsonDecode(metadata.readAsStringSync());
       if (decoded is! Map) return null;
       final snapshot = _snapshotFromJson(Map<String, dynamic>.from(decoded));
-      if (snapshot.tag != tag) return null;
+      if (snapshot.tag != trimmedTag) return null;
+      if (isRollingVersionTag(trimmedTag) &&
+          snapshot.commitSha != commitSha!.trim()) {
+        return null;
+      }
       if (!Directory(snapshot.directory).existsSync()) return null;
       return snapshot;
     } catch (_) {
       return null;
     }
+  }
+
+  Future<SourceVersionCatalog> listVersions({
+    NetworkSettings network = const NetworkSettings(),
+    LocalOperationCancellation? cancellation,
+  }) async {
+    cancellation?.throwIfCancelled();
+    final tagsFuture = listTags(network: network);
+    String? rollingError;
+    final rollingFuture = () async {
+      try {
+        return await getBranchHead(
+          branch: rollingBranchName,
+          network: network,
+          cancellation: cancellation,
+        );
+      } on LocalInstanceCancelledException {
+        rethrow;
+      } catch (error) {
+        rollingError = '$error';
+        return null;
+      }
+    }();
+    final tags = await tagsFuture;
+    final rolling = await rollingFuture;
+    cancellation?.throwIfCancelled();
+    final visibleTags = tags
+        .where((tag) => tag.name.trim() != rollingVersionId)
+        .toList(growable: false);
+    return SourceVersionCatalog(
+      tags: visibleTags,
+      rolling: rolling,
+      rollingError: rollingError,
+    );
+  }
+
+  Future<SourceBranchHead> getBranchHead({
+    String branch = rollingBranchName,
+    NetworkSettings network = const NetworkSettings(),
+    LocalOperationCancellation? cancellation,
+  }) async {
+    cancellation?.throwIfCancelled();
+    final trimmedBranch = branch.trim();
+    if (trimmedBranch.isEmpty) {
+      throw const SourceException(
+        SourceFailure.invalidTag,
+        'Source branch must not be empty',
+      );
+    }
+    return _withClient(network, (client) async {
+      return _resolveCommitHead(
+        client,
+        trimmedBranch,
+        network,
+        branch: true,
+        cancellation: cancellation,
+      );
+    });
   }
 
   Future<SourceSnapshot> ensureSnapshot({
@@ -188,6 +292,8 @@ class SourceRepository {
     NetworkSettings network = const NetworkSettings(),
     LocalDeploymentProgressSink? progress,
     LocalOperationCancellation? cancellation,
+    SourceBranchHead? resolvedRollingHead,
+    String? rollingCommitSha,
   }) async {
     cancellation?.throwIfCancelled();
     final trimmedTag = tag.trim();
@@ -195,6 +301,16 @@ class SourceRepository {
       throw const SourceException(
         SourceFailure.invalidTag,
         'Source tag must not be empty',
+      );
+    }
+    if (isRollingVersionTag(trimmedTag)) {
+      return _ensureRollingSnapshot(
+        directories: directories,
+        network: network,
+        progress: progress,
+        cancellation: cancellation,
+        resolvedHead: resolvedRollingHead,
+        pinnedCommitSha: rollingCommitSha,
       );
     }
     final cached = readCachedSnapshot(
@@ -350,6 +466,322 @@ class SourceRepository {
         attempts: attempts,
       );
     });
+  }
+
+  Future<SourceSnapshot> _ensureRollingSnapshot({
+    required LocalDirectories directories,
+    required NetworkSettings network,
+    LocalDeploymentProgressSink? progress,
+    LocalOperationCancellation? cancellation,
+    SourceBranchHead? resolvedHead,
+    String? pinnedCommitSha,
+  }) async {
+    cancellation?.throwIfCancelled();
+    return _withClient(network, (client) async {
+      progress?.update(
+        LocalDeploymentStep.downloadSource,
+        progress: 0.01,
+        detail: rollingVersionId,
+      );
+      final pinned = pinnedCommitSha?.trim() ?? '';
+      final SourceBranchHead head;
+      if (pinned.isNotEmpty) {
+        head = await _resolveCommitHead(
+          client,
+          pinned,
+          network,
+          branch: false,
+          cancellation: cancellation,
+        );
+      } else if (resolvedHead != null) {
+        head = resolvedHead;
+      } else {
+        head = await _resolveCommitHead(
+          client,
+          rollingBranchName,
+          network,
+          branch: true,
+          cancellation: cancellation,
+        );
+      }
+      cancellation?.throwIfCancelled();
+      final detail = _rollingDetail(head);
+      final cached = readCachedSnapshot(
+        tag: rollingVersionId,
+        directories: directories,
+        commitSha: head.commitSha,
+      );
+      if (cached != null) {
+        progress?.update(
+          LocalDeploymentStep.downloadSource,
+          progress: 0.98,
+          detail: detail,
+        );
+        return cached;
+      }
+      progress?.update(
+        LocalDeploymentStep.downloadSource,
+        progress: 0.05,
+        detail: detail,
+      );
+      final expectedFiles = await _loadTree(
+        client,
+        head.treeSha,
+        network,
+        cancellation: cancellation,
+      );
+      cancellation?.throwIfCancelled();
+      progress?.update(
+        LocalDeploymentStep.downloadSource,
+        progress: 0.1,
+        detail: detail,
+      );
+
+      final archiveTarget = Uri.parse(
+        'https://github.com/$owner/$repo/archive/'
+        '${Uri.encodeComponent(head.commitSha)}.zip',
+      );
+      final routes = network.downloadRoutes(
+        archiveTarget,
+        variables: <String, String>{
+          'owner': owner,
+          'repo': repo,
+          'tag': rollingVersionId,
+          'branch': rollingBranchName,
+          'ref': head.commitSha,
+        },
+      );
+
+      final attempts = <String>[];
+      final snapshotKey = rollingSnapshotKey(head.commitSha);
+      for (final route in routes) {
+        cancellation?.throwIfCancelled();
+        progress?.update(
+          LocalDeploymentStep.downloadSource,
+          progress: 0.12,
+          detail: '$detail · ${route.name}',
+        );
+        Directory? tempDirectory;
+        try {
+          final archiveBytes = await _downloadArchiveBytes(
+            client: client,
+            uri: route.uri,
+            headers: _downloadHeaders,
+            timeout: requestTimeout,
+            cancellation: cancellation,
+            onProgress: (fraction, received, total, bytesPerSecond) {
+              progress?.update(
+                LocalDeploymentStep.downloadSource,
+                progress: fraction == null ? null : 0.12 + 0.72 * fraction,
+                detail:
+                    '$detail · ${route.name} · '
+                    '${formatProgressTransfer(received, total, bytesPerSecond: bytesPerSecond)}',
+              );
+            },
+          );
+          progress?.update(
+            LocalDeploymentStep.downloadSource,
+            progress: 0.86,
+            detail: detail,
+          );
+          await directories.sources.create(recursive: true);
+          tempDirectory = await Directory(
+            p.join(
+              directories.sources.path,
+              '.tmp-main-${shortCommitSha(head.commitSha)}-'
+              '${DateTime.now().microsecondsSinceEpoch}',
+            ),
+          ).create(recursive: true);
+
+          cancellation?.throwIfCancelled();
+          final fileCount = await _extractAndVerify(
+            archiveBytes: archiveBytes,
+            targetDirectory: tempDirectory,
+            expectedFiles: expectedFiles,
+            cancellation: cancellation,
+          );
+          cancellation?.throwIfCancelled();
+          progress?.update(
+            LocalDeploymentStep.downloadSource,
+            progress: 0.98,
+            detail: detail,
+          );
+
+          final finalDirectory = Directory(
+            p.join(directories.sources.path, snapshotKey),
+          );
+          await _promoteDirectory(
+            tempDirectory,
+            finalDirectory,
+            cancellation: cancellation,
+          );
+          tempDirectory = null;
+
+          final snapshot = SourceSnapshot(
+            tag: rollingVersionId,
+            commitSha: head.commitSha,
+            treeSha: head.treeSha,
+            directory: finalDirectory.path,
+            routeId: route.id,
+            verifiedAt: DateTime.now().toUtc(),
+            fileCount: fileCount,
+            archiveSha256: sha256.convert(archiveBytes).toString(),
+          );
+          cancellation?.throwIfCancelled();
+          await _writeMetadata(directories, snapshot);
+          return snapshot;
+        } on LocalInstanceCancelledException {
+          if (tempDirectory != null) {
+            try {
+              await tempDirectory.delete(recursive: true);
+            } catch (_) {
+              // Best-effort cleanup.
+            }
+          }
+          rethrow;
+        } catch (error) {
+          attempts.add('${route.id}: $error');
+          if (tempDirectory != null) {
+            try {
+              await tempDirectory.delete(recursive: true);
+            } catch (_) {
+              // Best-effort cleanup.
+            }
+          }
+        }
+      }
+
+      throw SourceException(
+        SourceFailure.network,
+        'All download routes failed for main (${head.shortSha})',
+        attempts: attempts,
+      );
+    });
+  }
+
+  String _rollingDetail(SourceBranchHead head) {
+    return 'main（${head.shortSha}）';
+  }
+
+  Future<SourceBranchHead> _resolveCommitHead(
+    http.Client client,
+    String ref,
+    NetworkSettings network, {
+    required bool branch,
+    LocalOperationCancellation? cancellation,
+  }) async {
+    final target = _api(
+      '/repos/$owner/$repo/commits/${Uri.encodeComponent(ref)}',
+    );
+    return _apiRequest<SourceBranchHead>(
+      client,
+      target,
+      network,
+      (response) {
+        final decoded = _decodeJson(response);
+        if (decoded is! Map) {
+          throw const SourceException(
+            SourceFailure.invalidResponse,
+            'Unexpected commit response',
+          );
+        }
+        final sha = decoded['sha'];
+        final commit = decoded['commit'];
+        final tree = commit is Map ? commit['tree'] : null;
+        final treeSha = tree is Map ? tree['sha'] : null;
+        if (sha is! String ||
+            sha.trim().isEmpty ||
+            treeSha is! String ||
+            treeSha.trim().isEmpty) {
+          throw const SourceException(
+            SourceFailure.invalidResponse,
+            'Commit has no tree sha',
+          );
+        }
+        if (!branch && sha.toLowerCase() != ref.toLowerCase()) {
+          throw const SourceException(
+            SourceFailure.invalidResponse,
+            'Commit sha mismatch',
+          );
+        }
+        return SourceBranchHead(
+          branch: branch ? ref : rollingBranchName,
+          commitSha: sha,
+          treeSha: treeSha,
+        );
+      },
+      notFoundFailure: SourceFailure.invalidTag,
+      cancellation: cancellation,
+    );
+  }
+
+  Future<int> pruneRollingSnapshots({
+    required LocalDirectories directories,
+    required Set<String> keepDirectories,
+    Duration protectRecent = const Duration(minutes: 10),
+    DateTime? now,
+  }) async {
+    final current = (now ?? DateTime.now()).toUtc();
+    final sources = directories.sources;
+    if (!await sources.exists()) return 0;
+    final normalizedKeep = <String>{};
+    for (final path in keepDirectories) {
+      final trimmed = path.trim();
+      if (trimmed.isEmpty) continue;
+      normalizedKeep.add(_normalizePathForComparison(trimmed));
+    }
+    final rollingName = RegExp(r'^main@[0-9a-fA-F]{7,40}$');
+    var removed = 0;
+    try {
+      await for (final entity in sources.list(followLinks: false)) {
+        if (entity is! Directory) continue;
+        final name = p.basename(entity.path);
+        if (!rollingName.hasMatch(name)) continue;
+        if (normalizedKeep.contains(_normalizePathForComparison(entity.path))) {
+          continue;
+        }
+        final metadata = _metadataFileForKey(directories, name);
+        DateTime? verifiedAt;
+        try {
+          if (await metadata.exists()) {
+            final decoded = jsonDecode(await metadata.readAsString());
+            if (decoded is Map && decoded['verifiedAt'] is String) {
+              verifiedAt = DateTime.tryParse(decoded['verifiedAt'] as String)
+                  ?.toUtc();
+            }
+          }
+        } catch (_) {
+          verifiedAt = null;
+        }
+        if (verifiedAt == null) {
+          try {
+            verifiedAt = (await entity.stat()).modified.toUtc();
+          } catch (_) {
+            continue;
+          }
+        }
+        if (current.difference(verifiedAt) < protectRecent) continue;
+        try {
+          await entity.delete(recursive: true);
+          removed++;
+        } catch (_) {
+          continue;
+        }
+        try {
+          if (await metadata.exists()) await metadata.delete();
+        } catch (_) {
+          // Best-effort metadata cleanup.
+        }
+      }
+    } catch (_) {
+      // Best-effort cleanup.
+    }
+    return removed;
+  }
+
+  String _normalizePathForComparison(String path) {
+    final normalized = p.normalize(p.absolute(path));
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
   }
 
   Future<List<int>> _downloadArchiveBytes({
@@ -774,21 +1206,32 @@ class SourceRepository {
     return digest.toString();
   }
 
-  File _metadataFile(LocalDirectories directories, String tag) {
+  File _metadataFileForKey(LocalDirectories directories, String key) {
     return File(
       p.join(
         directories.sources.path,
         '.metadata',
-        '${Uri.encodeComponent(tag)}.json',
+        '${Uri.encodeComponent(key)}.json',
       ),
     );
+  }
+
+  String _snapshotMetadataKey(SourceSnapshot snapshot) {
+    if (isRollingVersionTag(snapshot.tag) &&
+        snapshot.commitSha.trim().isNotEmpty) {
+      return rollingSnapshotKey(snapshot.commitSha);
+    }
+    return snapshot.tag;
   }
 
   Future<void> _writeMetadata(
     LocalDirectories directories,
     SourceSnapshot snapshot,
   ) async {
-    final file = _metadataFile(directories, snapshot.tag);
+    final file = _metadataFileForKey(
+      directories,
+      _snapshotMetadataKey(snapshot),
+    );
     await file.parent.create(recursive: true);
     final temp = File(
       '${file.path}.tmp-${DateTime.now().microsecondsSinceEpoch}',
@@ -803,6 +1246,7 @@ class SourceRepository {
       'verifiedAt': snapshot.verifiedAt.toIso8601String(),
       'fileCount': snapshot.fileCount,
       'archiveSha256': snapshot.archiveSha256,
+      if (isRollingVersionTag(snapshot.tag)) 'sourceKind': 'branch',
     };
     await temp.writeAsString(jsonEncode(payload), flush: true);
     if (await file.exists()) await file.delete();
