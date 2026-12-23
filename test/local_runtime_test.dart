@@ -773,4 +773,294 @@ extend = []
     );
     expect(commands, hasLength(2));
   });
+
+  test('uv 使用前检查最新版，过旧时下载覆盖，已是最新时跳过下载', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-uv-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp);
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    await File(p.join(paths.config.sourceDir, 'pyproject.toml'))
+        .writeAsString('''
+[project]
+name = "olivos"
+dependencies = ["Flask"]
+
+[project.optional-dependencies]
+extend = []
+''');
+    await File(venvPython).create(recursive: true);
+    final uvTarget = File(p.join(directories.runtimes.path, 'uv', 'uv'));
+    await uvTarget.parent.create(recursive: true);
+    await uvTarget.writeAsBytes([1, 1, 1]);
+
+    final newUvBytes = [9, 8, 7];
+    final archive = Archive()..add(ArchiveFile.bytes('uv/uv', newUvBytes));
+    final gzBytes = GZipEncoder().encodeBytes(
+      TarEncoder().encodeBytes(archive),
+    );
+
+    final requests = <Uri>[];
+    final client = MockClient((request) async {
+      requests.add(request.url);
+      if (request.url.host == 'api.github.com' &&
+          request.url.path.endsWith('/repos/astral-sh/uv/releases/latest')) {
+        return http.Response(
+          jsonEncode({
+            'tag_name': '0.9.30',
+            'assets': [
+              {
+                'name': 'uv-x86_64-unknown-linux-gnu.tar.gz',
+                'browser_download_url': 'https://github.com/astral-sh/uv/releases/download/0.9.30/uv-x86_64-unknown-linux-gnu.tar.gz',
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      if (request.url.host == 'github.com') {
+        return http.Response.bytes(gzBytes, 200);
+      }
+      return http.Response('not found', 404);
+    });
+
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      clientProvider: (_) async => client,
+      executor: (command) async {
+        commands.add(command);
+        if (command.executable == uvTarget.path &&
+            command.arguments.length == 1 &&
+            command.arguments.single == '--version') {
+          return ProcessResult(1, 0, 'uv 0.9.20 (abc 2026-01-01)\n', '');
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    expect(uvTarget.readAsBytesSync(), newUvBytes);
+    expect(
+      requests.any(
+        (uri) =>
+            uri.host == 'api.github.com' &&
+            uri.path.endsWith('/repos/astral-sh/uv/releases/latest'),
+      ),
+      isTrue,
+    );
+    expect(requests.any((uri) => uri.host == 'github.com'), isTrue);
+    final pipInstall = commands.lastWhere(
+      (command) =>
+          command.arguments.length >= 3 &&
+          command.arguments[0] == 'pip' &&
+          command.arguments[1] == 'install',
+    );
+    expect(pipInstall.executable, uvTarget.path);
+    expect(pipInstall.arguments.last, endsWith('[extend]'));
+    expect(
+      uvTarget.parent.listSync().map((entity) => p.basename(entity.path)),
+      ['uv'],
+    );
+
+    final downloadCountBefore = requests
+        .where((uri) => uri.host == 'github.com')
+        .length;
+    final packageCommands = <ProcessCommand>[];
+    final packageRuntime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      clientProvider: (_) async => client,
+      executor: (command) async {
+        packageCommands.add(command);
+        if (command.executable == uvTarget.path &&
+            command.arguments.length == 1 &&
+            command.arguments.single == '--version') {
+          return ProcessResult(1, 0, 'uv 0.9.30 (def 2026-02-01)\n', '');
+        }
+        if (command.arguments.length >= 2 && command.arguments[1] == 'list') {
+          return ProcessResult(1, 0, '[]', '');
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+    await packageRuntime.listPackages(paths: paths, directories: directories);
+    expect(
+      requests.where((uri) => uri.host == 'github.com').length,
+      downloadCountBefore,
+    );
+    expect(
+      packageCommands.any(
+        (command) =>
+            command.arguments.length >= 2 &&
+            command.arguments[0] == 'pip' &&
+            command.arguments[1] == 'list',
+      ),
+      isTrue,
+    );
+  });
+
+  test('uv 检查或下载失败时继续使用本地版本', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-uv-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp);
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    await File(p.join(paths.config.sourceDir, 'pyproject.toml'))
+        .writeAsString('''
+[project]
+name = "olivos"
+dependencies = ["Flask"]
+
+[project.optional-dependencies]
+extend = []
+''');
+    await File(venvPython).create(recursive: true);
+    final uvTarget = File(p.join(directories.runtimes.path, 'uv', 'uv'));
+    await uvTarget.parent.create(recursive: true);
+    final originalBytes = [1, 2, 3];
+    await uvTarget.writeAsBytes(originalBytes);
+
+    final requests = <Uri>[];
+    var mode = 0;
+    final client = MockClient((request) async {
+      requests.add(request.url);
+      if (request.url.host == 'api.github.com' &&
+          request.url.path.endsWith('/repos/astral-sh/uv/releases/latest')) {
+        if (mode == 0) return http.Response('server error', 500);
+        return http.Response(
+          jsonEncode({
+            'tag_name': '0.9.30',
+            'assets': [
+              {
+                'name': 'uv-x86_64-unknown-linux-gnu.tar.gz',
+                'browser_download_url': 'https://github.com/astral-sh/uv/releases/download/0.9.30/uv-x86_64-unknown-linux-gnu.tar.gz',
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      if (request.url.host == 'github.com') {
+        return http.Response('download failed', 500);
+      }
+      return http.Response('not found', 404);
+    });
+
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      clientProvider: (_) async => client,
+      executor: (command) async {
+        commands.add(command);
+        if (command.executable == uvTarget.path &&
+            command.arguments.length == 1 &&
+            command.arguments.single == '--version') {
+          return ProcessResult(1, 0, 'uv 0.9.20 (abc 2026-01-01)\n', '');
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+    expect(uvTarget.readAsBytesSync(), originalBytes);
+    expect(requests.any((uri) => uri.host == 'github.com'), isFalse);
+    expect(commands.last.arguments.last, endsWith('[extend]'));
+
+    mode = 1;
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+      forceDependencies: true,
+    );
+    expect(uvTarget.readAsBytesSync(), originalBytes);
+    expect(requests.any((uri) => uri.host == 'github.com'), isTrue);
+    final pipInstall = commands.lastWhere(
+      (command) =>
+          command.arguments.length >= 3 &&
+          command.arguments[0] == 'pip' &&
+          command.arguments[1] == 'install',
+    );
+    expect(pipInstall.executable, uvTarget.path);
+  });
+
+  test('本地无 uv 且查询最新版失败时回退到 latest 下载地址', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-uv-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp);
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    await File(p.join(paths.config.sourceDir, 'pyproject.toml'))
+        .writeAsString('''
+[project]
+name = "olivos"
+dependencies = ["Flask"]
+
+[project.optional-dependencies]
+extend = []
+''');
+    await File(venvPython).create(recursive: true);
+
+    final newUvBytes = [4, 5, 6];
+    final archive = Archive()..add(ArchiveFile.bytes('uv/uv', newUvBytes));
+    final gzBytes = GZipEncoder().encodeBytes(
+      TarEncoder().encodeBytes(archive),
+    );
+    final requests = <Uri>[];
+    final client = MockClient((request) async {
+      requests.add(request.url);
+      if (request.url.host == 'api.github.com') {
+        return http.Response('server error', 500);
+      }
+      if (request.url.host == 'github.com') {
+        return http.Response.bytes(gzBytes, 200);
+      }
+      return http.Response('not found', 404);
+    });
+    final uvTarget = File(p.join(directories.runtimes.path, 'uv', 'uv'));
+
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      clientProvider: (_) async => client,
+      executor: (_) async => ProcessResult(1, 0, '', ''),
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    expect(uvTarget.readAsBytesSync(), newUvBytes);
+    expect(
+      requests.any(
+        (uri) =>
+            uri.host == 'github.com' &&
+            uri.path.endsWith(
+              '/releases/latest/download/uv-x86_64-unknown-linux-gnu.tar.gz',
+            ),
+      ),
+      isTrue,
+    );
+  });
 }

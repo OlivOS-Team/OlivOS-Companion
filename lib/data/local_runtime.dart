@@ -58,6 +58,8 @@ class LocalRuntimeManager {
   static const defaultManagedPython = defaultManagedPythonVersion;
   static const _uvDownloadBase =
       'https://github.com/astral-sh/uv/releases/latest/download/';
+  static const _uvReleaseApi =
+      'https://api.github.com/repos/astral-sh/uv/releases/latest';
   static const _pythonApiBase =
       'https://api.github.com/repos/astral-sh/python-build-standalone';
   // python-build-standalone dropped Python 3.10 from its latest release;
@@ -72,6 +74,8 @@ class LocalRuntimeManager {
   final bool _isMacOS;
   final Abi _abi;
   final String? uvExecutableOverride;
+  final Map<String, Future<String>> _uvEnsureOperations =
+      <String, Future<String>>{};
 
   /// Prepares the venv and installs dependencies for [config].
   ///
@@ -951,31 +955,267 @@ class LocalRuntimeManager {
     if (uvExecutableOverride != null) return uvExecutableOverride!;
     final exeName = _isWindows ? 'uv.exe' : 'uv';
     final target = File(p.join(directories.runtimes.path, 'uv', exeName));
-    if (await target.exists()) return target.path;
+    final pending = _uvEnsureOperations[target.path];
+    if (pending != null) return pending;
+    final future = _ensureLatestUv(
+      target: target,
+      network: network,
+      env: env,
+      cancellation: cancellation,
+      onProgress: onProgress,
+    );
+    _uvEnsureOperations[target.path] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_uvEnsureOperations[target.path], future)) {
+        _uvEnsureOperations.remove(target.path);
+      }
+    }
+  }
 
+  Future<String> _ensureLatestUv({
+    required File target,
+    required NetworkSettings network,
+    required Map<String, String> env,
+    LocalOperationCancellation? cancellation,
+    void Function(
+      double? fraction,
+      int received,
+      int? total,
+      double? bytesPerSecond,
+    )?
+    onProgress,
+  }) async {
+    cancellation?.throwIfCancelled();
     final asset = uvAssetName(
       isWindows: _isWindows,
       isMacOS: _isMacOS,
       abi: _abi,
     );
-    final targetUri = Uri.parse('$_uvDownloadBase$asset');
+    final exists = await target.exists();
+    final localVersion = exists
+        ? await _readUvVersion(target, env: env, cancellation: cancellation)
+        : null;
+    Uri? downloadUri;
     final client = await _clientProvider(network);
     try {
-      final bytes = await _downloadBytes(
-        client: client,
-        target: targetUri,
-        network: network,
-        headers: const <String, String>{},
-        timeout: const Duration(minutes: 15),
-        failurePrefix: 'Failed to download uv',
-        cancellation: cancellation,
-        onProgress: onProgress,
-      );
+      try {
+        final latest = await _fetchLatestUvRelease(
+          client,
+          asset,
+          network: network,
+          cancellation: cancellation,
+        );
+        cancellation?.throwIfCancelled();
+        downloadUri = latest.url;
+        if (exists &&
+            localVersion != null &&
+            !_isUvVersionNewer(latest.version, localVersion)) {
+          return target.path;
+        }
+      } on LocalInstanceCancelledException {
+        rethrow;
+      } catch (_) {
+        if (exists) return target.path;
+        // Without an existing binary, fall back to the latest download URL.
+      }
       cancellation?.throwIfCancelled();
-      await _extractUv(bytes, asset, target, cancellation: cancellation);
+      final targetUri = downloadUri ?? Uri.parse('$_uvDownloadBase$asset');
+      final List<int> bytes;
+      try {
+        bytes = await _downloadBytes(
+          client: client,
+          target: targetUri,
+          network: network,
+          headers: const <String, String>{},
+          timeout: const Duration(minutes: 15),
+          failurePrefix: 'Failed to download uv',
+          cancellation: cancellation,
+          onProgress: onProgress,
+        );
+      } on LocalInstanceCancelledException {
+        rethrow;
+      } catch (_) {
+        if (exists && await target.exists()) return target.path;
+        rethrow;
+      }
+      cancellation?.throwIfCancelled();
+      try {
+        await _installUvBytes(bytes, asset, target, cancellation: cancellation);
+      } on LocalInstanceCancelledException {
+        rethrow;
+      } catch (_) {
+        if (exists && await target.exists()) return target.path;
+        rethrow;
+      }
       return target.path;
     } finally {
       client.close();
+    }
+  }
+
+  Future<({String version, Uri? url})> _fetchLatestUvRelease(
+    http.Client client,
+    String asset, {
+    required NetworkSettings network,
+    LocalOperationCancellation? cancellation,
+  }) async {
+    final routes = network.downloadRoutes(Uri.parse(_uvReleaseApi));
+    final attempts = <String>[];
+    Map<String, dynamic>? decoded;
+    for (final route in routes) {
+      cancellation?.throwIfCancelled();
+      try {
+        final response = await client
+            .get(route.uri, headers: _pythonApiHeaders)
+            .timeout(const Duration(seconds: 30));
+        cancellation?.throwIfCancelled();
+        if (response.statusCode != 200) {
+          attempts.add('${route.id}: HTTP ${response.statusCode}');
+          continue;
+        }
+        final parsed = jsonDecode(utf8.decode(response.bodyBytes));
+        if (parsed is Map) {
+          decoded = Map<String, dynamic>.from(parsed);
+          break;
+        }
+        attempts.add('${route.id}: unexpected response');
+      } on LocalInstanceCancelledException {
+        rethrow;
+      } catch (error) {
+        attempts.add('${route.id}: $error');
+      }
+    }
+    if (decoded == null) {
+      throw LocalRuntimeException(
+        'Failed to query latest uv release. Attempts: ${attempts.join('; ')}',
+      );
+    }
+    final rawTag = decoded['tag_name'];
+    if (rawTag is! String || rawTag.trim().isEmpty) {
+      throw const LocalRuntimeException('Latest uv release has no tag');
+    }
+    final version = rawTag.trim().replaceFirst(RegExp(r'^[vV]'), '');
+    Uri? url;
+    final assets = decoded['assets'];
+    if (assets is List) {
+      for (final item in assets) {
+        if (item is! Map || item['name'] != asset) continue;
+        final rawUrl = item['browser_download_url'];
+        if (rawUrl is String && rawUrl.isNotEmpty) {
+          url = Uri.tryParse(rawUrl);
+        }
+        break;
+      }
+    }
+    return (version: version, url: url);
+  }
+
+  Future<String?> _readUvVersion(
+    File target, {
+    required Map<String, String> env,
+    LocalOperationCancellation? cancellation,
+  }) async {
+    try {
+      final result = await _executor(
+        ProcessCommand(
+          executable: target.path,
+          arguments: const ['--version'],
+          environment: env,
+          timeout: const Duration(seconds: 20),
+          cancellation: cancellation,
+        ),
+      );
+      if (result.exitCode != 0) return null;
+      final match = RegExp(r'\buv\s+(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)')
+          .firstMatch('${result.stdout}');
+      return match?.group(1);
+    } on LocalInstanceCancelledException {
+      rethrow;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool _isUvVersionNewer(String candidate, String current) {
+    final remote = _parseUvVersion(candidate);
+    if (remote == null) return false;
+    final local = _parseUvVersion(current);
+    if (local == null) return true;
+    for (var index = 0; index < 3; index++) {
+      if (remote[index] != local[index]) {
+        return remote[index] > local[index];
+      }
+    }
+    return false;
+  }
+
+  List<int>? _parseUvVersion(String raw) {
+    final match = RegExp(r'(\d+)\.(\d+)\.(\d+)').firstMatch(raw);
+    if (match == null) return null;
+    return <int>[
+      int.parse(match.group(1)!),
+      int.parse(match.group(2)!),
+      int.parse(match.group(3)!),
+    ];
+  }
+
+  Future<void> _installUvBytes(
+    List<int> bytes,
+    String asset,
+    File target, {
+    LocalOperationCancellation? cancellation,
+  }) async {
+    await target.parent.create(recursive: true);
+    final suffix = DateTime.now().microsecondsSinceEpoch;
+    final staging = File('${target.path}.new-$suffix');
+    final backup = File('${target.path}.old-$suffix');
+    File? movedOriginal;
+    try {
+      await _extractUv(bytes, asset, staging, cancellation: cancellation);
+      cancellation?.throwIfCancelled();
+      if (await target.exists()) {
+        await target.rename(backup.path);
+        movedOriginal = backup;
+      }
+      await staging.rename(target.path);
+      if (movedOriginal != null && await movedOriginal.exists()) {
+        await movedOriginal.delete();
+      }
+    } catch (_) {
+      if (await staging.exists()) {
+        try {
+          await staging.delete();
+        } catch (_) {
+          // Best-effort cleanup.
+        }
+      }
+      if (movedOriginal != null &&
+          await movedOriginal.exists() &&
+          !await target.exists()) {
+        try {
+          await movedOriginal.rename(target.path);
+        } catch (_) {
+          // Best-effort restore.
+        }
+      }
+      rethrow;
+    } finally {
+      if (await staging.exists()) {
+        try {
+          await staging.delete();
+        } catch (_) {
+          // Best-effort cleanup.
+        }
+      }
+      if (movedOriginal != null && await movedOriginal.exists()) {
+        try {
+          await movedOriginal.delete();
+        } catch (_) {
+          // Best-effort cleanup.
+        }
+      }
     }
   }
 
