@@ -28,10 +28,100 @@ class _MemorySettingsStore extends SettingsStore {
   }
 }
 
+Future<void> _pumpUpdateDialog(
+  WidgetTester tester, {
+  required InstanceProfile profile,
+  required SourceRepository repository,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        settingsStoreProvider.overrideWithValue(_MemorySettingsStore()),
+        sourceRepositoryProvider.overrideWithValue(repository),
+      ],
+      child: MaterialApp(
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: [
+          ...GlobalMaterialLocalizations.delegates,
+          AppLocalizations.delegate,
+        ],
+        theme: buildOlivOSTheme(Brightness.light),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: FilledButton(
+                key: const Key('open-source-update'),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => LocalSourceUpdateDialog(profile: profile),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.byKey(const Key('open-source-update')));
+  await tester.pump();
+  await tester.pumpAndSettle();
+}
+
+const _shaA = '1111111111111111111111111111111111111111';
+const _shaB = '2222222222222222222222222222222222222222';
+
+SourceRepository _rollingRepository({
+  required String headSha,
+  bool failMain = false,
+}) {
+  return SourceRepository(
+    clientProvider: (_) async => MockClient((request) async {
+      if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+        if (failMain) return http.Response('not found', 404);
+        return http.Response(
+          jsonEncode({
+            'sha': headSha,
+            'commit': {
+              'tree': {'sha': 'main-tree'},
+            },
+          }),
+          200,
+        );
+      }
+      return http.Response(
+        jsonEncode([
+          {
+            'name': '1.0.8-beta.10',
+            'commit': {'sha': 'a'},
+          },
+          {
+            'name': '1.0.8',
+            'commit': {'sha': 'b'},
+          },
+        ]),
+        200,
+      );
+    }),
+  );
+}
+
 void main() {
   testWidgets('打开切换版本弹窗并展示包含 beta 的 tag 列表', (tester) async {
     final repository = SourceRepository(
       clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': 'main-sha',
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
         return http.Response(
           jsonEncode([
             {
@@ -157,6 +247,17 @@ void main() {
   testWidgets('发布成品实例打开版本切换弹窗时隐藏 Python 配置', (tester) async {
     final repository = SourceRepository(
       clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': 'main-sha',
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
         return http.Response(
           jsonEncode([
             {
@@ -246,5 +347,123 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('切换运行方式会下载并校验目标版本对应的运行文件，实例数据保持不变。'), findsOneWidget);
+  });
+
+  testWidgets('main 同 commit 显示已是最新并禁用更新，修改 Python 后恢复可点击', (tester) async {
+    const profile = InstanceProfile(
+      id: 'main-1',
+      name: 'main',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: 'main',
+        commitSha: _shaA,
+        sourceDir: '/sources/main@shaA',
+        instanceDir: '/inst',
+        port: 20480,
+        python: 'managed:3.11',
+      ),
+    );
+    await _pumpUpdateDialog(
+      tester,
+      profile: profile,
+      repository: _rollingRepository(headSha: _shaA),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('当前版本：main（1111111）'), findsOneWidget);
+    expect(find.text('当前已是 main 分支最新提交'), findsOneWidget);
+    final updateButton = find.widgetWithText(FilledButton, '更新');
+    expect(tester.widget<FilledButton>(updateButton).onPressed, isNull);
+
+    final pythonDropdown = find.byKey(
+      const Key('local-update-python-dropdown'),
+    );
+    await tester.ensureVisible(pythonDropdown);
+    await tester.tap(pythonDropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('托管 Python 3.10').last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(updateButton).onPressed, isNotNull);
+  });
+
+  testWidgets('main 有新提交时展示差异并允许更新', (tester) async {
+    const profile = InstanceProfile(
+      id: 'main-1',
+      name: 'main',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: 'main',
+        commitSha: _shaA,
+        sourceDir: '/sources/main@shaA',
+        instanceDir: '/inst',
+        port: 20480,
+      ),
+    );
+    await _pumpUpdateDialog(
+      tester,
+      profile: profile,
+      repository: _rollingRepository(headSha: _shaB),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('main 分支有新提交：1111111 → 2222222'), findsOneWidget);
+    final updateButton = find.widgetWithText(FilledButton, '更新');
+    expect(tester.widget<FilledButton>(updateButton).onPressed, isNotNull);
+  });
+
+  testWidgets('main 获取失败时保留 tag 列表并显示重试', (tester) async {
+    const profile = InstanceProfile(
+      id: 'tag-1',
+      name: 'tag',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: '1.0.8-beta.10',
+        sourceDir: '/sources/tag',
+        instanceDir: '/inst',
+        port: 20480,
+      ),
+    );
+    await _pumpUpdateDialog(
+      tester,
+      profile: profile,
+      repository: _rollingRepository(headSha: _shaA, failMain: true),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('获取 main 分支信息失败：'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.textContaining('1.0.8-beta.10'), findsWidgets);
+    expect(find.textContaining('main · 滚动'), findsNothing);
+  });
+
+  testWidgets('发布成品模式的版本列表不提供 main 滚动项', (tester) async {
+    const profile = InstanceProfile(
+      id: 'release-1',
+      name: 'release',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: '1.0.8',
+        sourceDir: '',
+        instanceDir: '/inst',
+        port: 20480,
+        runtimeMode: LocalRuntimeMode.release,
+        executablePath: '/inst/runtime/OlivOS',
+      ),
+    );
+    await _pumpUpdateDialog(
+      tester,
+      profile: profile,
+      repository: _rollingRepository(headSha: _shaA),
+    );
+
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const Key('local-update-tag-dropdown')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('main · 滚动'), findsNothing);
+    expect(find.text('1.0.8'), findsWidgets);
   });
 }

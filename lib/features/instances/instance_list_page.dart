@@ -17,6 +17,7 @@ import '../../data/config_transfer.dart';
 import '../../data/keep_alive_service.dart';
 import '../../data/local_data_archive.dart';
 import '../../data/local_instance_runtime.dart';
+import '../../data/local_instance_service.dart';
 import '../../data/local_operation_cancellation.dart';
 import '../../l10n/app_error_localizations.dart';
 import '../../l10n/app_localizations.dart';
@@ -24,6 +25,7 @@ import '../../models/app_language.dart';
 import '../../models/instance_profile.dart';
 import '../../models/keep_alive_state.dart';
 import '../../models/local_deployment_progress.dart';
+import '../../models/local_storage_settings.dart';
 import '../../state/app_update_provider.dart';
 import '../../state/general_settings_provider.dart';
 import '../../state/instances_provider.dart';
@@ -42,6 +44,7 @@ import '../local/local_package_dialog.dart';
 import '../local/local_reset_credentials_dialog.dart';
 import '../local/local_settings_dialog.dart';
 import '../local/local_source_update_dialog.dart';
+import '../local/local_version_support.dart';
 import '../qr/qr_code_dialog.dart';
 import '../qr/qr_image_decoder.dart';
 import '../qr/qr_scanner_page.dart';
@@ -246,27 +249,54 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
       final settings = await store.loadLocalStorageSettings();
       if (!settings.autoCheckUpdates) return;
       final network = await store.loadNetworkSettings();
-      final tags = await ref
+      final catalog = await ref
           .read(sourceRepositoryProvider)
-          .listTags(network: network);
-      final preferred =
-          preferredTagForChannel(tags, settings.sourceChannel) ??
-          (tags.isNotEmpty ? tags.first : null);
-      if (preferred == null || !mounted) return;
-      final outdated = locals
-          .where((profile) => profile.local?.tag != preferred.name)
-          .toList();
-      if (outdated.isEmpty || !mounted) return;
+          .listVersions(network: network);
+      if (!mounted) return;
+      ({InstanceProfile profile, String? tag, String? shortSha})? outdated;
+      for (final profile in locals) {
+        final local = profile.local;
+        if (local == null) continue;
+        if (local.isRollingVersion) {
+          final head = catalog.rolling;
+          if (head != null && local.commitSha != head.commitSha) {
+            outdated = (profile: profile, tag: null, shortSha: head.shortSha);
+            break;
+          }
+          continue;
+        }
+        if (settings.sourceChannel == SourceChannel.rolling) {
+          final head = catalog.rolling;
+          if (head != null) {
+            outdated = (profile: profile, tag: null, shortSha: head.shortSha);
+            break;
+          }
+          continue;
+        }
+        final preferred =
+            preferredTagForChannel(catalog.tags, settings.sourceChannel) ??
+            (catalog.tags.isNotEmpty ? catalog.tags.first : null);
+        if (preferred != null && local.tag != preferred.name) {
+          outdated = (profile: profile, tag: preferred.name, shortSha: null);
+          break;
+        }
+      }
+      if (outdated == null || !mounted) return;
       final l10n = AppLocalizations.of(context);
+      final target = outdated;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(l10n.localUpdateAvailable(preferred.name)),
+          content: Text(
+            target.tag != null
+                ? l10n.localUpdateAvailable(target.tag!)
+                : l10n.localUpdateAvailableRolling(target.shortSha!),
+          ),
           duration: const Duration(seconds: 5),
           showCloseIcon: true,
           action: SnackBarAction(
             label: l10n.localUpdateView,
             onPressed: () {
-              _showLocalSourceUpdateDialog(context, ref, outdated.first);
+              _showLocalSourceUpdateDialog(context, ref, target.profile);
             },
           ),
         ),
@@ -1435,15 +1465,25 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     WidgetRef ref,
     InstanceProfile profile,
   ) async {
-    final updatedTag = await showDialog<String>(
+    final result = await showDialog<LocalInstanceUpdateResult>(
       context: context,
       builder: (_) => LocalSourceUpdateDialog(profile: profile),
     );
-    if (updatedTag == null || !context.mounted) return;
+    if (result == null || !context.mounted) return;
     final l10n = AppLocalizations.of(context);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(l10n.localUpdateDone(updatedTag))));
+    final local = result.profile.local;
+    final label = local == null
+        ? ''
+        : localVersionDisplayLabel(
+            l10n,
+            tag: local.tag,
+            commitSha: local.commitSha,
+          );
+    final message = result.unchanged
+        ? l10n.localUpdateNoChange
+        : l10n.localUpdateDone(label);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _startLocal(

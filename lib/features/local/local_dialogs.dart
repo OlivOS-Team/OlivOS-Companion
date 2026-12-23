@@ -8,16 +8,19 @@ import 'package:uuid/uuid.dart';
 import '../../core/local_paths.dart';
 import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
+import '../../core/source_version.dart';
 import '../../data/local_environment.dart';
 import '../../data/local_operation_cancellation.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/instance_profile.dart';
 import '../../models/local_deployment_progress.dart';
+import '../../models/local_storage_settings.dart';
 import '../../state/directory_picker_provider.dart';
 import '../../state/local_instances_provider.dart';
 import '../../state/theme_mode_provider.dart';
 import '../../widgets/local_deployment_progress_view.dart';
+import 'local_version_support.dart';
 
 class LocalInstanceRenameDialog extends StatefulWidget {
   const LocalInstanceRenameDialog({super.key, required this.initialName});
@@ -114,10 +117,11 @@ class _LocalInstanceCreateDialogState
   final _systemPythonController = TextEditingController();
   final String _instanceId = const Uuid().v4();
 
-  List<SourceTagInfo> _tags = const [];
+  SourceVersionCatalog _catalog = const SourceVersionCatalog(tags: []);
   bool _loadingTags = true;
   String? _tagsError;
   String? _selectedTag;
+  int _versionFieldGeneration = 0;
   String _managedPython = defaultManagedPythonVersion;
   bool _useSystemPython = false;
   LocalRuntimeMode _runtimeMode = LocalRuntimeMode.source;
@@ -215,21 +219,24 @@ class _LocalInstanceCreateDialogState
       final store = ref.read(settingsStoreProvider);
       final network = await store.loadNetworkSettings();
       final localStorage = await store.loadLocalStorageSettings();
-      final tags = await ref
+      final catalog = await ref
           .read(sourceRepositoryProvider)
-          .listTags(network: network);
+          .listVersions(network: network);
       if (!mounted) return;
-      final preferred = preferredTagForChannel(
-        tags,
-        localStorage.sourceChannel,
-      );
+      final current = _selectedTag;
+      final selected =
+          current != null &&
+              _selectionAvailableFor(catalog, _runtimeMode, current)
+          ? current
+          : _defaultSelectionFor(
+              catalog,
+              localStorage.sourceChannel,
+              _runtimeMode,
+            );
       setState(() {
-        _tags = tags;
+        _catalog = catalog;
         _loadingTags = false;
-        _selectedTag =
-            _selectedTag ??
-            preferred?.name ??
-            (tags.isNotEmpty ? tags.first.name : null);
+        _selectedTag = selected;
       });
     } catch (error) {
       if (!mounted) return;
@@ -240,11 +247,37 @@ class _LocalInstanceCreateDialogState
     }
   }
 
+  bool _selectionAvailableFor(
+    SourceVersionCatalog catalog,
+    LocalRuntimeMode mode,
+    String value,
+  ) {
+    if (value == rollingVersionId) {
+      return mode == LocalRuntimeMode.source && catalog.rolling != null;
+    }
+    return catalog.tags.any((tag) => tag.name == value);
+  }
+
+  String? _defaultSelectionFor(
+    SourceVersionCatalog catalog,
+    SourceChannel channel,
+    LocalRuntimeMode mode,
+  ) {
+    var selected = preferredVersionOrFallback(catalog, channel);
+    if (mode == LocalRuntimeMode.release &&
+        isRollingSelectionValue(selected ?? '')) {
+      selected =
+          preferredTagForChannel(catalog.tags, SourceChannel.stable)?.name ??
+          (catalog.tags.isNotEmpty ? catalog.tags.first.name : null);
+    }
+    return selected;
+  }
+
   Future<void> _create() async {
     final l10n = AppLocalizations.of(context);
     final tag = _selectedTag;
     if (tag == null) {
-      setState(() => _error = l10n.localTagsLoading);
+      setState(() => _error = l10n.localUpdateNoTags);
       return;
     }
     int? port;
@@ -373,7 +406,18 @@ class _LocalInstanceCreateDialogState
                       ? null
                       : (value) {
                           if (value != null) {
-                            setState(() => _runtimeMode = value);
+                            setState(() {
+                              _runtimeMode = value;
+                              if (value == LocalRuntimeMode.release &&
+                                  isRollingSelectionValue(_selectedTag ?? '')) {
+                                _selectedTag = _defaultSelectionFor(
+                                  _catalog,
+                                  SourceChannel.stable,
+                                  LocalRuntimeMode.release,
+                                );
+                                _versionFieldGeneration++;
+                              }
+                            });
                           }
                         },
                 ),
@@ -586,6 +630,7 @@ class _LocalInstanceCreateDialogState
     }
     if (_tagsError != null) {
       return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             child: Text(
@@ -601,25 +646,75 @@ class _LocalInstanceCreateDialogState
         ],
       );
     }
-    return DropdownButtonFormField<String>(
-      initialValue: _selectedTag,
-      isExpanded: true,
-      style: Theme.of(context).textTheme.bodyLarge,
-      decoration: InputDecoration(labelText: l10n.localTagLabel),
-      items: [
-        for (final tag in _tags)
-          DropdownMenuItem(
-            value: tag.name,
-            child: Text(
-              tag.isPrerelease
-                  ? '${tag.name} · ${l10n.localBetaTagBadge}'
-                  : tag.name,
+    final items = _buildVersionItems(l10n);
+    if (items.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(l10n.localUpdateNoTags),
+          if (_catalog.rollingError != null)
+            buildRollingErrorRow(
+              context,
+              detail: _catalog.rollingError!,
+              onRetry: _creating ? null : _loadTags,
             ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        KeyedSubtree(
+          key: const Key('local-create-tag-dropdown'),
+          child: DropdownButtonFormField<String>(
+            key: ValueKey('local-create-version-$_versionFieldGeneration'),
+            initialValue: _selectedTag,
+            isExpanded: true,
+            style: Theme.of(context).textTheme.bodyLarge,
+            decoration: InputDecoration(labelText: l10n.localTagLabel),
+            items: items,
+            onChanged: _creating
+                ? null
+                : (value) => setState(() => _selectedTag = value),
           ),
+        ),
+        if (_catalog.rollingError != null)
+          buildRollingErrorRow(
+            context,
+            detail: _catalog.rollingError!,
+            onRetry: _creating ? null : _loadTags,
+          ),
+        if (_selectedTag == rollingVersionId &&
+            _catalog.rolling != null &&
+            _runtimeMode == LocalRuntimeMode.source)
+          buildRollingHint(context, l10n.localRollingVersionHint),
       ],
-      onChanged: _creating
-          ? null
-          : (value) => setState(() => _selectedTag = value),
     );
+  }
+
+  List<DropdownMenuItem<String>> _buildVersionItems(AppLocalizations l10n) {
+    final items = <DropdownMenuItem<String>>[];
+    final rolling = _catalog.rolling;
+    if (_runtimeMode == LocalRuntimeMode.source && rolling != null) {
+      items.add(
+        DropdownMenuItem(
+          value: rollingVersionId,
+          child: Text(rollingLatestItemLabel(l10n, rolling)),
+        ),
+      );
+    }
+    for (final tag in _catalog.tags) {
+      items.add(
+        DropdownMenuItem(
+          value: tag.name,
+          child: Text(
+            tag.isPrerelease
+                ? '${tag.name} · ${l10n.localBetaTagBadge}'
+                : tag.name,
+          ),
+        ),
+      );
+    }
+    return items;
   }
 }

@@ -270,4 +270,29 @@ void main() {
     expect(store.savedLocalSettings?.sourceChannel, SourceChannel.beta);
     expect(store.savedLocalSettings?.autoCheckUpdates, isFalse);
   });
+
+  testWidgets('更新渠道支持选择滚动版（main 分支）', (tester) async {
+    await initAppPaths(tester);
+    final store = _MemorySettingsStore();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [settingsStoreProvider.overrideWithValue(store)],
+        child: _app(),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-settings')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final channelDropdown = find.byType(DropdownButtonFormField<SourceChannel>);
+    await tester.ensureVisible(channelDropdown);
+    await tester.tap(channelDropdown);
+    await tester.pumpAndSettle();
+    expect(find.text('滚动版（main 分支）'), findsWidgets);
+    await tester.tap(find.text('滚动版（main 分支）').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(store.savedLocalSettings?.sourceChannel, SourceChannel.rolling);
+  });
 }

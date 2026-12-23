@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,9 +33,14 @@ import 'support/memory_instance_store.dart';
 import 'support/test_fixtures.dart';
 
 class _MemorySettingsStore extends SettingsStore {
-  _MemorySettingsStore(this.generalSettings, {this.keepAliveDontAsk = false});
+  _MemorySettingsStore(
+    this.generalSettings, {
+    this.keepAliveDontAsk = false,
+    this.localStorageSettings = const LocalStorageSettings(),
+  });
 
   final GeneralSettings generalSettings;
+  final LocalStorageSettings localStorageSettings;
   bool keepAliveDontAsk;
 
   @override
@@ -50,7 +57,7 @@ class _MemorySettingsStore extends SettingsStore {
 
   @override
   Future<LocalStorageSettings> loadLocalStorageSettings() async {
-    return const LocalStorageSettings();
+    return localStorageSettings;
   }
 
   @override
@@ -177,6 +184,8 @@ Widget _app(
   bool launchAnimationCompleted = false,
   Duration keepAlivePromptDelay = const Duration(seconds: 1),
   bool keepAliveDontAsk = false,
+  LocalStorageSettings localStorageSettings = const LocalStorageSettings(),
+  SourceRepository? sourceRepository,
 }) {
   return ProviderScope(
     key: UniqueKey(),
@@ -186,13 +195,15 @@ Widget _app(
         _MemorySettingsStore(
           generalSettings,
           keepAliveDontAsk: keepAliveDontAsk,
+          localStorageSettings: localStorageSettings,
         ),
       ),
       sourceRepositoryProvider.overrideWithValue(
-        SourceRepository(
-          clientProvider: (_) async =>
-              MockClient((request) async => http.Response('[]', 200)),
-        ),
+        sourceRepository ??
+            SourceRepository(
+              clientProvider: (_) async =>
+                  MockClient((request) async => http.Response('[]', 200)),
+            ),
       ),
       keepAliveSupportedProvider.overrideWithValue(keepAliveSupported),
       if (localInstanceService != null)
@@ -1233,5 +1244,168 @@ void main() {
       find.byKey(const Key('local-reset-credentials-result-dialog')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('自动检查提示滚动实例的 main 新提交', (tester) async {
+    const oldSha = '1111111111111111111111111111111111111111';
+    const newSha = '2222222222222222222222222222222222222222';
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'main-1',
+          name: 'main 实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: 'main',
+            commitSha: oldSha,
+            sourceDir: '/sources/main@old',
+            instanceDir: '/instances/main-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': newSha,
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8',
+              'commit': {'sha': 'b'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+    await tester.pumpWidget(_app(store, sourceRepository: repository));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('有可用的 OlivOS 更新：main（2222222）'), findsOneWidget);
+  });
+
+  testWidgets('滚动实例始终跟踪 main，不被稳定版渠道劝退', (tester) async {
+    const newSha = '2222222222222222222222222222222222222222';
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'main-1',
+          name: 'main 实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: 'main',
+            commitSha: newSha,
+            sourceDir: '/sources/main@new',
+            instanceDir: '/instances/main-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': newSha,
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8',
+              'commit': {'sha': 'b'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+    await tester.pumpWidget(
+      _app(
+        store,
+        sourceRepository: repository,
+        localStorageSettings: const LocalStorageSettings(
+          sourceChannel: SourceChannel.stable,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('有可用的 OlivOS 更新'), findsNothing);
+  });
+
+  testWidgets('滚动渠道下普通 tag 实例提示升级到 main', (tester) async {
+    const newSha = '2222222222222222222222222222222222222222';
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'tag-1',
+          name: 'tag 实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8',
+            sourceDir: '/sources/1.0.8',
+            instanceDir: '/instances/tag-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': newSha,
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8',
+              'commit': {'sha': 'b'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+    await tester.pumpWidget(
+      _app(
+        store,
+        sourceRepository: repository,
+        localStorageSettings: const LocalStorageSettings(
+          sourceChannel: SourceChannel.rolling,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('有可用的 OlivOS 更新：main（2222222）'), findsOneWidget);
   });
 }

@@ -124,6 +124,7 @@ class _FakeImportService extends LocalInstanceService {
 
 LocalInstanceArchiveInfo _info({
   String tag = '1.0.8-beta.10',
+  String? commitSha,
   LocalRuntimeMode mode = LocalRuntimeMode.source,
   String? instanceName = '备份实例',
 }) {
@@ -135,6 +136,7 @@ LocalInstanceArchiveInfo _info({
       createdAt: DateTime.utc(2026, 12, 21),
       instanceName: instanceName,
       tag: tag,
+      commitSha: commitSha,
       runtimeMode: mode,
       includedRoots: const ['conf', 'plugin', 'data'],
       excludedPaths: const [],
@@ -230,6 +232,17 @@ void main() {
   SourceRepository tagsRepository(List<String> tags) {
     return SourceRepository(
       clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': 'main-sha',
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
         return http.Response(
           jsonEncode([
             for (final tag in tags)
@@ -443,5 +456,149 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.calls, hasLength(1));
     expect(service.calls.single.instanceDir, field.controller!.text);
+  });
+
+  testWidgets('main 数据包默认固定导出 commit 并同时提供 latest 选项', (tester) async {
+    const shaA = '1111111111111111111111111111111111111111';
+    const shaB = '2222222222222222222222222222222222222222';
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': shaB,
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8',
+              'commit': {'sha': 'b'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+    final service = _FakeImportService();
+    final instanceStore = MemoryInstanceStore();
+    await tester.pumpWidget(
+      _app(
+        info: _info(tag: 'main', commitSha: shaA),
+        settingsStore: _MemorySettingsStore(),
+        sourceRepository: repository,
+        instanceStore: instanceStore,
+        service: service,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-import')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('main · 滚动（导出时 1111111）'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('local-import-tag-dropdown')));
+    await tester.pumpAndSettle();
+    expect(find.text('main · 滚动（最新 2222222）'), findsOneWidget);
+    expect(find.text('main · 滚动（导出时 1111111）'), findsWidgets);
+    await tester.tap(find.text('main · 滚动（导出时 1111111）').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('local-import-confirm')));
+    await tester.pumpAndSettle();
+    expect(service.calls, hasLength(1));
+    expect(service.calls.single.tag, 'main@$shaA');
+  });
+
+  testWidgets('main 数据包不带 commitSha 时回退 latest main', (tester) async {
+    const shaB = '2222222222222222222222222222222222222222';
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': shaB,
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8',
+              'commit': {'sha': 'b'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+    final service = _FakeImportService();
+    final instanceStore = MemoryInstanceStore();
+    await tester.pumpWidget(
+      _app(
+        info: _info(tag: 'main'),
+        settingsStore: _MemorySettingsStore(),
+        sourceRepository: repository,
+        instanceStore: instanceStore,
+        service: service,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-import')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('main · 滚动（最新 2222222）'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('local-import-confirm')));
+    await tester.pumpAndSettle();
+    expect(service.calls, hasLength(1));
+    expect(service.calls.single.tag, 'main');
+  });
+
+  testWidgets('main 获取失败时 manifest 标记不可用并保留重试', (tester) async {
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response('not found', 404);
+        }
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8',
+              'commit': {'sha': 'b'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+    final service = _FakeImportService();
+    final instanceStore = MemoryInstanceStore();
+    await tester.pumpWidget(
+      _app(
+        info: _info(tag: 'main'),
+        settingsStore: _MemorySettingsStore(),
+        sourceRepository: repository,
+        instanceStore: instanceStore,
+        service: service,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-import')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('获取 main 分支信息失败：'), findsOneWidget);
+    expect(find.text('清单中的版本当前不可用，请重新选择。'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
   });
 }

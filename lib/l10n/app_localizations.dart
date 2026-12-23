@@ -412,7 +412,7 @@ class AppLocalizations {
   );
   String get localCreateDescription => _t(
     '从 GitHub 下载所选版本的 OlivOS 源码，并创建独立的 Python 环境与数据目录。',
-    'Download the selected OlivOS version (tag) from GitHub and create an '
+    'Download the selected OlivOS version from GitHub and create an '
         'isolated Python environment and data directory.',
   );
   String get localCreateReleaseDescription => _t(
@@ -421,10 +421,37 @@ class AppLocalizations {
         'isolated data directory without source or Python setup.',
   );
   String get localNameLabel => _t('实例名称（可选）', 'Instance name (optional)');
-  String get localTagLabel => _t('OlivOS 版本（tag）', 'OlivOS version (tag)');
-  String get localTagsLoading => _t('正在获取 tag 列表…', 'Loading tags…');
+  String get localTagLabel => _t('OlivOS 版本', 'OlivOS version');
+  String get localTagsLoading => _t('正在获取版本列表…', 'Loading versions…');
   String localTagsFailed(String detail) =>
-      _t('获取 tag 列表失败：$detail', 'Failed to load tags: $detail');
+      _t('获取版本列表失败：$detail', 'Failed to load versions: $detail');
+  String get localRollingVersionHint => _t(
+    'main 分支为滚动版本，将拉取最新提交；稳定性可能低于正式版本。',
+    'The main branch is a rolling version that fetches the latest commit; '
+        'it may be less stable than formal releases.',
+  );
+  String localRollingVersionLatest(String shortSha) =>
+      _t('main · 滚动（最新 $shortSha）', 'main · Rolling (latest $shortSha)');
+  String localRollingVersionPinned(String shortSha) =>
+      _t('main · 滚动（导出时 $shortSha）', 'main · Rolling (exported $shortSha)');
+  String localRollingVersionLabel(String shortSha) =>
+      _t('main（$shortSha）', 'main ($shortSha)');
+  String get localRollingUpToDate =>
+      _t('当前已是 main 分支最新提交', 'Already on the latest main commit');
+  String localRollingUpdateAvailable(String oldSha, String newSha) => _t(
+    'main 分支有新提交：$oldSha → $newSha',
+    'New commit on main: $oldSha → $newSha',
+  );
+  String localRollingFetchFailed(String detail) =>
+      _t('获取 main 分支信息失败：$detail', 'Failed to load the main branch: $detail');
+  String get localRollingOnlySource => _t(
+    'main 分支滚动版本仅支持源码运行方式',
+    'The rolling main branch is only supported in source mode',
+  );
+  String localRollingCommitUnavailable(String shortSha) => _t(
+    '导出时的 main 提交 $shortSha 不可用，请选择其他版本',
+    'The exported main commit $shortSha is unavailable; choose another version',
+  );
   String get localRetry => _t('重试', 'Retry');
   String get localPythonLabel => _t('Python 运行时', 'Python runtime');
   String localManagedPython(String version) =>
@@ -701,6 +728,8 @@ class AppLocalizations {
   String get sourceChannelLabel => _t('更新渠道', 'Update channel');
   String get sourceChannelStable => _t('稳定版（正式 tag）', 'Stable (formal tags)');
   String get sourceChannelBeta => _t('测试版（预发布 tag）', 'Beta (pre-release tags)');
+  String get sourceChannelRolling =>
+      _t('滚动版（main 分支）', 'Rolling (main branch)');
   String get autoCheckUpdatesLabel =>
       _t('自动检查版本更新', 'Check for updates automatically');
   String get localPackagesAction => _t('包管理', 'Packages');
@@ -745,17 +774,18 @@ class AppLocalizations {
   String localUpdateSourceTitle(String name) =>
       _t('切换版本 - $name', 'Switch version - $name');
   String get localUpdateSourceDescription => _t(
-    '选择新的版本 tag 或 Python 运行时会重新下载校验并安装依赖，实例数据保持不变。',
-    'Selecting a new version tag or Python runtime downloads, verifies and '
+    '选择新的版本或 Python 运行时会重新下载校验并安装依赖，实例数据保持不变。',
+    'Selecting a new version or Python runtime downloads, verifies and '
         'reinstalls dependencies. Instance data is preserved.',
   );
   String get localUpdateAndroidDescription => _t(
-    '选择新的版本 tag 会重新下载并校验源码快照，实例数据保持不变。',
-    'Selecting a new version tag downloads and verifies the source snapshot. '
+    '选择新的版本会重新下载并校验源码快照，实例数据保持不变。',
+    'Selecting a new version downloads and verifies the source snapshot. '
         'Instance data is preserved.',
   );
   String get localUpdateAction => _t('更新', 'Update');
   String localUpdateDone(String tag) => _t('版本已更新到 $tag', 'Updated to $tag');
+  String get localUpdateNoChange => _t('当前已是最新版本', 'Already up to date');
   String localUpdateFailed(String detail) =>
       _t('更新失败：$detail', 'Failed to update: $detail');
   String get localUpdateNoStableTag => _t(
@@ -763,10 +793,15 @@ class AppLocalizations {
     'No formal stable tag is available. Switch the update channel or pick a '
         'beta tag.',
   );
-  String get localUpdateNoTags => _t('没有可用的 tag', 'No tags available');
+  String get localUpdateNoTags => _t('没有可用的版本', 'No versions available');
   String get localBetaTagBadge => _t('测试版', 'Beta');
+  String get localRollingTagBadge => _t('滚动', 'Rolling');
   String localUpdateAvailable(String tag) =>
       _t('有可用的 OlivOS 更新：$tag', 'OlivOS update available: $tag');
+  String localUpdateAvailableRolling(String shortSha) => _t(
+    '有可用的 OlivOS 更新：main（$shortSha）',
+    'OlivOS update available: main ($shortSha)',
+  );
   String get localUpdateView => _t('查看', 'View');
   String get trayTooltip => _t('OlivOS 托盘', 'OlivOS Companion');
   String get trayShowWindow => _t('显示主窗口', 'Show window');

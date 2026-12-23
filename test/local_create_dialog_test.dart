@@ -30,9 +30,13 @@ class _FakePathProvider extends PathProviderPlatform {
 }
 
 class _MemorySettingsStore extends SettingsStore {
+  _MemorySettingsStore({this.localSettings = const LocalStorageSettings()});
+
+  final LocalStorageSettings localSettings;
+
   @override
   Future<LocalStorageSettings> loadLocalStorageSettings() async {
-    return const LocalStorageSettings();
+    return localSettings;
   }
 
   @override
@@ -83,6 +87,17 @@ void main() {
 
     final repository = SourceRepository(
       clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': 'main-sha',
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
         return http.Response(
           jsonEncode([
             {
@@ -233,6 +248,17 @@ void main() {
     var pickerCalls = 0;
     final repository = SourceRepository(
       clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': 'main-sha',
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
         return http.Response(
           jsonEncode([
             {
@@ -301,5 +327,120 @@ void main() {
     expect(find.byKey(const Key('local-runtime-mode-dropdown')), findsNothing);
     expect(find.byKey(const Key('local-python-dropdown')), findsNothing);
     expect(find.textContaining('Android 完整版使用应用内置的 Python'), findsOneWidget);
+  });
+
+  testWidgets('滚动渠道默认选中 main 并在发布成品模式回退 tag', (tester) async {
+    const mainSha = '2222222222222222222222222222222222222222';
+    final temp = (await tester.runAsync(() async {
+      final dir = await Directory.systemTemp.createTemp(
+        'olivos-create-rolling-',
+      );
+      await AppPaths.initialize(
+        environment: AppPathsEnvironment(
+          isWindows: true,
+          resolvedExecutable: p.join(
+            dir.path,
+            'install',
+            'olivos_companion.exe',
+          ),
+          environment: const {},
+          pathProvider: _FakePathProvider(p.join(dir.path, 'support')),
+        ),
+      );
+      return dir;
+    }))!;
+    addTearDown(() async {
+      AppPaths.resetForTesting();
+      await temp.delete(recursive: true);
+    });
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': mainSha,
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8',
+              'commit': {'sha': 'b'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsStoreProvider.overrideWithValue(
+            _MemorySettingsStore(
+              localSettings: const LocalStorageSettings(
+                sourceChannel: SourceChannel.rolling,
+              ),
+            ),
+          ),
+          sourceRepositoryProvider.overrideWithValue(repository),
+          directoryPickerProvider.overrideWithValue(({
+            String? initialDirectory,
+          }) async {
+            return null;
+          }),
+        ],
+        child: MaterialApp(
+          locale: const Locale('zh', 'CN'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: [
+            ...GlobalMaterialLocalizations.delegates,
+            AppLocalizations.delegate,
+          ],
+          theme: buildOlivOSTheme(Brightness.light),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: FilledButton(
+                  key: const Key('open-create'),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => const LocalInstanceCreateDialog(),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-create')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('main · 滚动（最新 2222222）'), findsOneWidget);
+    expect(find.text('main 分支为滚动版本，将拉取最新提交；稳定性可能低于正式版本。'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('local-create-tag-dropdown')));
+    await tester.pumpAndSettle();
+    expect(find.text('main · 滚动（最新 2222222）'), findsWidgets);
+    await tester.tap(find.text('1.0.8').last);
+    await tester.pumpAndSettle();
+
+    final modeDropdown = find.byKey(const Key('local-runtime-mode-dropdown'));
+    await tester.ensureVisible(modeDropdown);
+    await tester.tap(modeDropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('发布成品（CLI）').last);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('main · 滚动'), findsNothing);
   });
 }

@@ -8,16 +8,19 @@ import 'package:uuid/uuid.dart';
 import '../../core/local_paths.dart';
 import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
+import '../../core/source_version.dart';
 import '../../data/local_data_archive.dart';
 import '../../data/local_operation_cancellation.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/instance_profile.dart';
 import '../../models/local_deployment_progress.dart';
+import '../../models/local_storage_settings.dart';
 import '../../state/directory_picker_provider.dart';
 import '../../state/local_instances_provider.dart';
 import '../../state/theme_mode_provider.dart';
 import '../../widgets/local_deployment_progress_view.dart';
+import 'local_version_support.dart';
 
 class LocalInstanceImportDialog extends ConsumerStatefulWidget {
   const LocalInstanceImportDialog({
@@ -43,11 +46,22 @@ class _LocalInstanceImportDialogState
   final _instanceDirController = TextEditingController();
   final String _instanceId = const Uuid().v4();
 
-  List<SourceTagInfo> _tags = const [];
+  SourceVersionCatalog _catalog = const SourceVersionCatalog(tags: []);
   bool _loadingTags = true;
   String? _tagsError;
   String? _selectedTag;
   bool _manifestTagUnavailable = false;
+  int _versionFieldGeneration = 0;
+
+  String? get _manifestPinnedCommit {
+    final manifest = widget.info.manifest;
+    final commit = manifest.commitSha?.trim() ?? '';
+    if (manifest.tag.trim() == rollingVersionId && commit.isNotEmpty) {
+      return commit;
+    }
+    return null;
+  }
+
   LocalRuntimeMode _runtimeMode = LocalRuntimeMode.source;
   String _defaultInstanceDir = '';
   bool _targetNonEmpty = false;
@@ -140,31 +154,51 @@ class _LocalInstanceImportDialogState
       final store = ref.read(settingsStoreProvider);
       final network = await store.loadNetworkSettings();
       final localStorage = await store.loadLocalStorageSettings();
-      final tags = await ref
+      final catalog = await ref
           .read(sourceRepositoryProvider)
-          .listTags(network: network);
+          .listVersions(network: network);
       if (!mounted) return;
-      final preferred = preferredTagForChannel(
-        tags,
-        localStorage.sourceChannel,
-      );
       final manifestTag = widget.info.manifest.tag.trim();
+      final manifestCommit = widget.info.manifest.commitSha?.trim() ?? '';
       String? selected;
       var manifestUnavailable = false;
-      if (manifestTag.isNotEmpty &&
-          tags.any((tag) => tag.name == manifestTag)) {
+      if (manifestTag == rollingVersionId) {
+        if (manifestCommit.isNotEmpty) {
+          selected = rollingPinnedSelectionValue(manifestCommit);
+        } else if (catalog.rolling != null &&
+            _runtimeMode == LocalRuntimeMode.source) {
+          selected = rollingVersionId;
+        } else {
+          manifestUnavailable = true;
+          selected = preferredVersionOrFallback(
+            catalog,
+            localStorage.sourceChannel,
+          );
+        }
+      } else if (manifestTag.isNotEmpty &&
+          catalog.tags.any((tag) => tag.name == manifestTag)) {
         selected = manifestTag;
       } else if (manifestTag.isNotEmpty) {
         manifestUnavailable = true;
-        selected =
-            preferred?.name ?? (tags.isNotEmpty ? tags.first.name : null);
+        selected = preferredVersionOrFallback(
+          catalog,
+          localStorage.sourceChannel,
+        );
       } else {
+        selected = preferredVersionOrFallback(
+          catalog,
+          localStorage.sourceChannel,
+        );
+      }
+      if (_runtimeMode == LocalRuntimeMode.release &&
+          isRollingSelectionValue(selected ?? '')) {
         selected =
-            preferred?.name ?? (tags.isNotEmpty ? tags.first.name : null);
+            preferredTagForChannel(catalog.tags, SourceChannel.stable)?.name ??
+            (catalog.tags.isNotEmpty ? catalog.tags.first.name : null);
       }
       setState(() {
         _loadingTags = false;
-        _tags = tags;
+        _catalog = catalog;
         _selectedTag = selected;
         _manifestTagUnavailable = manifestUnavailable;
       });
@@ -355,9 +389,22 @@ class _LocalInstanceImportDialogState
                   onChanged: _importing
                       ? null
                       : (value) {
-                          if (value != null) {
-                            setState(() => _runtimeMode = value);
-                          }
+                          if (value == null) return;
+                          setState(() {
+                            _runtimeMode = value;
+                            if (value == LocalRuntimeMode.release &&
+                                isRollingSelectionValue(_selectedTag ?? '')) {
+                              _selectedTag =
+                                  preferredTagForChannel(
+                                    _catalog.tags,
+                                    SourceChannel.stable,
+                                  )?.name ??
+                                  (_catalog.tags.isNotEmpty
+                                      ? _catalog.tags.first.name
+                                      : null);
+                              _versionFieldGeneration++;
+                            }
+                          });
                         },
                 ),
                 const SizedBox(height: 8),
@@ -450,6 +497,42 @@ class _LocalInstanceImportDialogState
     );
   }
 
+  List<DropdownMenuItem<String>> _buildVersionItems(AppLocalizations l10n) {
+    final items = <DropdownMenuItem<String>>[];
+    final sourceMode = _runtimeMode == LocalRuntimeMode.source;
+    final pinnedCommit = _manifestPinnedCommit;
+    if (sourceMode && pinnedCommit != null) {
+      items.add(
+        DropdownMenuItem(
+          value: rollingPinnedSelectionValue(pinnedCommit),
+          child: Text(rollingPinnedItemLabel(l10n, pinnedCommit)),
+        ),
+      );
+    }
+    final rolling = _catalog.rolling;
+    if (sourceMode && rolling != null) {
+      items.add(
+        DropdownMenuItem(
+          value: rollingVersionId,
+          child: Text(rollingLatestItemLabel(l10n, rolling)),
+        ),
+      );
+    }
+    for (final tag in _catalog.tags) {
+      items.add(
+        DropdownMenuItem(
+          value: tag.name,
+          child: Text(
+            tag.isPrerelease
+                ? '${tag.name} · ${l10n.localBetaTagBadge}'
+                : tag.name,
+          ),
+        ),
+      );
+    }
+    return items;
+  }
+
   Widget _buildTagField(AppLocalizations l10n, ThemeData theme) {
     if (_loadingTags) {
       return Row(
@@ -466,6 +549,7 @@ class _LocalInstanceImportDialogState
     }
     if (_tagsError != null) {
       return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             child: Text(
@@ -482,29 +566,49 @@ class _LocalInstanceImportDialogState
         ],
       );
     }
-    if (_tags.isEmpty) {
-      return Text(l10n.localUpdateNoTags);
-    }
-    return DropdownButtonFormField<String>(
-      key: const Key('local-import-tag-dropdown'),
-      initialValue: _selectedTag,
-      isExpanded: true,
-      style: theme.textTheme.bodyLarge,
-      decoration: InputDecoration(labelText: l10n.localTagLabel),
-      items: [
-        for (final tag in _tags)
-          DropdownMenuItem(
-            value: tag.name,
-            child: Text(
-              tag.isPrerelease
-                  ? '${tag.name} · ${l10n.localBetaTagBadge}'
-                  : tag.name,
+    final items = _buildVersionItems(l10n);
+    if (items.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(l10n.localUpdateNoTags),
+          if (_catalog.rollingError != null)
+            buildRollingErrorRow(
+              context,
+              detail: _catalog.rollingError!,
+              onRetry: _importing ? null : _loadTags,
             ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        KeyedSubtree(
+          key: const Key('local-import-tag-dropdown'),
+          child: DropdownButtonFormField<String>(
+            key: ValueKey('local-import-version-$_versionFieldGeneration'),
+            initialValue: _selectedTag,
+            isExpanded: true,
+            style: theme.textTheme.bodyLarge,
+            decoration: InputDecoration(labelText: l10n.localTagLabel),
+            items: items,
+            onChanged: _importing
+                ? null
+                : (value) => setState(() => _selectedTag = value),
           ),
+        ),
+        if (_catalog.rollingError != null)
+          buildRollingErrorRow(
+            context,
+            detail: _catalog.rollingError!,
+            onRetry: _importing ? null : _loadTags,
+          ),
+        if (_selectedTag == rollingVersionId &&
+            _catalog.rolling != null &&
+            _runtimeMode == LocalRuntimeMode.source)
+          buildRollingHint(context, l10n.localRollingVersionHint),
       ],
-      onChanged: _importing
-          ? null
-          : (value) => setState(() => _selectedTag = value),
     );
   }
 

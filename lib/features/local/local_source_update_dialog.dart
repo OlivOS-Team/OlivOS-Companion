@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
+import '../../core/source_version.dart';
 import '../../data/local_environment.dart';
 import '../../data/local_operation_cancellation.dart';
 import '../../data/source_repository.dart';
@@ -13,6 +14,7 @@ import '../../models/local_storage_settings.dart';
 import '../../state/local_instances_provider.dart';
 import '../../state/theme_mode_provider.dart';
 import '../../widgets/local_deployment_progress_view.dart';
+import 'local_version_support.dart';
 
 class LocalSourceUpdateDialog extends ConsumerStatefulWidget {
   const LocalSourceUpdateDialog({super.key, required this.profile});
@@ -27,7 +29,8 @@ class LocalSourceUpdateDialog extends ConsumerStatefulWidget {
 class _LocalSourceUpdateDialogState
     extends ConsumerState<LocalSourceUpdateDialog> {
   final _systemPythonController = TextEditingController();
-  List<SourceTagInfo> _tags = const [];
+  SourceVersionCatalog _catalog = const SourceVersionCatalog(tags: []);
+  int _versionFieldGeneration = 0;
   SourceChannel _channel = SourceChannel.stable;
   bool _loading = true;
   bool _updating = false;
@@ -73,20 +76,25 @@ class _LocalSourceUpdateDialogState
       final store = ref.read(settingsStoreProvider);
       final localSettings = await store.loadLocalStorageSettings();
       final network = await store.loadNetworkSettings();
-      final allTags = await ref
+      final catalog = await ref
           .read(sourceRepositoryProvider)
-          .listTags(network: network);
+          .listVersions(network: network);
       if (!mounted) return;
-      final preferred = preferredTagForChannel(
-        allTags,
-        localSettings.sourceChannel,
-      );
+      final current = _selectedTag;
+      final selected =
+          current != null &&
+              _selectionAvailableFor(catalog, _runtimeMode, current)
+          ? current
+          : _defaultSelectionFor(
+              catalog,
+              localSettings.sourceChannel,
+              _runtimeMode,
+            );
       setState(() {
         _loading = false;
         _channel = localSettings.sourceChannel;
-        _tags = allTags;
-        _selectedTag =
-            preferred?.name ?? (allTags.isNotEmpty ? allTags.first.name : null);
+        _catalog = catalog;
+        _selectedTag = selected;
       });
     } catch (error) {
       if (!mounted) return;
@@ -96,6 +104,58 @@ class _LocalSourceUpdateDialogState
         _error = l10n.localUpdateFailed('$error');
       });
     }
+  }
+
+  bool get _currentIsRolling => widget.profile.local?.isRollingVersion == true;
+
+  bool _selectionAvailableFor(
+    SourceVersionCatalog catalog,
+    LocalRuntimeMode mode,
+    String value,
+  ) {
+    if (value == rollingVersionId) {
+      return mode == LocalRuntimeMode.source && catalog.rolling != null;
+    }
+    return catalog.tags.any((tag) => tag.name == value);
+  }
+
+  String? _defaultSelectionFor(
+    SourceVersionCatalog catalog,
+    SourceChannel channel,
+    LocalRuntimeMode mode,
+  ) {
+    var selected = _currentIsRolling && catalog.rolling != null
+        ? rollingVersionId
+        : preferredVersionOrFallback(catalog, channel);
+    if (mode == LocalRuntimeMode.release &&
+        isRollingSelectionValue(selected ?? '')) {
+      selected =
+          preferredTagForChannel(catalog.tags, SourceChannel.stable)?.name ??
+          (catalog.tags.isNotEmpty ? catalog.tags.first.name : null);
+    }
+    return selected;
+  }
+
+  bool get _pythonChanged {
+    if (_runtimeMode == LocalRuntimeMode.release || usesAndroidLocalRuntime) {
+      return false;
+    }
+    final current = widget.profile.local?.python.trim() ?? '';
+    final selection = _useSystemPython
+        ? _systemPythonController.text.trim()
+        : managedPythonTag(_managedPython);
+    return selection != current;
+  }
+
+  bool get _isNoOpSelection {
+    final config = widget.profile.local;
+    if (config == null || !config.isRollingVersion) return false;
+    final head = _catalog.rolling;
+    if (_selectedTag != rollingVersionId || head == null) return false;
+    if (config.commitSha != head.commitSha) return false;
+    final currentMode =
+        widget.profile.local?.runtimeMode ?? LocalRuntimeMode.source;
+    return !_pythonChanged && _runtimeMode == currentMode;
   }
 
   Future<void> _update() async {
@@ -124,7 +184,7 @@ class _LocalSourceUpdateDialogState
       _deploymentProgress = null;
     });
     try {
-      await ref
+      final result = await ref
           .read(localInstanceStatesProvider.notifier)
           .updateSource(
             profile: widget.profile,
@@ -138,7 +198,7 @@ class _LocalSourceUpdateDialogState
               }
             },
           );
-      if (mounted) Navigator.of(context).pop(tag);
+      if (mounted) Navigator.of(context).pop(result);
     } on LocalInstanceCancelledException {
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
@@ -163,11 +223,91 @@ class _LocalSourceUpdateDialogState
     setState(() => _cancelling = true);
   }
 
+  String _channelLabel(AppLocalizations l10n) {
+    return switch (_channel) {
+      SourceChannel.stable => l10n.sourceChannelStable,
+      SourceChannel.beta => l10n.sourceChannelBeta,
+      SourceChannel.rolling => l10n.sourceChannelRolling,
+    };
+  }
+
+  List<DropdownMenuItem<String>> _buildVersionItems(AppLocalizations l10n) {
+    final items = <DropdownMenuItem<String>>[];
+    final rolling = _catalog.rolling;
+    if (_runtimeMode == LocalRuntimeMode.source && rolling != null) {
+      items.add(
+        DropdownMenuItem(
+          value: rollingVersionId,
+          child: Text(rollingLatestItemLabel(l10n, rolling)),
+        ),
+      );
+    }
+    for (final tag in _catalog.tags) {
+      items.add(
+        DropdownMenuItem(
+          value: tag.name,
+          child: Text(
+            tag.isPrerelease
+                ? '${tag.name} · ${l10n.localBetaTagBadge}'
+                : tag.name,
+          ),
+        ),
+      );
+    }
+    return items;
+  }
+
+  List<Widget> _buildVersionNotices(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) {
+    final widgets = <Widget>[];
+    if (_catalog.rollingError != null) {
+      widgets.add(
+        buildRollingErrorRow(
+          context,
+          detail: _catalog.rollingError!,
+          onRetry: _updating ? null : _load,
+        ),
+      );
+    }
+    final head = _catalog.rolling;
+    if (_selectedTag == rollingVersionId &&
+        head != null &&
+        _runtimeMode == LocalRuntimeMode.source) {
+      final currentCommit = widget.profile.local?.commitSha?.trim() ?? '';
+      if (_currentIsRolling && currentCommit.isNotEmpty) {
+        if (currentCommit == head.commitSha) {
+          widgets.add(buildRollingHint(context, l10n.localRollingUpToDate));
+        } else {
+          widgets.add(
+            buildRollingHint(
+              context,
+              l10n.localRollingUpdateAvailable(
+                shortCommitSha(currentCommit),
+                head.shortSha,
+              ),
+            ),
+          );
+        }
+      } else {
+        widgets.add(buildRollingHint(context, l10n.localRollingVersionHint));
+      }
+    }
+    return widgets;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final currentTag = widget.profile.local?.tag ?? '';
+    final currentCommitSha = widget.profile.local?.commitSha;
+    final currentLabel = localVersionDisplayLabel(
+      l10n,
+      tag: currentTag,
+      commitSha: currentCommitSha,
+    );
     final currentMode =
         widget.profile.local?.runtimeMode ?? LocalRuntimeMode.source;
     final description = usesAndroidLocalRuntime
@@ -177,6 +317,7 @@ class _LocalSourceUpdateDialogState
         : _runtimeMode == LocalRuntimeMode.release
         ? l10n.localUpdateReleaseDescription
         : l10n.localUpdateSourceDescription;
+    final versionItems = _buildVersionItems(l10n);
     return AlertDialog(
       title: Text(l10n.localUpdateSourceTitle(widget.profile.name)),
       content: SizedBox(
@@ -194,43 +335,37 @@ class _LocalSourceUpdateDialogState
                     Text(description, style: theme.textTheme.bodySmall),
                     const SizedBox(height: 8),
                     Text(
-                      l10n.localCurrentTag(currentTag),
+                      l10n.localCurrentTag(currentLabel),
                       style: theme.textTheme.bodySmall,
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      _channel == SourceChannel.beta
-                          ? l10n.sourceChannelBeta
-                          : l10n.sourceChannelStable,
+                      _channelLabel(l10n),
                       style: theme.textTheme.labelSmall,
                     ),
                     const SizedBox(height: 12),
-                    if (_tags.isEmpty && _error == null)
+                    if (versionItems.isEmpty && _catalog.rollingError == null)
                       Text(l10n.localUpdateNoTags)
-                    else if (_tags.isNotEmpty)
-                      DropdownButtonFormField<String>(
+                    else if (versionItems.isNotEmpty)
+                      KeyedSubtree(
                         key: const Key('local-update-tag-dropdown'),
-                        initialValue: _selectedTag,
-                        isExpanded: true,
-                        style: theme.textTheme.bodyLarge,
-                        decoration: InputDecoration(
-                          labelText: l10n.localTagLabel,
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey(
+                            'local-update-version-$_versionFieldGeneration',
+                          ),
+                          initialValue: _selectedTag,
+                          isExpanded: true,
+                          style: theme.textTheme.bodyLarge,
+                          decoration: InputDecoration(
+                            labelText: l10n.localTagLabel,
+                          ),
+                          items: versionItems,
+                          onChanged: _updating
+                              ? null
+                              : (value) => setState(() => _selectedTag = value),
                         ),
-                        items: [
-                          for (final tag in _tags)
-                            DropdownMenuItem(
-                              value: tag.name,
-                              child: Text(
-                                tag.isPrerelease
-                                    ? '${tag.name} · ${l10n.localBetaTagBadge}'
-                                    : tag.name,
-                              ),
-                            ),
-                        ],
-                        onChanged: _updating
-                            ? null
-                            : (value) => setState(() => _selectedTag = value),
                       ),
+                    ..._buildVersionNotices(context, l10n),
                     const SizedBox(height: 12),
                     if (localReleaseAssetsSupported &&
                         !usesAndroidLocalRuntime) ...[
@@ -255,9 +390,21 @@ class _LocalSourceUpdateDialogState
                         onChanged: _updating
                             ? null
                             : (value) {
-                                if (value != null) {
-                                  setState(() => _runtimeMode = value);
-                                }
+                                if (value == null) return;
+                                setState(() {
+                                  _runtimeMode = value;
+                                  if (value == LocalRuntimeMode.release &&
+                                      isRollingSelectionValue(
+                                        _selectedTag ?? '',
+                                      )) {
+                                    _selectedTag = _defaultSelectionFor(
+                                      _catalog,
+                                      SourceChannel.stable,
+                                      LocalRuntimeMode.release,
+                                    );
+                                    _versionFieldGeneration++;
+                                  }
+                                });
                               },
                       ),
                       const SizedBox(height: 8),
@@ -357,7 +504,8 @@ class _LocalSourceUpdateDialogState
               : Text(l10n.cancel),
         ),
         FilledButton(
-          onPressed: _loading || _updating || _selectedTag == null
+          onPressed:
+              _loading || _updating || _selectedTag == null || _isNoOpSelection
               ? null
               : _update,
           child: _updating

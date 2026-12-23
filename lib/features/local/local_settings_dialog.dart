@@ -269,6 +269,10 @@ class _LocalSettingsDialogState extends ConsumerState<LocalSettingsDialog> {
                                 value: SourceChannel.beta,
                                 child: Text(l10n.sourceChannelBeta),
                               ),
+                              DropdownMenuItem(
+                                value: SourceChannel.rolling,
+                                child: Text(l10n.sourceChannelRolling),
+                              ),
                             ],
                             onChanged: _saving
                                 ? null
