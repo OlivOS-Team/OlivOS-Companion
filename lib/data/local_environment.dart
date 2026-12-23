@@ -154,15 +154,89 @@ Map<String, String> buildSourceInstanceEnvironment({
 }
 
 /// Extras passed to `uv pip install` / `pip install` for a source tree.
-List<String> dependencyExtrasForPlatform({required bool isWindows}) {
-  return isWindows ? const ['win', 'extend'] : const ['extend'];
+///
+/// Older OlivOS snapshots declare Windows-only packages (pywin32) through a
+/// `win` extra. Newer snapshots merge platform dependencies into the base
+/// dependency list with environment markers, so only `extend` is needed.
+/// Unreadable or unrecognized manifests keep the legacy `win` extra so older
+/// snapshots and their existing `.deps.json` markers keep working.
+List<String> dependencyExtrasForSource({
+  required String sourceDir,
+  required bool isWindows,
+}) {
+  if (!isWindows) return const ['extend'];
+  return _sourceUsesMergedDependencyMatrix(sourceDir)
+      ? const ['extend']
+      : const ['win', 'extend'];
 }
 
 /// Builds the requirement specifier for installing an OlivOS source tree,
-/// e.g. `D:\...\sources\1.0.8-beta.10[win,extend]`.
-String buildSourceRequirement(String sourceDir, {required bool isWindows}) {
-  final extras = dependencyExtrasForPlatform(isWindows: isWindows);
+/// e.g. `D:\...\sources\1.0.8-beta.10[win,extend]` or
+/// `/opt/.../sources/main@abc1234[extend]`.
+String buildSourceRequirement(
+  String sourceDir, {
+  required List<String> extras,
+}) {
   return '$sourceDir[${extras.join(',')}]';
+}
+
+bool _sourceUsesMergedDependencyMatrix(String sourceDir) {
+  try {
+    final manifest = File(p.join(sourceDir, 'pyproject.toml'));
+    if (!manifest.existsSync()) return false;
+    final content = manifest.readAsStringSync();
+    if (content.trim().isEmpty) return false;
+    return _pyprojectMergesPlatformDependencies(content);
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Returns true only for manifests that declare pywin32 in the base
+/// `[project]` dependencies list and no longer define a `win` extra.
+bool _pyprojectMergesPlatformDependencies(String content) {
+  var section = '';
+  var inProjectDependencies = false;
+  var hasWinExtra = false;
+  var hasPywin32Dependency = false;
+  for (final rawLine in content.split(RegExp(r'\r?\n'))) {
+    final line = rawLine.trim();
+    if (line.isEmpty || line.startsWith('#')) continue;
+    if (line.startsWith('[') && line.endsWith(']')) {
+      section = line.substring(1, line.length - 1).trim();
+      inProjectDependencies = false;
+      continue;
+    }
+    if (section == 'project.optional-dependencies') {
+      if (RegExp(r'''^(?:win|"win"|'win')\s*=''').hasMatch(line)) {
+        hasWinExtra = true;
+      }
+      continue;
+    }
+    if (section != 'project') continue;
+    if (!inProjectDependencies) {
+      final start = RegExp(r'^dependencies\s*=\s*\[').firstMatch(line);
+      if (start == null) continue;
+      inProjectDependencies = true;
+      final rest = line.substring(start.end);
+      if (_dependencyListContainsPywin32(rest)) {
+        hasPywin32Dependency = true;
+      }
+      if (rest.contains(']')) inProjectDependencies = false;
+    } else {
+      if (_dependencyListContainsPywin32(line)) {
+        hasPywin32Dependency = true;
+      }
+      if (RegExp(r'^\]\s*(?:#.*)?$').hasMatch(line)) {
+        inProjectDependencies = false;
+      }
+    }
+  }
+  return !hasWinExtra && hasPywin32Dependency;
+}
+
+bool _dependencyListContainsPywin32(String line) {
+  return RegExp(r'''["']pywin32(?![-A-Za-z0-9_])''').hasMatch(line);
 }
 
 const defaultManagedPythonVersion = '3.11';

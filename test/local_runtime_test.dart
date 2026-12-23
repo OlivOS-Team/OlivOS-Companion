@@ -673,4 +673,104 @@ void main() {
     expect(await directorySizeBytes(temp), 5);
     expect(await directorySizeBytes(Directory(p.join(temp.path, 'none'))), 0);
   });
+
+  test('Windows 源码按 pyproject 格式选择依赖 extras 并写入标记', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-runtime-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+
+    final merged = LocalInstancePaths(
+      LocalInstanceConfig(
+        tag: '1.0.9',
+        sourceDir: p.join(temp.path, 'sources', '1.0.9'),
+        instanceDir: p.join(temp.path, 'instances', 'local-merged'),
+        port: 20480,
+        python: LocalInstanceConfig.defaultPython,
+      ),
+    );
+    await Directory(merged.config.sourceDir).create(recursive: true);
+    await File(p.join(merged.config.sourceDir, 'pyproject.toml'))
+        .writeAsString('''
+[project]
+name = "olivos"
+dependencies = [
+    "pywin32; sys_platform == 'win32' and platform_python_implementation != 'PyPy'",
+]
+
+[project.optional-dependencies]
+extend = []
+''');
+    await File(merged.pythonExecutable(isWindows: true))
+        .create(recursive: true);
+
+    final legacy = LocalInstancePaths(
+      LocalInstanceConfig(
+        tag: '1.0.8-beta.11',
+        sourceDir: p.join(temp.path, 'sources', '1.0.8-beta.11'),
+        instanceDir: p.join(temp.path, 'instances', 'local-legacy'),
+        port: 20481,
+        python: LocalInstanceConfig.defaultPython,
+      ),
+    );
+    await Directory(legacy.config.sourceDir).create(recursive: true);
+    await File(p.join(legacy.config.sourceDir, 'pyproject.toml'))
+        .writeAsString('''
+[project]
+name = "olivos"
+dependencies = ["Flask"]
+
+[project.optional-dependencies]
+win = ["pywin32"]
+extend = []
+''');
+    await File(legacy.pythonExecutable(isWindows: true))
+        .create(recursive: true);
+
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: true,
+      isMacOS: false,
+      abi: Abi.windowsX64,
+      uvExecutableOverride: '/fake/uv',
+      executor: (command) async {
+        commands.add(command);
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: merged,
+      config: merged.config,
+      directories: directories,
+    );
+    expect(commands, hasLength(1));
+    expect(commands.single.arguments.last, endsWith('[extend]'));
+    expect(commands.single.arguments.last, isNot(endsWith('[win,extend]')));
+    final mergedMarker = jsonDecode(
+      await File(p.join(merged.venvDirectory, '.deps.json')).readAsString(),
+    );
+    expect(mergedMarker['requirement'], '${merged.config.sourceDir}[extend]');
+
+    await runtime.prepareEnvironment(
+      paths: legacy,
+      config: legacy.config,
+      directories: directories,
+    );
+    expect(commands, hasLength(2));
+    expect(commands.last.arguments.last, endsWith('[win,extend]'));
+    final legacyMarker = jsonDecode(
+      await File(p.join(legacy.venvDirectory, '.deps.json')).readAsString(),
+    );
+    expect(
+      legacyMarker['requirement'],
+      '${legacy.config.sourceDir}[win,extend]',
+    );
+
+    await runtime.prepareEnvironment(
+      paths: legacy,
+      config: legacy.config,
+      directories: directories,
+    );
+    expect(commands, hasLength(2));
+  });
 }

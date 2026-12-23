@@ -204,17 +204,86 @@ void main() {
     await cleanupMeiTempDirectories(p.join(temp.path, 'missing'));
   });
 
-  test('各平台依赖组合与 Python 选择解析', () {
-    expect(dependencyExtrasForPlatform(isWindows: true), ['win', 'extend']);
-    expect(dependencyExtrasForPlatform(isWindows: false), ['extend']);
+  test('源码依赖 extras 按 pyproject 格式区分新旧版本', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-env-');
+    addTearDown(() => temp.delete(recursive: true));
+
+    final merged = Directory(p.join(temp.path, 'merged'));
+    await merged.create(recursive: true);
+    await File(p.join(merged.path, 'pyproject.toml')).writeAsString('''
+[project]
+name = "olivos"
+dependencies = [
+    "Flask",
+    "pywin32; sys_platform == 'win32' and platform_python_implementation != 'PyPy'",
+    "pywin32-ctypes; sys_platform == 'win32' and platform_python_implementation == 'PyPy'",
+]
+
+[project.optional-dependencies]
+extend = [
+    "lxml",
+]
+''');
+    expect(dependencyExtrasForSource(sourceDir: merged.path, isWindows: true), [
+      'extend',
+    ]);
     expect(
-      buildSourceRequirement(r'D:\src\1.0.8-beta.10', isWindows: true),
-      r'D:\src\1.0.8-beta.10[win,extend]',
+      dependencyExtrasForSource(sourceDir: merged.path, isWindows: false),
+      ['extend'],
     );
     expect(
-      buildSourceRequirement('/opt/src/1.0.8-beta.10', isWindows: false),
-      '/opt/src/1.0.8-beta.10[extend]',
+      buildSourceRequirement(merged.path, extras: const ['extend']),
+      '${merged.path}[extend]',
     );
+
+    final legacy = Directory(p.join(temp.path, 'legacy'));
+    await legacy.create(recursive: true);
+    await File(p.join(legacy.path, 'pyproject.toml')).writeAsString('''
+[project]
+name = "olivos"
+dependencies = [
+    "Flask",
+]
+
+[project.optional-dependencies]
+win = [
+    "pywin32",
+]
+extend = [
+    "lxml",
+]
+''');
+    expect(dependencyExtrasForSource(sourceDir: legacy.path, isWindows: true), [
+      'win',
+      'extend',
+    ]);
+    expect(
+      dependencyExtrasForSource(sourceDir: legacy.path, isWindows: false),
+      ['extend'],
+    );
+    expect(
+      buildSourceRequirement(legacy.path, extras: const ['win', 'extend']),
+      '${legacy.path}[win,extend]',
+    );
+
+    final missing = Directory(p.join(temp.path, 'missing'));
+    await missing.create(recursive: true);
+    expect(
+      dependencyExtrasForSource(sourceDir: missing.path, isWindows: true),
+      ['win', 'extend'],
+    );
+
+    final unrecognized = Directory(p.join(temp.path, 'unrecognized'));
+    await unrecognized.create(recursive: true);
+    await File(p.join(unrecognized.path, 'pyproject.toml'))
+        .writeAsString('test');
+    expect(
+      dependencyExtrasForSource(sourceDir: unrecognized.path, isWindows: true),
+      ['win', 'extend'],
+    );
+  });
+
+  test('Python 选择解析', () {
     expect(managedPythonTag('3.11'), 'managed:3.11');
     expect(managedPythonVersion('managed:3.12'), '3.12');
     expect(managedPythonVersion('managed:'), isNull);

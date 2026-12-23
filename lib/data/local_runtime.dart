@@ -101,8 +101,13 @@ class LocalRuntimeManager {
         : config.python.trim();
     final managedVersion = managedPythonVersion(selection);
     final venvExists = await File(venvPython).exists();
+    final sourceExtras = dependencyExtrasForSource(
+      sourceDir: config.sourceDir,
+      isWindows: _isWindows,
+    );
     final depsReady =
-        !forceDependencies && await _depsMarkerCurrent(paths, config);
+        !forceDependencies &&
+        await _depsMarkerCurrent(paths, config, sourceExtras);
 
     String? uv;
     if (!venvExists || !depsReady) {
@@ -236,6 +241,7 @@ class LocalRuntimeManager {
         venvPython: venvPython,
         env: env,
         uv: uv!,
+        sourceExtras: sourceExtras,
         cancellation: cancellation,
       );
       cancellation?.throwIfCancelled();
@@ -256,12 +262,13 @@ class LocalRuntimeManager {
   Future<bool> _depsMarkerCurrent(
     LocalInstancePaths paths,
     LocalInstanceConfig config,
+    List<String> sourceExtras,
   ) async {
     final markerFile = File(p.join(paths.venvDirectory, '.deps.json'));
     if (!await markerFile.exists()) return false;
     final requirement = buildSourceRequirement(
       config.sourceDir,
-      isWindows: _isWindows,
+      extras: sourceExtras,
     );
     try {
       final decoded = jsonDecode(await markerFile.readAsString());
@@ -837,13 +844,14 @@ class LocalRuntimeManager {
     required String venvPython,
     required Map<String, String> env,
     required String uv,
+    required List<String> sourceExtras,
     LocalOperationCancellation? cancellation,
   }) async {
     cancellation?.throwIfCancelled();
     final markerFile = File(p.join(paths.venvDirectory, '.deps.json'));
     final requirement = buildSourceRequirement(
       config.sourceDir,
-      isWindows: _isWindows,
+      extras: sourceExtras,
     );
     // setuptools/uv builds the project in place (egg-info/build), so install
     // from a temporary copy to keep the shared source snapshot pristine.
@@ -862,7 +870,7 @@ class LocalRuntimeManager {
           'install',
           '--python',
           venvPython,
-          buildSourceRequirement(buildCopy.path, isWindows: _isWindows),
+          buildSourceRequirement(buildCopy.path, extras: sourceExtras),
         ],
         env: env,
         cancellation: cancellation,
