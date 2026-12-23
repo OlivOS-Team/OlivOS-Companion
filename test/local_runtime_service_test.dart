@@ -350,6 +350,15 @@ void main() {
     expect(updated.snapshot, isNull);
     expect(updated.profile.local?.tag, '1.0.9');
     expect(updated.releaseExecutable?.tag, '1.0.9');
+    expect(updated.unchanged, isFalse);
+
+    fake.updateUnchanged = true;
+    final noop = await client.updateInstanceSource(
+      profile: updated.profile,
+      tag: '1.0.9',
+      runtimeMode: LocalRuntimeMode.release,
+    );
+    expect(noop.unchanged, isTrue);
   });
 
   test('运行时服务支持数据包检查、导出与导入 RPC', () async {
@@ -616,6 +625,7 @@ void main() {
 class _FakeReleaseLocalService extends _FakeLocalService {
   LocalRuntimeMode? lastRuntimeMode;
   LocalRuntimeMode? lastUpdateRuntimeMode;
+  bool updateUnchanged = false;
 
   @override
   Future<LocalInstanceCreation> createInstance({
@@ -687,6 +697,7 @@ class _FakeReleaseLocalService extends _FakeLocalService {
         executablePath: r'D:\inst\runtime\OlivOS.exe',
       ),
       wasRunning: false,
+      unchanged: updateUnchanged,
     );
   }
 }

@@ -76,6 +76,53 @@ Future<String> _writeZip(
 }
 
 void main() {
+  test('滚动实例导出清单记录 commitSha，旧清单缺少时兼容为空', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-archive-main-');
+    addTearDown(() async {
+      if (await temp.exists()) await temp.delete(recursive: true);
+    });
+    const commitSha = '0123456789abcdef0123456789abcdef01234567';
+    final instanceDir = p.join(temp.path, 'instances', 'main-1');
+    await _writeFile(p.join(instanceDir, 'data', 'conf', 'config.json'), '{}');
+    final profile = InstanceProfile(
+      id: 'main-1',
+      name: 'main 实例',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: 'main',
+        commitSha: commitSha,
+        sourceDir: '/sources/main@$commitSha',
+        instanceDir: instanceDir,
+        port: 20480,
+      ),
+    );
+    final destination = p.join(temp.path, 'out', 'main.zip');
+    final archive = const LocalInstanceDataArchive();
+    final result = await archive.exportInstanceData(
+      profile: profile,
+      destinationPath: destination,
+    );
+    expect(result.manifest.tag, 'main');
+    expect(result.manifest.commitSha, commitSha);
+
+    final info = await archive.inspectArchive(archivePath: destination);
+    expect(info.manifest.tag, 'main');
+    expect(info.manifest.commitSha, commitSha);
+
+    final legacy = LocalInstanceArchiveManifest.fromJson(<String, dynamic>{
+      'format': localInstanceArchiveFormat,
+      'version': 1,
+      'createdAt': '2026-12-21T00:00:00Z',
+      'tag': '1.0.8-beta.10',
+      'runtimeMode': 'source',
+      'includedRoots': ['conf', 'plugin', 'data'],
+      'excludedPaths': <String>[],
+    });
+    expect(legacy.commitSha, isNull);
+    expect(legacy.toJson().containsKey('commitSha'), isFalse);
+  });
+
   test('导出仅包含核心运行数据并生成清单，排除了认证与缓存日志', () async {
     final temp = await Directory.systemTemp.createTemp('olivos-archive-');
     addTearDown(() async {

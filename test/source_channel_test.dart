@@ -3,6 +3,12 @@ import 'package:olivos_companion/core/source_channel.dart';
 import 'package:olivos_companion/data/source_repository.dart';
 import 'package:olivos_companion/models/local_storage_settings.dart';
 
+const _rollingHead = SourceBranchHead(
+  branch: 'main',
+  commitSha: '0123456789abcdef0123456789abcdef01234567',
+  treeSha: 'tree',
+);
+
 void main() {
   const tags = <SourceTagInfo>[
     SourceTagInfo(name: '1.0.8-beta.10'),
@@ -57,5 +63,42 @@ void main() {
     expect(restored.autoCheckUpdates, isFalse);
     expect(const LocalStorageSettings().sourceChannel, SourceChannel.stable);
     expect(const LocalStorageSettings().autoCheckUpdates, isTrue);
+  });
+
+  test('rolling 渠道优先 main 并在不可用时回退 tag', () {
+    const catalog = SourceVersionCatalog(tags: tags, rolling: _rollingHead);
+    expect(preferredVersionForChannel(catalog, SourceChannel.rolling), 'main');
+    expect(preferredVersionOrFallback(catalog, SourceChannel.rolling), 'main');
+    expect(
+      preferredVersionForChannel(
+        const SourceVersionCatalog(tags: tags),
+        SourceChannel.rolling,
+      ),
+      isNull,
+    );
+    expect(
+      preferredVersionOrFallback(
+        const SourceVersionCatalog(tags: tags),
+        SourceChannel.rolling,
+      ),
+      '1.0.8',
+    );
+
+    final restored = LocalStorageSettings.fromJson(<String, dynamic>{
+      'sourceChannel': 'rolling',
+    });
+    expect(restored.sourceChannel, SourceChannel.rolling);
+    expect(
+      LocalStorageSettings.fromJson(<String, dynamic>{
+        'sourceChannel': 'unknown',
+      }).sourceChannel,
+      SourceChannel.stable,
+    );
+    expect(preferredTagForChannel(tags, SourceChannel.rolling), isNull);
+    expect(preferredVersionOrFallback(catalog, SourceChannel.stable), '1.0.8');
+    expect(
+      preferredVersionOrFallback(catalog, SourceChannel.beta),
+      '1.0.8-beta.10',
+    );
   });
 }

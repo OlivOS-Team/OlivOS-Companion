@@ -514,6 +514,7 @@ class LocalInstanceServiceClient extends LocalInstanceService {
           : decodeSourceSnapshot(map['snapshot']),
       releaseExecutable: decodeReleaseExecutableInfo(map['releaseExecutable']),
       wasRunning: map['wasRunning'] == true,
+      unchanged: map['unchanged'] == true,
     );
   }
 

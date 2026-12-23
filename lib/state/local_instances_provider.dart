@@ -132,7 +132,7 @@ class LocalInstanceStatesNotifier
   Future<void> stop(String instanceId) =>
       ref.read(localInstanceServiceProvider).stopInstance(instanceId);
 
-  Future<void> updateSource({
+  Future<LocalInstanceUpdateResult> updateSource({
     required InstanceProfile profile,
     required String tag,
     String? pythonSelection,
@@ -152,6 +152,32 @@ class LocalInstanceStatesNotifier
     await ref
         .read(instancesProvider.notifier)
         .addPreparedProfile(profile: result.profile);
+    if (profile.local?.isRollingVersion == true ||
+        result.profile.local?.isRollingVersion == true) {
+      _scheduleRollingCleanup(
+        service,
+        keepDirectory: result.profile.local?.sourceDir,
+      );
+    }
+    return result;
+  }
+
+  void _scheduleRollingCleanup(
+    LocalInstanceService service, {
+    String? keepDirectory,
+  }) {
+    final profiles =
+        ref.read(instancesProvider).value ?? const <InstanceProfile>[];
+    unawaited(() async {
+      try {
+        await service.cleanupRollingSnapshots(
+          profiles: profiles,
+          keepDirectory: keepDirectory,
+        );
+      } catch (_) {
+        // Cleanup is best-effort and must not fail the operation.
+      }
+    }());
   }
 
   Future<void> stopAll() => ref.read(localInstanceServiceProvider).stopAll();
@@ -225,6 +251,12 @@ class LocalInstanceStatesNotifier
           profile: creation.profile,
           password: creation.password,
         );
+    if (creation.profile.local?.isRollingVersion == true) {
+      _scheduleRollingCleanup(
+        service,
+        keepDirectory: creation.profile.local?.sourceDir,
+      );
+    }
     return creation;
   }
 }

@@ -159,4 +159,35 @@ void main() {
     expect(cleared.executablePath, isNull);
     expect(config.executablePath, '/inst/runtime/OlivOS');
   });
+
+  test('滚动版本配置可往返序列化并支持清空 commitSha', () {
+    const config = LocalInstanceConfig(
+      tag: 'main',
+      commitSha: '0123456789abcdef0123456789abcdef01234567',
+      sourceDir: '/sources/main@0123456789abcdef0123456789abcdef01234567',
+      instanceDir: '/inst/main',
+      port: 20480,
+    );
+    expect(config.isRollingVersion, isTrue);
+
+    final restored = LocalInstanceConfig.fromJson(
+      Map<String, dynamic>.from(config.toJson()),
+    );
+    expect(restored.tag, 'main');
+    expect(restored.commitSha, '0123456789abcdef0123456789abcdef01234567');
+    expect(restored.isRollingVersion, isTrue);
+
+    final cleared = restored.copyWith(tag: '1.0.8', commitSha: null);
+    expect(cleared.commitSha, isNull);
+    expect(cleared.toJson().containsKey('commitSha'), isFalse);
+
+    final legacy = LocalInstanceConfig.fromJson(<String, dynamic>{
+      'tag': 'main',
+      'sourceDir': '/sources/main@sha',
+      'instanceDir': '/inst/main',
+      'port': 20480,
+    });
+    expect(legacy.commitSha, isNull);
+    expect(legacy.isRollingVersion, isTrue);
+  });
 }

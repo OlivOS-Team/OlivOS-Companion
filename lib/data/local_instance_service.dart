@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../core/local_instance_paths.dart';
 import '../core/local_paths.dart';
 import '../core/platform_capabilities.dart';
+import '../core/source_version.dart';
 import '../models/instance_profile.dart';
 import '../models/local_deployment_progress.dart';
 import '../models/local_storage_settings.dart';
@@ -44,12 +45,16 @@ class LocalInstanceUpdateResult {
     this.snapshot,
     this.releaseExecutable,
     required this.wasRunning,
+    this.unchanged = false,
   });
 
   final InstanceProfile profile;
   final SourceSnapshot? snapshot;
   final ReleaseExecutableInfo? releaseExecutable;
   final bool wasRunning;
+
+  /// True when the requested version is already installed and nothing changed.
+  final bool unchanged;
 }
 
 /// High-level orchestration for creating and running local OlivOS instances.
@@ -119,6 +124,9 @@ class LocalInstanceService {
     cancellation?.throwIfCancelled();
     if (!localInstancesSupported) {
       throw const LocalInstanceException('当前版本或平台不支持本地 OlivOS 实例');
+    }
+    if (runtimeMode == LocalRuntimeMode.release && isRollingVersionTag(tag)) {
+      throw const LocalInstanceException('main 分支滚动版本仅支持源码运行方式');
     }
     if (runtimeMode == LocalRuntimeMode.release &&
         !localReleaseAssetsSupported) {
@@ -202,6 +210,7 @@ class LocalInstanceService {
       );
       final config = LocalInstanceConfig(
         tag: snapshot.tag,
+        commitSha: snapshot.tag == rollingVersionId ? snapshot.commitSha : null,
         sourceDir: snapshot.directory,
         instanceDir: selectedInstanceDir,
         port: chosenPort,
@@ -291,6 +300,9 @@ class LocalInstanceService {
     final config = profile.local;
     if (config == null) {
       throw const LocalInstanceException('实例缺少本地配置');
+    }
+    if (config.isRelease && isRollingVersionTag(config.tag)) {
+      throw const LocalInstanceException('main 分支滚动版本仅支持源码运行方式');
     }
     final operationCancellation = cancellation ?? LocalOperationCancellation();
     final operationDone = Completer<void>();
@@ -565,6 +577,10 @@ class LocalInstanceService {
     if (trimmedTag.isEmpty) {
       throw const LocalInstanceException('版本 tag 不能为空');
     }
+    final isRollingRequest = isRollingVersionTag(trimmedTag);
+    if (targetMode == LocalRuntimeMode.release && isRollingRequest) {
+      throw const LocalInstanceException('main 分支滚动版本仅支持源码运行方式');
+    }
     if (targetMode == LocalRuntimeMode.release &&
         !localReleaseAssetsSupported) {
       throw const LocalInstanceException('当前平台不支持发布成品运行方式');
@@ -601,12 +617,38 @@ class LocalInstanceService {
     try {
       final state = _runtime.stateOf(profile.id);
       final wasRunning = state.isRunning;
+      SourceBranchHead? rollingHead;
+      if (isRollingRequest) {
+        rollingHead = await _sourceRepository.getBranchHead(
+          branch: rollingBranchName,
+          network: context.network,
+          cancellation: cancellation,
+        );
+        cancellation?.throwIfCancelled();
+        final sameCommit =
+            context.config.isRollingVersion &&
+            context.config.commitSha == rollingHead.commitSha;
+        final pythonChanged = newPython != context.config.python;
+        final modeChanged = context.config.isRelease;
+        if (sameCommit && !pythonChanged && !modeChanged) {
+          tracker.complete(
+            LocalDeploymentStep.downloadSource,
+            detail: rollingHead.shortSha,
+          );
+          return LocalInstanceUpdateResult(
+            profile: profile,
+            wasRunning: wasRunning,
+            unchanged: true,
+          );
+        }
+      }
       if (targetMode == LocalRuntimeMode.release) {
         final targetBaseConfig = context.config.copyWith(
           runtimeMode: LocalRuntimeMode.release,
           tag: trimmedTag,
           sourceDir: '',
           executablePath: null,
+          commitSha: null,
         );
         final executable = await _releaseAssets.ensureExecutable(
           tag: trimmedTag,
@@ -632,6 +674,7 @@ class LocalInstanceService {
           tag: executable.tag,
           sourceDir: '',
           executablePath: executable.executablePath,
+          commitSha: null,
         );
         final newProfile = profile.copyWith(local: newConfig);
         if (!context.config.isRelease) {
@@ -656,6 +699,7 @@ class LocalInstanceService {
         network: context.network,
         progress: tracker,
         cancellation: cancellation,
+        resolvedRollingHead: isRollingRequest ? rollingHead : null,
       );
       cancellation?.throwIfCancelled();
       tracker.complete(
@@ -666,6 +710,7 @@ class LocalInstanceService {
         runtimeMode: LocalRuntimeMode.source,
         tag: snapshot.tag,
         sourceDir: snapshot.directory,
+        commitSha: snapshot.tag == rollingVersionId ? snapshot.commitSha : null,
         python: newPython,
         executablePath: null,
       );
@@ -707,6 +752,30 @@ class LocalInstanceService {
     } catch (error) {
       tracker.failActive(detail: '$error');
       rethrow;
+    }
+  }
+
+  /// Best-effort cleanup of unreferenced rolling snapshots.
+  Future<void> cleanupRollingSnapshots({
+    required Iterable<InstanceProfile> profiles,
+    String? keepDirectory,
+  }) async {
+    try {
+      final localStorage = await _settingsStore.loadLocalStorageSettings();
+      final directories = await _directoriesResolver(localStorage);
+      final keep = <String>{};
+      for (final profile in profiles) {
+        final sourceDir = profile.local?.sourceDir.trim() ?? '';
+        if (sourceDir.isNotEmpty) keep.add(sourceDir);
+      }
+      final trimmedKeepDirectory = keepDirectory?.trim() ?? '';
+      if (trimmedKeepDirectory.isNotEmpty) keep.add(trimmedKeepDirectory);
+      await _sourceRepository.pruneRollingSnapshots(
+        directories: directories,
+        keepDirectories: keep,
+      );
+    } catch (_) {
+      // Best-effort cleanup.
     }
   }
 
@@ -811,9 +880,25 @@ class LocalInstanceService {
         !localReleaseAssetsSupported) {
       throw const LocalInstanceException('当前平台不支持发布成品运行方式');
     }
-    final chosenTag = (tag ?? info.manifest.tag).trim();
+    final String chosenSelection;
+    if (tag != null) {
+      chosenSelection = tag.trim();
+    } else {
+      final manifestTag = info.manifest.tag.trim();
+      final manifestCommit = info.manifest.commitSha?.trim() ?? '';
+      chosenSelection =
+          manifestTag == rollingVersionId && manifestCommit.isNotEmpty
+          ? rollingPinnedSelectionValue(manifestCommit)
+          : manifestTag;
+    }
+    final pinnedCommit = pinnedCommitFromSelection(chosenSelection);
+    final chosenTag = pinnedCommit != null ? rollingVersionId : chosenSelection;
     if (chosenTag.isEmpty) {
-      throw const LocalInstanceException('请选择 OlivOS 版本 tag');
+      throw const LocalInstanceException('请选择 OlivOS 版本');
+    }
+    if (chosenTag == rollingVersionId &&
+        targetMode == LocalRuntimeMode.release) {
+      throw const LocalInstanceException('main 分支滚动版本仅支持源码运行方式');
     }
     if (_usesAndroidLocalRuntime && targetMode == LocalRuntimeMode.release) {
       throw const LocalInstanceException('Android 完整版仅支持源码方式运行本地实例');
@@ -957,6 +1042,7 @@ class LocalInstanceService {
           network: network,
           progress: tracker,
           cancellation: cancellation,
+          rollingCommitSha: pinnedCommit,
         );
         cancellation?.throwIfCancelled();
         tracker.complete(
@@ -966,6 +1052,7 @@ class LocalInstanceService {
         config = stagingConfig.copyWith(
           runtimeMode: LocalRuntimeMode.source,
           tag: ensured.tag,
+          commitSha: ensured.tag == rollingVersionId ? ensured.commitSha : null,
           sourceDir: ensured.directory,
         );
         snapshot = ensured;

@@ -1,5 +1,5 @@
 /// OlivOS source release channel.
-enum SourceChannel { stable, beta }
+enum SourceChannel { stable, beta, rolling }
 
 /// User settings and overrides for local OlivOS instances.
 ///
@@ -72,9 +72,11 @@ class LocalStorageSettings {
       instancesDir: read('instancesDir'),
       runtimeDir: read('runtimeDir'),
       cacheDir: read('cacheDir'),
-      sourceChannel: json['sourceChannel'] == SourceChannel.beta.name
-          ? SourceChannel.beta
-          : SourceChannel.stable,
+      sourceChannel: switch (json['sourceChannel']) {
+        'beta' => SourceChannel.beta,
+        'rolling' => SourceChannel.rolling,
+        _ => SourceChannel.stable,
+      },
       autoCheckUpdates: json['autoCheckUpdates'] is bool
           ? json['autoCheckUpdates'] as bool
           : true,

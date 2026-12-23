@@ -414,6 +414,7 @@ class LocalRuntimeServiceHost {
                 ? null
                 : encodeReleaseExecutableInfo(result.releaseExecutable!),
             'wasRunning': result.wasRunning,
+            'unchanged': result.unchanged,
           };
         }, cancellation: cancellation);
       case 'listPackages':

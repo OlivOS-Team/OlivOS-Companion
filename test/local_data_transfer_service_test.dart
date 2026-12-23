@@ -217,6 +217,7 @@ Future<String> _writeArchive(
   Directory temp,
   String name, {
   String? tag = _tag,
+  String? commitSha,
   String runtimeMode = 'source',
   String? instanceName = '数据包实例',
   Map<String, String> files = const {},
@@ -227,6 +228,7 @@ Future<String> _writeArchive(
     'createdAt': '2026-12-21T00:00:00Z',
     'instanceName': instanceName,
     'tag': tag,
+    'commitSha': ?commitSha,
     'runtimeMode': runtimeMode,
     'includedRoots': ['conf', 'plugin', 'data'],
     'excludedPaths': <String>[],
@@ -643,6 +645,138 @@ void main() {
       throwsA(isA<LocalInstanceException>()),
     );
     expect(Directory(releaseTarget).existsSync(), isFalse);
+  });
+
+  test('importInstanceData 支持 main 固定导出 commit 与 latest main', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-transfer-main-');
+    addTearDown(() async {
+      if (await temp.exists()) await temp.delete(recursive: true);
+    });
+    const shaA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const shaB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const treeSha = 'main-tree';
+    const files = <String, String>{'OlivOS/core.py': 'ok'};
+    final archive = Archive();
+    files.forEach((path, content) {
+      archive.add(ArchiveFile.bytes('OlivOS-main/$path', utf8.encode(content)));
+    });
+    final zip = ZipEncoder().encodeBytes(archive);
+    final tree = <String, dynamic>{
+      'sha': treeSha,
+      'truncated': false,
+      'tree': [
+        for (final entry in files.entries)
+          <String, dynamic>{
+            'path': entry.key,
+            'type': 'blob',
+            'sha': _blobSha(utf8.encode(entry.value)),
+          },
+      ],
+    };
+    final requests = <Uri>[];
+    final repository = SourceRepository(
+      client: MockClient((request) async {
+        requests.add(request.url);
+        final url = request.url;
+        if (url.host == 'api.github.com') {
+          if (url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+            return http.Response(
+              jsonEncode({
+                'sha': shaB,
+                'commit': {
+                  'tree': {'sha': treeSha},
+                },
+              }),
+              200,
+            );
+          }
+          if (url.path == '/repos/OlivOS-Team/OlivOS/commits/$shaA') {
+            return http.Response(
+              jsonEncode({
+                'sha': shaA,
+                'commit': {
+                  'tree': {'sha': treeSha},
+                },
+              }),
+              200,
+            );
+          }
+          if (url.path == '/repos/OlivOS-Team/OlivOS/git/trees/$treeSha') {
+            return http.Response(jsonEncode(tree), 200);
+          }
+          return http.Response('not found', 404);
+        }
+        if (url.host == 'github.com' && url.path.endsWith('.zip')) {
+          final name = url.pathSegments.last;
+          final sha = name.substring(0, name.length - 4);
+          if (sha == shaA || sha == shaB) {
+            return http.Response.bytes(zip, 200);
+          }
+        }
+        return http.Response('not found', 404);
+      }),
+    );
+    final archivePath = await _writeArchive(
+      temp,
+      'main-data.zip',
+      tag: 'main',
+      commitSha: shaA,
+      files: {'conf/config.json': '{}'},
+    );
+    final service = LocalInstanceService(
+      settingsStore: SettingsStore(dataDirectory: temp),
+      sourceRepository: repository,
+      instanceRuntime: _MemoryRuntime(),
+      directoriesResolver: (_) async => _directories(temp),
+      portAllocator: () async => 20555,
+      isWindows: false,
+    );
+
+    final pinned = await service.importInstanceData(
+      archivePath: archivePath,
+      instanceId: 'pinned-main',
+    );
+    expect(pinned.profile.local?.tag, 'main');
+    expect(pinned.profile.local?.commitSha, shaA);
+    expect(pinned.profile.local?.isRollingVersion, isTrue);
+    expect(
+      pinned.profile.local?.sourceDir,
+      p.join(temp.path, 'sources', 'main@$shaA'),
+    );
+    expect(requests.any((uri) => uri.path.endsWith('/commits/$shaA')), isTrue);
+    expect(requests.any((uri) => uri.path.endsWith('/commits/main')), isFalse);
+
+    requests.clear();
+    final latest = await service.importInstanceData(
+      archivePath: archivePath,
+      instanceId: 'latest-main',
+      tag: 'main',
+    );
+    expect(latest.profile.local?.tag, 'main');
+    expect(latest.profile.local?.commitSha, shaB);
+    expect(
+      latest.profile.local?.sourceDir,
+      p.join(temp.path, 'sources', 'main@$shaB'),
+    );
+    expect(requests.any((uri) => uri.path.endsWith('/commits/main')), isTrue);
+
+    final missingArchive = await _writeArchive(
+      temp,
+      'missing-main.zip',
+      tag: 'main',
+      commitSha: 'cccccccccccccccccccccccccccccccccccccccc',
+      files: {'conf/config.json': '{}'},
+    );
+    final target = p.join(temp.path, 'instances', 'missing-main');
+    await expectLater(
+      service.importInstanceData(
+        archivePath: missingArchive,
+        instanceId: 'missing-main',
+        instanceDir: target,
+      ),
+      throwsA(isA<LocalInstanceException>()),
+    );
+    expect(Directory(target).existsSync(), isFalse);
   });
 
   test('无效数据包与不支持的操作返回明确错误', () async {

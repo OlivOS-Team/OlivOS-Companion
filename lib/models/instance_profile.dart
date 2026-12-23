@@ -1,3 +1,4 @@
+import '../core/source_version.dart';
 import '../core/url_utils.dart';
 
 /// Whether an instance points at an existing WebUI or is managed locally.
@@ -28,12 +29,19 @@ class LocalInstanceConfig {
     this.python = defaultPython,
     this.runtimeMode = LocalRuntimeMode.source,
     this.executablePath,
+    this.commitSha,
   });
 
   static const defaultPython = 'managed:3.11';
 
-  /// OlivOS source tag the instance runs, e.g. `1.0.8-beta.10`.
+  /// OlivOS version the instance runs: a tag such as `1.0.8-beta.10`, or the
+  /// reserved rolling version id `main`.
   final String tag;
+
+  /// Resolved commit for rolling versions; null for regular tag instances.
+  final String? commitSha;
+
+  bool get isRollingVersion => isRollingVersionTag(tag);
 
   /// Directory of the verified source snapshot used by this instance.
   /// Empty for release-mode instances.
@@ -64,6 +72,7 @@ class LocalInstanceConfig {
     String? python,
     LocalRuntimeMode? runtimeMode,
     Object? executablePath = _unset,
+    Object? commitSha = _unset,
   }) {
     return LocalInstanceConfig(
       tag: tag ?? this.tag,
@@ -75,6 +84,9 @@ class LocalInstanceConfig {
       executablePath: identical(executablePath, _unset)
           ? this.executablePath
           : executablePath as String?,
+      commitSha: identical(commitSha, _unset)
+          ? this.commitSha
+          : commitSha as String?,
     );
   }
 
@@ -87,6 +99,7 @@ class LocalInstanceConfig {
       'python': python,
       'runtimeMode': runtimeMode.name,
       'executablePath': ?executablePath,
+      'commitSha': ?commitSha,
     };
   }
 
@@ -98,6 +111,10 @@ class LocalInstanceConfig {
     final python = json['python'];
     final runtimeMode = LocalRuntimeMode.parse(json['runtimeMode']);
     final executablePath = json['executablePath'];
+    final rawCommitSha = json['commitSha'];
+    final commitSha = rawCommitSha is String && rawCommitSha.trim().isNotEmpty
+        ? rawCommitSha.trim()
+        : null;
     if (tag is! String || instanceDir is! String || port is! int) {
       throw const FormatException('Invalid local instance configuration');
     }
@@ -117,6 +134,7 @@ class LocalInstanceConfig {
           executablePath is String && executablePath.trim().isNotEmpty
           ? executablePath.trim()
           : null,
+      commitSha: commitSha,
     );
   }
 }

@@ -24,6 +24,88 @@ import 'package:olivos_companion/models/network_settings.dart';
 import 'package:path/path.dart' as p;
 
 const _tag = '1.0.8-beta.10';
+const _rollingA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const _rollingB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+const _rollingTree = 'main-tree';
+const _rollingKnown = <String>{_rollingA, _rollingB};
+
+MockClient _fakeRollingGitHub({
+  required List<Uri> requests,
+  required String Function() headSha,
+}) {
+  const files = <String, String>{'OlivOS/core.py': 'ok'};
+  final archive = Archive();
+  files.forEach((path, content) {
+    archive.add(ArchiveFile.bytes('OlivOS-main/$path', utf8.encode(content)));
+  });
+  final zip = ZipEncoder().encodeBytes(archive);
+  final tree = <String, dynamic>{
+    'sha': _rollingTree,
+    'truncated': false,
+    'tree': [
+      for (final entry in files.entries)
+        <String, dynamic>{
+          'path': entry.key,
+          'type': 'blob',
+          'sha': _blobSha(utf8.encode(entry.value)),
+        },
+    ],
+  };
+  return MockClient((request) async {
+    requests.add(request.url);
+    final url = request.url;
+    if (url.host == 'api.github.com') {
+      if (url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+        return http.Response(
+          jsonEncode({
+            'sha': headSha(),
+            'commit': {
+              'tree': {'sha': _rollingTree},
+            },
+          }),
+          200,
+        );
+      }
+      if (url.path.startsWith('/repos/OlivOS-Team/OlivOS/commits/')) {
+        final sha = url.pathSegments.last;
+        if (!_rollingKnown.contains(sha)) {
+          return http.Response('not found', 404);
+        }
+        return http.Response(
+          jsonEncode({
+            'sha': sha,
+            'commit': {
+              'tree': {'sha': _rollingTree},
+            },
+          }),
+          200,
+        );
+      }
+      if (url.path == '/repos/OlivOS-Team/OlivOS/git/trees/$_rollingTree') {
+        return http.Response(jsonEncode(tree), 200);
+      }
+      return http.Response('not found', 404);
+    }
+    if (url.host == 'github.com' && url.path.endsWith('.zip')) {
+      final name = url.pathSegments.last;
+      final sha = name.substring(0, name.length - 4);
+      if (_rollingKnown.contains(sha)) {
+        return http.Response.bytes(zip, 200);
+      }
+    }
+    return http.Response('not found', 404);
+  });
+}
+
+LocalDirectories _testDirectories(Directory temp) {
+  return LocalDirectories(
+    root: temp,
+    sources: Directory(p.join(temp.path, 'sources')),
+    instances: Directory(p.join(temp.path, 'instances')),
+    runtimes: Directory(p.join(temp.path, 'runtimes')),
+    cache: Directory(p.join(temp.path, 'cache')),
+  );
+}
 
 String _blobSha(List<int> bytes) {
   final header = utf8.encode('blob ${bytes.length}\u0000');
@@ -1045,5 +1127,337 @@ void main() {
   test('localDirectoryCustomizationSupported 在 Android 完整版关闭目录自定义', () {
     expect(localDirectoryCustomizationSupported(androidRuntime: true), isFalse);
     expect(localDirectoryCustomizationSupported(androidRuntime: false), isTrue);
+  });
+
+  test('createInstance 支持 main 滚动版本并拒绝发布成品模式', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-main-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = _testDirectories(temp);
+    final requests = <Uri>[];
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      sourceRepository: SourceRepository(
+        client: _fakeRollingGitHub(
+          requests: requests,
+          headSha: () => _rollingA,
+        ),
+      ),
+      directoriesResolver: (_) async => directories,
+      portAllocator: () async => 20490,
+      idGenerator: () => 'main-id',
+    );
+
+    final creation = await service.createInstance(
+      name: '   ',
+      tag: 'main',
+      pythonSelection: 'managed:3.11',
+    );
+    final local = creation.profile.local!;
+    expect(creation.profile.name, 'OlivOS main');
+    expect(local.tag, 'main');
+    expect(local.commitSha, _rollingA);
+    expect(local.isRollingVersion, isTrue);
+    expect(local.sourceDir, p.join(temp.path, 'sources', 'main@$_rollingA'));
+    expect(creation.snapshot?.tag, 'main');
+    expect(creation.snapshot?.commitSha, _rollingA);
+    expect(
+      Directory(p.join(temp.path, 'sources', 'main@$_rollingA')).existsSync(),
+      isTrue,
+    );
+
+    await expectLater(
+      service.createInstance(
+        name: 'release-main',
+        tag: 'main',
+        pythonSelection: '',
+        runtimeMode: LocalRuntimeMode.release,
+      ),
+      throwsA(
+        isA<LocalInstanceException>().having(
+          (error) => error.message,
+          'message',
+          contains('仅支持源码运行方式'),
+        ),
+      ),
+    );
+  });
+
+  test('updateInstanceSource main 同 commit 短路且不打断运行实例', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-main-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = _testDirectories(temp);
+    final requests = <Uri>[];
+    final runtimeManager = _RecordingRuntimeManager();
+    final runtime = _RecordingRuntime();
+    addTearDown(runtime.dispose);
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      sourceRepository: SourceRepository(
+        client: _fakeRollingGitHub(
+          requests: requests,
+          headSha: () => _rollingA,
+        ),
+      ),
+      runtimeManager: runtimeManager,
+      instanceRuntime: runtime,
+      directoriesResolver: (_) async => directories,
+      portAllocator: () async => 20490,
+      idGenerator: () => 'main-id',
+    );
+    final creation = await service.createInstance(
+      name: 'main',
+      tag: 'main',
+      pythonSelection: 'managed:3.11',
+    );
+    final profile = creation.profile;
+    runtime.states[profile.id] = LocalInstanceState(
+      status: LocalInstanceStateStatus.running,
+    );
+    requests.clear();
+
+    final result = await service.updateInstanceSource(
+      profile: profile,
+      tag: 'main',
+      pythonSelection: 'managed:3.11',
+    );
+
+    expect(result.unchanged, isTrue);
+    expect(result.snapshot, isNull);
+    expect(result.profile.local?.commitSha, _rollingA);
+    expect(runtime.stops, isEmpty);
+    expect(runtimeManager.calls, isEmpty);
+    expect(requests.every((uri) => uri.path.endsWith('/commits/main')), isTrue);
+    expect(requests.any((uri) => uri.path.endsWith('.zip')), isFalse);
+  });
+
+  test('updateInstanceSource main 更新到新 commit 并清理环境重建', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-main-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = _testDirectories(temp);
+    final requests = <Uri>[];
+    var head = _rollingA;
+    final runtimeManager = _RecordingRuntimeManager();
+    final runtime = _RecordingRuntime();
+    addTearDown(runtime.dispose);
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      sourceRepository: SourceRepository(
+        client: _fakeRollingGitHub(requests: requests, headSha: () => head),
+      ),
+      runtimeManager: runtimeManager,
+      instanceRuntime: runtime,
+      directoriesResolver: (_) async => directories,
+      portAllocator: () async => 20490,
+      idGenerator: () => 'main-id',
+    );
+    final creation = await service.createInstance(
+      name: 'main',
+      tag: 'main',
+      pythonSelection: 'managed:3.11',
+    );
+    final profile = creation.profile;
+    runtime.states[profile.id] = LocalInstanceState(
+      status: LocalInstanceStateStatus.running,
+    );
+    head = _rollingB;
+
+    final result = await service.updateInstanceSource(
+      profile: profile,
+      tag: 'main',
+      pythonSelection: 'managed:3.11',
+    );
+
+    expect(result.unchanged, isFalse);
+    expect(result.wasRunning, isTrue);
+    expect(result.profile.local?.tag, 'main');
+    expect(result.profile.local?.commitSha, _rollingB);
+    expect(
+      result.profile.local?.sourceDir,
+      p.join(temp.path, 'sources', 'main@$_rollingB'),
+    );
+    expect(result.snapshot?.commitSha, _rollingB);
+    expect(runtime.stops, [profile.id]);
+    expect(runtimeManager.calls, hasLength(1));
+    expect(
+      runtimeManager.calls.single.config.sourceDir,
+      p.join(temp.path, 'sources', 'main@$_rollingB'),
+    );
+  });
+
+  test('updateInstanceSource main 同 commit 修改 Python 不重复下载源码', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-main-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = _testDirectories(temp);
+    final requests = <Uri>[];
+    final runtimeManager = _RecordingRuntimeManager();
+    final runtime = _RecordingRuntime();
+    addTearDown(runtime.dispose);
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      sourceRepository: SourceRepository(
+        client: _fakeRollingGitHub(
+          requests: requests,
+          headSha: () => _rollingA,
+        ),
+      ),
+      runtimeManager: runtimeManager,
+      instanceRuntime: runtime,
+      directoriesResolver: (_) async => directories,
+      portAllocator: () async => 20490,
+      idGenerator: () => 'main-id',
+    );
+    final creation = await service.createInstance(
+      name: 'main',
+      tag: 'main',
+      pythonSelection: 'managed:3.11',
+    );
+    final profile = creation.profile;
+    runtime.states[profile.id] = LocalInstanceState(
+      status: LocalInstanceStateStatus.running,
+    );
+    requests.clear();
+
+    final result = await service.updateInstanceSource(
+      profile: profile,
+      tag: 'main',
+      pythonSelection: 'managed:3.10',
+    );
+
+    expect(result.unchanged, isFalse);
+    expect(result.profile.local?.commitSha, _rollingA);
+    expect(result.profile.local?.python, 'managed:3.10');
+    expect(result.profile.local?.sourceDir, profile.local?.sourceDir);
+    expect(runtime.stops, [profile.id]);
+    expect(runtimeManager.calls, hasLength(1));
+    expect(runtimeManager.calls.single.config.python, 'managed:3.10');
+    expect(requests.any((uri) => uri.path.endsWith('.zip')), isFalse);
+  });
+
+  test(
+    'updateInstanceSource 从 main 切回 tag 清空 commitSha 并拒绝 release+main',
+    () async {
+      final temp = await Directory.systemTemp.createTemp(
+        'olivos-service-main-',
+      );
+      addTearDown(() => temp.delete(recursive: true));
+      final settingsStore = SettingsStore(dataDirectory: temp);
+      final directories = _testDirectories(temp);
+      final runtimeManager = _RecordingRuntimeManager();
+      final runtime = _RecordingRuntime();
+      addTearDown(runtime.dispose);
+      final requests = <Uri>[];
+      final service = LocalInstanceService(
+        settingsStore: settingsStore,
+        sourceRepository: SourceRepository(
+          client: _fakeGitHub(requests: requests),
+        ),
+        runtimeManager: runtimeManager,
+        instanceRuntime: runtime,
+        directoriesResolver: (_) async => directories,
+      );
+      final profile = InstanceProfile(
+        id: 'main-1',
+        name: 'main',
+        baseUrl: 'http://127.0.0.1:20480',
+        kind: InstanceKind.local,
+        local: LocalInstanceConfig(
+          tag: 'main',
+          commitSha: _rollingA,
+          sourceDir: p.join(temp.path, 'sources', 'main@$_rollingA'),
+          instanceDir: p.join(temp.path, 'instances', 'main-1'),
+          port: 20480,
+          python: 'managed:3.11',
+        ),
+      );
+      await Directory(profile.local!.sourceDir).create(recursive: true);
+
+      final result = await service.updateInstanceSource(
+        profile: profile,
+        tag: _tag,
+        pythonSelection: 'managed:3.11',
+      );
+      expect(result.profile.local?.tag, _tag);
+      expect(result.profile.local?.commitSha, isNull);
+      expect(
+        result.profile.local?.sourceDir,
+        p.join(temp.path, 'sources', _tag),
+      );
+
+      await expectLater(
+        service.updateInstanceSource(
+          profile: result.profile,
+          tag: 'main',
+          runtimeMode: LocalRuntimeMode.release,
+        ),
+        throwsA(
+          isA<LocalInstanceException>().having(
+            (error) => error.message,
+            'message',
+            contains('仅支持源码运行方式'),
+          ),
+        ),
+      );
+    },
+  );
+
+  test('cleanupRollingSnapshots 保留被引用快照并删除未引用旧快照', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-main-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    final directories = _testDirectories(temp);
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      sourceRepository: SourceRepository(
+        client: _fakeRollingGitHub(requests: [], headSha: () => _rollingA),
+      ),
+      directoriesResolver: (_) async => directories,
+    );
+    final keepDir = p.join(directories.sources.path, 'main@$_rollingA');
+    final oldDir = p.join(directories.sources.path, 'main@$_rollingB');
+    for (final dir in [keepDir, oldDir]) {
+      Directory(dir).createSync(recursive: true);
+      final name = p.basename(dir);
+      final metadata = File(
+        p.join(
+          directories.sources.path,
+          '.metadata',
+          '${Uri.encodeComponent(name)}.json',
+        ),
+      );
+      metadata.parent.createSync(recursive: true);
+      metadata.writeAsStringSync(
+        jsonEncode({
+          'verifiedAt': DateTime.now()
+              .toUtc()
+              .subtract(const Duration(hours: 2))
+              .toIso8601String(),
+        }),
+      );
+    }
+    final profile = InstanceProfile(
+      id: 'main-1',
+      name: 'main',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: 'main',
+        commitSha: _rollingA,
+        sourceDir: keepDir,
+        instanceDir: p.join(temp.path, 'instances', 'main-1'),
+        port: 20480,
+      ),
+    );
+
+    await service.cleanupRollingSnapshots(
+      profiles: [profile],
+      keepDirectory: keepDir,
+    );
+
+    expect(Directory(keepDir).existsSync(), isTrue);
+    expect(Directory(oldDir).existsSync(), isFalse);
   });
 }

@@ -76,6 +76,7 @@ class LocalInstanceArchiveManifest {
     required this.includedRoots,
     required this.excludedPaths,
     this.appVersion,
+    this.commitSha,
   });
 
   final String format;
@@ -83,6 +84,7 @@ class LocalInstanceArchiveManifest {
   final DateTime createdAt;
   final String? instanceName;
   final String tag;
+  final String? commitSha;
   final LocalRuntimeMode runtimeMode;
   final List<String> includedRoots;
   final List<String> excludedPaths;
@@ -95,6 +97,8 @@ class LocalInstanceArchiveManifest {
       'createdAt': createdAt.toUtc().toIso8601String(),
       'instanceName': ?instanceName,
       'tag': tag,
+      if (commitSha != null && commitSha!.trim().isNotEmpty)
+        'commitSha': commitSha!.trim(),
       'runtimeMode': runtimeMode.name,
       'includedRoots': includedRoots,
       'excludedPaths': excludedPaths,
@@ -134,6 +138,10 @@ class LocalInstanceArchiveManifest {
         : null;
     final rawTag = json['tag'];
     final tag = rawTag is String ? rawTag.trim() : '';
+    final rawCommitSha = json['commitSha'];
+    final commitSha = rawCommitSha is String && rawCommitSha.trim().isNotEmpty
+        ? rawCommitSha.trim()
+        : null;
     final runtimeMode = LocalRuntimeMode.parse(json['runtimeMode']);
     List<String> readStringList(Object? value, List<String> fallback) {
       if (value is! List) return fallback;
@@ -153,6 +161,7 @@ class LocalInstanceArchiveManifest {
       createdAt: createdAt,
       instanceName: instanceName,
       tag: tag,
+      commitSha: commitSha,
       runtimeMode: runtimeMode,
       includedRoots: readStringList(
         json['includedRoots'],
@@ -252,6 +261,7 @@ class LocalInstanceDataArchive {
       createdAt: now,
       instanceName: profile.name.trim().isEmpty ? null : profile.name.trim(),
       tag: config.tag,
+      commitSha: config.commitSha,
       runtimeMode: config.runtimeMode,
       includedRoots: localInstanceArchiveRoots,
       excludedPaths: localInstanceArchiveExcludedPaths,
