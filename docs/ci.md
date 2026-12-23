@@ -35,7 +35,7 @@ Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。arti
 
 - 只对托管 runner 未分配取消（runner acquisition failure）或 hosted runner 失联导致的 job 失败/取消自动触发重试；真实失败、执行超时、手动取消、并发取消和仍在运行的 job 都不会被重试。
 - 重试前会校验源运行对应的提交是否仍然有效：PR head 已更新或 PR 已关闭、push 分支已前进、tag 已指向其他提交时不会重试。
-- 单个失败 job 调用 job rerun，多个失败 job 调用 `rerun-failed-jobs`（包含依赖它们的下游 job）；默认最多尝试 10 次。
+- 单个失败 job 调用 job rerun，多个失败 job 调用 `rerun-failed-jobs`（包含依赖它们的下游 job）；默认最多尝试 15 次。
 - 仅对 `push`、`pull_request` 触发且 `Build` 结论为 `failure` 或 `cancelled` 的源运行生效；`workflow_dispatch` 不参与自动重试。
 - `ci-retry.yml` 位于默认分支时才能被 `workflow_run` 触发；权限需要 `actions: write`、`checks: read`、`contents: read`、`pull-requests: read`。
 - 当前不使用 GitHub merge queue，因此未配置 GitHub App 凭据。

@@ -26,4 +26,4 @@ jobs:
       - uses: OlivOS-Team/ci-retry@v1
         with:
           source-run-id: ${{ github.event.workflow_run.id }}
-          max-attempts: '10'
+          max-attempts: '15'
