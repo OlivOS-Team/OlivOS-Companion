@@ -425,6 +425,10 @@ class AppLocalizations {
   String get localTagsLoading => _t('正在获取版本列表…', 'Loading versions…');
   String localTagsFailed(String detail) =>
       _t('获取版本列表失败：$detail', 'Failed to load versions: $detail');
+  String get localUpdateLoadTimeout => _t(
+    '获取版本列表超时，请检查网络后重试。',
+    'Timed out fetching versions. Check your network and try again.',
+  );
   String get localRollingVersionHint => _t(
     'main 分支为滚动版本，将拉取最新提交；稳定性可能低于正式版本。',
     'The main branch is a rolling version that fetches the latest commit; '

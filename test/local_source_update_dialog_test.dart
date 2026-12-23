@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,6 +33,9 @@ Future<void> _pumpUpdateDialog(
   WidgetTester tester, {
   required InstanceProfile profile,
   required SourceRepository repository,
+  SourceVersionCatalog? initialCatalog,
+  SourceChannel? initialChannel,
+  bool settle = true,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -54,7 +58,11 @@ Future<void> _pumpUpdateDialog(
                 key: const Key('open-source-update'),
                 onPressed: () => showDialog<void>(
                   context: context,
-                  builder: (_) => LocalSourceUpdateDialog(profile: profile),
+                  builder: (_) => LocalSourceUpdateDialog(
+                    profile: profile,
+                    initialCatalog: initialCatalog,
+                    initialChannel: initialChannel,
+                  ),
                 ),
                 child: const Text('open'),
               ),
@@ -66,7 +74,7 @@ Future<void> _pumpUpdateDialog(
   );
   await tester.tap(find.byKey(const Key('open-source-update')));
   await tester.pump();
-  await tester.pumpAndSettle();
+  if (settle) await tester.pumpAndSettle();
 }
 
 const _shaA = '1111111111111111111111111111111111111111';
@@ -464,6 +472,120 @@ void main() {
     await tester.tap(find.byKey(const Key('local-update-tag-dropdown')));
     await tester.pumpAndSettle();
     expect(find.textContaining('main · 滚动'), findsNothing);
+    expect(find.text('1.0.8'), findsWidgets);
+  });
+
+  testWidgets('传入已获取的版本列表时立即展示并后台静默刷新', (tester) async {
+    final pending = Completer<http.Response>();
+    final repository = SourceRepository(
+      clientProvider: (_) async =>
+          MockClient((request) async => pending.future),
+    );
+    const profile = InstanceProfile(
+      id: 'main-1',
+      name: 'main',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: 'main',
+        commitSha: _shaA,
+        sourceDir: '/sources/main@shaA',
+        instanceDir: '/inst',
+        port: 20480,
+      ),
+    );
+    const initialCatalog = SourceVersionCatalog(
+      tags: [SourceTagInfo(name: '1.0.8')],
+      rolling: SourceBranchHead(
+        branch: 'main',
+        commitSha: _shaB,
+        treeSha: 'main-tree',
+      ),
+    );
+
+    await _pumpUpdateDialog(
+      tester,
+      profile: profile,
+      repository: repository,
+      initialCatalog: initialCatalog,
+      initialChannel: SourceChannel.rolling,
+      settle: false,
+    );
+    await tester.pump();
+
+    expect(find.text('切换版本 - main'), findsOneWidget);
+    expect(find.textContaining('main · 滚动（最新 2222222）'), findsOneWidget);
+    expect(find.text('正在获取版本列表…'), findsNothing);
+
+    pending.complete(http.Response('[]', 500));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('main · 滚动（最新 2222222）'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('版本列表加载超时后显示错误并可重试', (tester) async {
+    final pending = Completer<http.Response>();
+    var hang = true;
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        if (hang) return pending.future;
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': _shaB,
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8',
+              'commit': {'sha': 'b'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+    const profile = InstanceProfile(
+      id: 'tag-1',
+      name: 'tag',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: '1.0.8',
+        sourceDir: '/sources/tag',
+        instanceDir: '/inst',
+        port: 20480,
+      ),
+    );
+
+    await _pumpUpdateDialog(
+      tester,
+      profile: profile,
+      repository: repository,
+      settle: false,
+    );
+    expect(find.text('正在获取版本列表…'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pump();
+    expect(find.text('获取版本列表超时，请检查网络后重试。'), findsOneWidget);
+    final retry = find.byKey(const Key('local-update-load-retry'));
+    expect(retry, findsOneWidget);
+
+    hang = false;
+    pending.complete(http.Response('[]', 500));
+    await tester.tap(retry);
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('获取版本列表超时'), findsNothing);
     expect(find.text('1.0.8'), findsWidgets);
   });
 }

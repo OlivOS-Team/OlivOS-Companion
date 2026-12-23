@@ -249,9 +249,13 @@ class SourceRepository {
         return null;
       }
     }();
-    final tags = await tagsFuture;
-    final rolling = await rollingFuture;
+    final results = await Future.wait<Object?>(
+      [tagsFuture, rollingFuture],
+      eagerError: true,
+    );
     cancellation?.throwIfCancelled();
+    final tags = results[0]! as List<SourceTagInfo>;
+    final rolling = results[1] as SourceBranchHead?;
     final visibleTags = tags
         .where((tag) => tag.name.trim() != rollingVersionId)
         .toList(growable: false);

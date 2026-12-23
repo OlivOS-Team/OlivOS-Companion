@@ -19,6 +19,7 @@ import '../../data/local_data_archive.dart';
 import '../../data/local_instance_runtime.dart';
 import '../../data/local_instance_service.dart';
 import '../../data/local_operation_cancellation.dart';
+import '../../data/source_repository.dart';
 import '../../l10n/app_error_localizations.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/app_language.dart';
@@ -296,7 +297,13 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           action: SnackBarAction(
             label: l10n.localUpdateView,
             onPressed: () {
-              _showLocalSourceUpdateDialog(context, ref, target.profile);
+              _showLocalSourceUpdateDialog(
+                context,
+                ref,
+                target.profile,
+                initialCatalog: catalog,
+                initialChannel: settings.sourceChannel,
+              );
             },
           ),
         ),
@@ -1463,11 +1470,17 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
   Future<void> _showLocalSourceUpdateDialog(
     BuildContext context,
     WidgetRef ref,
-    InstanceProfile profile,
-  ) async {
+    InstanceProfile profile, {
+    SourceVersionCatalog? initialCatalog,
+    SourceChannel? initialChannel,
+  }) async {
     final result = await showDialog<LocalInstanceUpdateResult>(
       context: context,
-      builder: (_) => LocalSourceUpdateDialog(profile: profile),
+      builder: (_) => LocalSourceUpdateDialog(
+        profile: profile,
+        initialCatalog: initialCatalog,
+        initialChannel: initialChannel,
+      ),
     );
     if (result == null || !context.mounted) return;
     final l10n = AppLocalizations.of(context);

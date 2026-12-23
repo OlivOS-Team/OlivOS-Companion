@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,9 +19,21 @@ import '../../widgets/local_deployment_progress_view.dart';
 import 'local_version_support.dart';
 
 class LocalSourceUpdateDialog extends ConsumerStatefulWidget {
-  const LocalSourceUpdateDialog({super.key, required this.profile});
+  const LocalSourceUpdateDialog({
+    super.key,
+    required this.profile,
+    this.initialCatalog,
+    this.initialChannel,
+  });
 
   final InstanceProfile profile;
+
+  /// Catalog already fetched by the background update check, shown
+  /// immediately while the dialog refreshes it in the background.
+  final SourceVersionCatalog? initialCatalog;
+
+  /// Update channel captured together with [initialCatalog].
+  final SourceChannel? initialChannel;
 
   @override
   ConsumerState<LocalSourceUpdateDialog> createState() =>
@@ -28,16 +42,20 @@ class LocalSourceUpdateDialog extends ConsumerStatefulWidget {
 
 class _LocalSourceUpdateDialogState
     extends ConsumerState<LocalSourceUpdateDialog> {
+  static const _loadTimeout = Duration(seconds: 30);
+
   final _systemPythonController = TextEditingController();
   SourceVersionCatalog _catalog = const SourceVersionCatalog(tags: []);
   int _versionFieldGeneration = 0;
   SourceChannel _channel = SourceChannel.stable;
   bool _loading = true;
+  bool _loadingError = false;
   bool _updating = false;
   bool _cancelling = false;
   String? _error;
   LocalDeploymentProgress? _deploymentProgress;
   LocalOperationCancellation? _cancellation;
+  LocalOperationCancellation? _loadCancellation;
   String? _selectedTag;
   String _managedPython = defaultManagedPythonVersion;
   bool _useSystemPython = false;
@@ -56,20 +74,37 @@ class _LocalSourceUpdateDialogState
         managedPythonVersions.contains(managedVersion)) {
       _managedPython = managedVersion;
     }
+    final initialCatalog = widget.initialCatalog;
+    if (initialCatalog != null) {
+      _catalog = initialCatalog;
+      _channel = widget.initialChannel ?? SourceChannel.stable;
+      _loading = false;
+      _selectedTag = _defaultSelectionFor(
+        initialCatalog,
+        _channel,
+        _runtimeMode,
+      );
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _load();
+      if (mounted) _load(silent: initialCatalog != null);
     });
   }
 
   @override
   void dispose() {
+    _loadCancellation?.cancel();
+    _loadCancellation = null;
     _systemPythonController.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool silent = false}) async {
+    _loadCancellation?.cancel();
+    final cancellation = LocalOperationCancellation();
+    _loadCancellation = cancellation;
     setState(() {
-      _loading = true;
+      if (!silent) _loading = true;
+      _loadingError = false;
       _error = null;
     });
     try {
@@ -78,8 +113,9 @@ class _LocalSourceUpdateDialogState
       final network = await store.loadNetworkSettings();
       final catalog = await ref
           .read(sourceRepositoryProvider)
-          .listVersions(network: network);
-      if (!mounted) return;
+          .listVersions(network: network, cancellation: cancellation)
+          .timeout(_loadTimeout);
+      if (!mounted || cancellation.isCancelled) return;
       final current = _selectedTag;
       final selected =
           current != null &&
@@ -92,16 +128,29 @@ class _LocalSourceUpdateDialogState
             );
       setState(() {
         _loading = false;
+        _loadingError = false;
         _channel = localSettings.sourceChannel;
         _catalog = catalog;
         _selectedTag = selected;
       });
-    } catch (error) {
-      if (!mounted) return;
+    } on TimeoutException {
+      cancellation.cancel();
+      if (!mounted || _loadCancellation != cancellation) return;
       final l10n = AppLocalizations.of(context);
       setState(() {
         _loading = false;
-        _error = l10n.localUpdateFailed('$error');
+        _loadingError = true;
+        _error = l10n.localUpdateLoadTimeout;
+      });
+    } on LocalInstanceCancelledException {
+      // Superseded by a newer load or dismissed dialog.
+    } catch (error) {
+      if (!mounted || _loadCancellation != cancellation) return;
+      final l10n = AppLocalizations.of(context);
+      setState(() {
+        _loading = false;
+        _loadingError = true;
+        _error = l10n.localTagsFailed('$error');
       });
     }
   }
@@ -180,6 +229,7 @@ class _LocalSourceUpdateDialogState
       _updating = true;
       _cancelling = false;
       _cancellation = cancellation;
+      _loadingError = false;
       _error = null;
       _deploymentProgress = null;
     });
@@ -323,9 +373,21 @@ class _LocalSourceUpdateDialogState
       content: SizedBox(
         width: 480,
         child: _loading
-            ? const SizedBox(
+            ? SizedBox(
                 height: 100,
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 12),
+                      Text(
+                        l10n.localTagsLoading,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
               )
             : SingleChildScrollView(
                 child: Column(
@@ -471,11 +533,24 @@ class _LocalSourceUpdateDialogState
                     ],
                     if (_error != null) ...[
                       const SizedBox(height: 8),
-                      Text(
-                        _error!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.error,
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _error!,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.error,
+                              ),
+                            ),
+                          ),
+                          if (_loadingError && !_updating)
+                            TextButton(
+                              key: const Key('local-update-load-retry'),
+                              onPressed: _load,
+                              child: Text(l10n.localRetry),
+                            ),
+                        ],
                       ),
                     ],
                   ],

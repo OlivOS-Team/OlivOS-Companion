@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -1407,5 +1408,72 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('有可用的 OlivOS 更新：main（2222222）'), findsOneWidget);
+  });
+
+  testWidgets('点击更新提示的查看直接展示已获取的版本列表', (tester) async {
+    const oldSha = '1111111111111111111111111111111111111111';
+    const newSha = '2222222222222222222222222222222222222222';
+    final pending = Completer<http.Response>();
+    var hang = false;
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'main-1',
+          name: 'main 实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: 'main',
+            commitSha: oldSha,
+            sourceDir: '/sources/main@old',
+            instanceDir: '/instances/main-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final repository = SourceRepository(
+      clientProvider: (_) async => MockClient((request) async {
+        if (hang) return pending.future;
+        if (request.url.path == '/repos/OlivOS-Team/OlivOS/commits/main') {
+          return http.Response(
+            jsonEncode({
+              'sha': newSha,
+              'commit': {
+                'tree': {'sha': 'main-tree'},
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode([
+            {
+              'name': '1.0.8',
+              'commit': {'sha': 'b'},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+    await tester.pumpWidget(_app(store, sourceRepository: repository));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('有可用的 OlivOS 更新：main（2222222）'), findsOneWidget);
+
+    hang = true;
+    await tester.tap(find.text('查看'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('切换版本 - main 实例'), findsOneWidget);
+    expect(find.textContaining('main · 滚动（最新 2222222）'), findsOneWidget);
+    expect(find.text('正在获取版本列表…'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('local-update-cancel')));
+    await tester.pumpAndSettle();
+    pending.complete(http.Response('[]', 500));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }
