@@ -249,10 +249,10 @@ class SourceRepository {
         return null;
       }
     }();
-    final results = await Future.wait<Object?>(
-      [tagsFuture, rollingFuture],
-      eagerError: true,
-    );
+    final results = await Future.wait<Object?>([
+      tagsFuture,
+      rollingFuture,
+    ], eagerError: true);
     cancellation?.throwIfCancelled();
     final tags = results[0]! as List<SourceTagInfo>;
     final rolling = results[1] as SourceBranchHead?;
