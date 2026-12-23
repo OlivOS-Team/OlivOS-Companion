@@ -1295,6 +1295,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('有可用的 OlivOS 更新：main（2222222）'), findsOneWidget);
+    final closeButton = find.ancestor(
+      of: find.byIcon(Icons.close),
+      matching: find.byType(IconButton),
+    );
+    expect(closeButton, findsOneWidget);
+    final snackBarRect = tester.getRect(find.byType(SnackBar));
+    final closeRect = tester.getRect(closeButton);
+    expect(snackBarRect.right - closeRect.right, greaterThanOrEqualTo(8));
   });
 
   testWidgets('滚动实例始终跟踪 main，不被稳定版渠道劝退', (tester) async {

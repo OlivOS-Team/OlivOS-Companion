@@ -294,6 +294,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           ),
           duration: const Duration(seconds: 5),
           showCloseIcon: true,
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 8, 6),
           action: SnackBarAction(
             label: l10n.localUpdateView,
             onPressed: () {
@@ -1455,6 +1456,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
         content: Text(l10n.importDataDone(profile.name)),
         duration: const Duration(seconds: 6),
         showCloseIcon: true,
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 8, 6),
         action: SnackBarAction(
           label: l10n.startLocal,
           onPressed: () {
