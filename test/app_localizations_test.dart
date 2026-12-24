@@ -19,6 +19,20 @@ void main() {
     expect(en.aboutMotto, contains('логики и уважения к человеку'));
   });
 
+  test('关于页格言仅中文使用中文，其余语言与英文原文一致', () {
+    const russianMotto =
+        'Мир, принадлежащий всем и каждому, мир, исполненный логики '
+        'и уважения к человеку.';
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l10n = AppLocalizations(locale);
+      if (locale.languageCode == 'zh') {
+        expect(l10n.aboutMotto, '世界是属于每一个人的。要创造一个充满逻辑并尊重每一个人的世界。');
+      } else {
+        expect(l10n.aboutMotto, russianMotto, reason: locale.toString());
+      }
+    }
+  });
+
   test('实例计数使用英文单复数', () {
     expect(zh.selectedCount(1), '已选择 1 个');
     expect(en.selectedCount(1), '1 selected');

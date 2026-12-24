@@ -24,7 +24,7 @@ const Map<String, String> jaStrings = <String, String>{
   'This project is released under the GNU Affero General Public License v3.0 (':
       '本プロジェクトは GNU Affero General Public License v3.0（',
   ').': '）で公開されています。',
-  '@motto': '世界はすべての人のもの。論理に満ち、すべての人を尊重する世界を創ろう。',
+  '@motto': 'Мир, принадлежащий всем и каждому, мир, исполненный логики и уважения к человеку.',
   'OlivOS brand logo': 'OlivOS ブランドロゴ',
   'Version …': 'バージョン …',
   'View component versions and open-source licenses':

@@ -22,7 +22,7 @@ const Map<String, String> deStrings = <String, String>{
   'License': 'Lizenz',
   'This project is released under the GNU Affero General Public License v3.0 (': 'Dieses Projekt wird unter der GNU Affero General Public License v3.0 veröffentlicht (',
   ').': ').',
-  '@motto': 'Die Welt gehört allen. Schaffen wir eine Welt voller Logik und Achtung vor jedem Menschen.',
+  '@motto': 'Мир, принадлежащий всем и каждому, мир, исполненный логики и уважения к человеку.',
   'OlivOS brand logo': 'OlivOS-Markenlogo',
   'Version …': 'Version …',
   'View component versions and open-source licenses':

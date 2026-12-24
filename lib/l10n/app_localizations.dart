@@ -186,13 +186,12 @@ class AppLocalizations {
         'v3.0 (',
   );
   String get aboutLicenseSuffix => _t('）发布。', ').');
-  String get aboutMotto => _t(
-    '世界是属于每一个人的。要创造一个充满逻辑并尊重每一个人的世界。',
-    'Мир, принадлежащий всем и каждому, мир, исполненный логики '
-        'и уважения к человеку.',
-    null,
-    '@motto',
-  );
+
+  /// 仅中文界面使用中文格言；其余语言均与英文界面一致使用原文。
+  String get aboutMotto => _isChinese
+      ? '世界是属于每一个人的。要创造一个充满逻辑并尊重每一个人的世界。'
+      : 'Мир, принадлежащий всем и каждому, мир, исполненный логики '
+            'и уважения к человеку.';
   String get aboutLogoLabel => _t('OlivOS 品牌图标', 'OlivOS brand logo');
   String get aboutVersionLoading => _t('版本 …', 'Version …');
   String get aboutVersionTooltip =>

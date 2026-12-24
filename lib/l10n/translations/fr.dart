@@ -24,7 +24,7 @@ const Map<String, String> frStrings = <String, String>{
   'This project is released under the GNU Affero General Public License v3.0 (':
       'Ce projet est publié sous la GNU Affero General Public License v3.0 (',
   ').': ').',
-  '@motto': 'Le monde appartient à chacun. Créons un monde plein de logique et de respect envers chaque personne.',
+  '@motto': 'Мир, принадлежащий всем и каждому, мир, исполненный логики и уважения к человеку.',
   'OlivOS brand logo': 'Logo de la marque OlivOS',
   'Version …': 'Version …',
   'View component versions and open-source licenses':

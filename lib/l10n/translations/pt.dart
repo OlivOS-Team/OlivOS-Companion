@@ -23,7 +23,7 @@ const Map<String, String> ptStrings = <String, String>{
   'License': 'Licença',
   'This project is released under the GNU Affero General Public License v3.0 (': 'Este projeto é distribuído sob a GNU Affero General Public License v3.0 (',
   ').': ').',
-  '@motto': 'O mundo pertence a todos. Vamos criar um mundo repleto de lógica e respeito por cada pessoa.',
+  '@motto': 'Мир, принадлежащий всем и каждому, мир, исполненный логики и уважения к человеку.',
   'OlivOS brand logo': 'Logotipo da marca OlivOS',
   'Version …': 'Versão …',
   'View component versions and open-source licenses':

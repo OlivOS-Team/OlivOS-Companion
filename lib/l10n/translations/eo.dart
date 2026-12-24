@@ -22,7 +22,7 @@ const Map<String, String> eoStrings = <String, String>{
   'License': 'Permesilo',
   'This project is released under the GNU Affero General Public License v3.0 (': 'Ĉi tiu projekto estas publikigata sub la permesilo GNU Affero General Public License v3.0 (',
   ').': ').',
-  '@motto': 'La mondo apartenas al ĉiuj. Ni kreu mondon plenan je logiko, kiu respektas ĉiun homon.',
+  '@motto': 'Мир, принадлежащий всем и каждому, мир, исполненный логики и уважения к человеку.',
   'OlivOS brand logo': 'OlivOS-markemblemo',
   'Version …': 'Versio …',
   'View component versions and open-source licenses':

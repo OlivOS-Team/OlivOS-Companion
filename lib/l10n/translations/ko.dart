@@ -24,7 +24,7 @@ const Map<String, String> koStrings = <String, String>{
   'This project is released under the GNU Affero General Public License v3.0 (':
       '이 프로젝트는 GNU Affero General Public License v3.0(',
   ').': ')로 배포됩니다.',
-  '@motto': '세상은 모든 사람의 것입니다. 논리로 가득하고 모든 사람을 존중하는 세상을 만듭시다.',
+  '@motto': 'Мир, принадлежащий всем и каждому, мир, исполненный логики и уважения к человеку.',
   'OlivOS brand logo': 'OlivOS 브랜드 로고',
   'Version …': '버전 …',
   'View component versions and open-source licenses': '컴포넌트 버전 및 오픈 소스 라이선스 보기',
