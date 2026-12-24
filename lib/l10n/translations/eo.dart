@@ -153,8 +153,13 @@ const Map<String, String> eoStrings = <String, String>{
   'Preparing': 'Preparante',
   'Starting': 'Startante',
   'Waiting': 'Atendante',
+  'Auto start': 'Aŭtomata starto',
+  'Enable auto start': 'Ebligi aŭtomatan starton',
+  'Disable auto start': 'Malŝalti aŭtomatan starton',
   'The instance is waiting to start. Please wait.':
       'La instanco atendas starton. Bonvolu atendi.',
+  'Failed to update auto start setting: {detail}':
+      'Ne eblis ĝisdatigi la aŭtomatan startan agordon: {detail}',
   'Running': 'Funkcianta',
   'Stopping': 'Ĉesigante',
   'Error': 'Eraro',

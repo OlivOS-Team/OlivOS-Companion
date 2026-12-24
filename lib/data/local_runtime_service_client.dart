@@ -453,6 +453,12 @@ class LocalInstanceServiceClient extends LocalInstanceService {
   }
 
   @override
+  Future<bool> claimAutoStart() async {
+    final result = await _request('claimAutoStart', const <String, Object?>{});
+    return result == true;
+  }
+
+  @override
   Future<void> resetInstanceCredentials(
     InstanceProfile profile,
     String newPassword, {

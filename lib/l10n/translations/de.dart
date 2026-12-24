@@ -153,8 +153,12 @@ const Map<String, String> deStrings = <String, String>{
   'Preparing': 'Wird vorbereitet',
   'Starting': 'Wird gestartet',
   'Waiting': 'Wartend',
+  'Auto start': 'Automatischer Start',
+  'Enable auto start': 'Automatischen Start aktivieren',
+  'Disable auto start': 'Automatischen Start deaktivieren',
   'The instance is waiting to start. Please wait.':
       'Die Instanz wartet auf den Start. Bitte warten.',
+  'Failed to update auto start setting: {detail}': 'Einstellung für automatischen Start konnte nicht aktualisiert werden: {detail}',
   'Running': 'Läuft',
   'Stopping': 'Wird gestoppt',
   'Error': 'Fehler',

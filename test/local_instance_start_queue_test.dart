@@ -527,4 +527,12 @@ void main() {
     );
     expect(configB.port, startedB.local!.port);
   });
+
+  test('claimAutoStart 每次服务生命周期只成功一次', () async {
+    final runtime = _FakeRuntime();
+    addTearDown(runtime.dispose);
+    final service = _service(temp, MemoryInstanceStore(), runtime);
+    expect(await service.claimAutoStart(), isTrue);
+    expect(await service.claimAutoStart(), isFalse);
+  });
 }

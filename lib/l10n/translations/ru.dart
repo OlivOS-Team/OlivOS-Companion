@@ -152,8 +152,13 @@ const Map<String, String> ruStrings = <String, String>{
   'Preparing': 'Подготовка',
   'Starting': 'Запуск',
   'Waiting': 'Ожидание',
+  'Auto start': 'Автозапуск',
+  'Enable auto start': 'Включить автозапуск',
+  'Disable auto start': 'Отключить автозапуск',
   'The instance is waiting to start. Please wait.':
       'Инстанс ожидает запуска. Пожалуйста, подождите.',
+  'Failed to update auto start setting: {detail}':
+      'Не удалось обновить настройку автозапуска: {detail}',
   'Running': 'Работает',
   'Stopping': 'Остановка',
   'Error': 'Ошибка',

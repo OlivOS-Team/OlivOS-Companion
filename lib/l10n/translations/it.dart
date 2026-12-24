@@ -156,8 +156,13 @@ const Map<String, String> itStrings = <String, String>{
   'Preparing': 'In preparazione',
   'Starting': 'Avvio in corso',
   'Waiting': 'In attesa',
+  'Auto start': 'Avvio automatico',
+  'Enable auto start': 'Attiva avvio automatico',
+  'Disable auto start': 'Disattiva avvio automatico',
   'The instance is waiting to start. Please wait.':
       'L\'istanza è in attesa di avvio. Attendere.',
+  'Failed to update auto start setting: {detail}':
+      'Impossibile aggiornare l\'avvio automatico: {detail}',
   'Running': 'In esecuzione',
   'Stopping': 'Arresto in corso',
   'Error': 'Errore',

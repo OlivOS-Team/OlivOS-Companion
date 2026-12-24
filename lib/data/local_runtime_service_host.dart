@@ -345,6 +345,8 @@ class LocalRuntimeServiceHost {
           );
           return _encodeCreationResult(creation);
         }, cancellation: cancellation);
+      case 'claimAutoStart':
+        return await service.claimAutoStart();
       case 'startInstance':
         final profile = _profileFromParams(params);
         // Startup queueing is handled inside LocalInstanceService so waiting

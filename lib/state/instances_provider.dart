@@ -157,6 +157,32 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
     return updated;
   }
 
+  /// Toggles whether a local instance starts automatically after app launch.
+  Future<void> setLocalAutoStart({
+    required String id,
+    required bool autoStart,
+  }) async {
+    final store = ref.read(instanceStoreProvider);
+    final current = await store.loadProfiles();
+    final index = current.indexWhere((profile) => profile.id == id);
+    if (index < 0) {
+      throw const LocalInstanceException('找不到该实例');
+    }
+    final existing = current[index];
+    final config = existing.local;
+    if (!existing.isLocal || config == null) {
+      throw const LocalInstanceException('该实例不是本地实例');
+    }
+    if (config.autoStart == autoStart) return;
+    final updated = existing.copyWith(
+      local: config.copyWith(autoStart: autoStart),
+    );
+    final next = [...current];
+    next[index] = updated;
+    await store.saveProfiles(next);
+    state = AsyncData(next);
+  }
+
   Future<void> addPreparedProfile({
     required InstanceProfile profile,
     String? password,

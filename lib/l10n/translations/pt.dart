@@ -153,8 +153,13 @@ const Map<String, String> ptStrings = <String, String>{
   'Preparing': 'Preparando',
   'Starting': 'Iniciando',
   'Waiting': 'Aguardando',
+  'Auto start': 'Início automático',
+  'Enable auto start': 'Ativar início automático',
+  'Disable auto start': 'Desativar início automático',
   'The instance is waiting to start. Please wait.':
       'A instância está aguardando para iniciar. Aguarde um momento.',
+  'Failed to update auto start setting: {detail}':
+      'Falha ao atualizar a configuração de início automático: {detail}',
   'Running': 'Em execução',
   'Stopping': 'Parando',
   'Error': 'Erro',

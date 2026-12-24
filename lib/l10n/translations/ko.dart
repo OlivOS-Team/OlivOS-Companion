@@ -157,8 +157,13 @@ const Map<String, String> koStrings = <String, String>{
   'Preparing': '준비 중',
   'Starting': '시작 중',
   'Waiting': '대기 중',
+  'Auto start': '자동 시작',
+  'Enable auto start': '자동 시작 켜기',
+  'Disable auto start': '자동 시작 끄기',
   'The instance is waiting to start. Please wait.':
       '인스턴스가 시작을 기다리고 있습니다. 잠시만 기다려 주세요.',
+  'Failed to update auto start setting: {detail}':
+      '자동 시작 설정을 업데이트하지 못했습니다: {detail}',
   'Running': '실행 중',
   'Stopping': '중지 중',
   'Error': '오류',

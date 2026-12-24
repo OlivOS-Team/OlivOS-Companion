@@ -120,6 +120,7 @@ class LocalInstanceService {
   final Map<String, Future<void>> _instanceOperationFutures = {};
   final List<_QueuedLocalStart> _startQueue = [];
   bool _startWorkerActive = false;
+  bool _autoStartClaimed = false;
 
   Future<LocalInstanceCreation> createInstance({
     String? instanceId,
@@ -300,6 +301,14 @@ class LocalInstanceService {
       LocalDeploymentStep.installDependencies,
       LocalDeploymentStep.startInstance,
     ];
+  }
+
+  /// Whether this service process already consumed the app-launch auto-start
+  /// trigger. Only the first window connected to the shared service wins.
+  Future<bool> claimAutoStart() async {
+    if (_autoStartClaimed) return false;
+    _autoStartClaimed = true;
+    return true;
   }
 
   /// Starts [profile], queueing behind any other instance that is still

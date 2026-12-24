@@ -497,6 +497,7 @@ class AppLocalizations {
   // Local instances.
   String get addLocalInstance => _t('创建本地实例', 'Create local instance');
   String get localTag => _t('本地', 'Local');
+  String get localAutoStartTag => _t('自动启动', 'Auto start');
   String get localStatusStopped => _t('已停止', 'Stopped');
   String get localStatusWaiting => _t('等待中', 'Waiting');
   String get localStatusPreparing => _t('准备中', 'Preparing');
@@ -1230,6 +1231,13 @@ class AppLocalizations {
 
   // Local instance management menu and open directory.
   String get localManageInstanceAction => _t('管理实例', 'Manage instance');
+  String get localAutoStartEnableAction => _t('启用自动启动', 'Enable auto start');
+  String get localAutoStartDisableAction => _t('关闭自动启动', 'Disable auto start');
+  String localAutoStartUpdateFailed(String detail) => _t(
+    '更新自动启动设置失败：{detail}',
+    'Failed to update auto start setting: {detail}',
+    {'detail': detail},
+  );
   String get localOpenInstanceDirAction => _t('打开实例目录', 'Open instance folder');
   String localOpenInstanceDirMissing(String path) =>
       _t('实例目录不存在：{path}', 'Instance folder not found: {path}', {'path': path});

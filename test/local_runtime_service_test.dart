@@ -162,6 +162,8 @@ void main() {
     await clientA.ensureConnected();
     await clientB.ensureConnected();
     expect(clientA.stateOf('missing'), LocalInstanceState.stopped);
+    expect(await clientA.claimAutoStart(), isTrue);
+    expect(await clientB.claimAutoStart(), isFalse);
 
     const profile = InstanceProfile(
       id: 'local-1',

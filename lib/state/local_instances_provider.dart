@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,9 +9,11 @@ import '../data/local_instance_service.dart';
 import '../data/local_operation_cancellation.dart';
 import '../data/source_repository.dart';
 import '../core/platform_capabilities.dart';
+import '../core/webui_language.dart';
 import '../models/instance_profile.dart';
 import '../models/local_deployment_progress.dart';
 import 'instances_provider.dart';
+import 'language_mode_provider.dart';
 import 'theme_mode_provider.dart';
 
 final localInstanceServiceProvider = Provider<LocalInstanceService>((ref) {
@@ -40,6 +43,7 @@ class LocalInstanceStatesNotifier
       state = Map<String, LocalInstanceState>.unmodifiable(states);
     });
     _restoreFuture = _restoreRunningInstance(service);
+    unawaited(_autoStartAfterRestore(service));
     ref.onDispose(() => _subscription?.cancel());
     return const <String, LocalInstanceState>{};
   }
@@ -50,6 +54,72 @@ class LocalInstanceStatesNotifier
       await service.restoreRunningInstance();
     } catch (_) {
       // Recovery is best-effort.
+    }
+  }
+
+  Future<void> _autoStartAfterRestore(LocalInstanceService service) async {
+    try {
+      await _restoreFuture;
+    } catch (_) {
+      // Continue with auto start even if restoration failed.
+    }
+    await _autoStartInstances(service);
+  }
+
+  Future<void> _autoStartInstances(LocalInstanceService service) async {
+    try {
+      final store = ref.read(instanceStoreProvider);
+      List<InstanceProfile> profiles;
+      try {
+        profiles = await store.loadProfiles();
+      } catch (_) {
+        return;
+      }
+      var candidates = profiles
+          .where(
+            (profile) => profile.isLocal && profile.local?.autoStart == true,
+          )
+          .toList();
+      if (candidates.isEmpty) return;
+      if (usesAndroidLocalRuntime && candidates.length > 1) {
+        // The Android full build runs only one local instance at a time.
+        candidates = [candidates.first];
+      }
+      bool claimed;
+      try {
+        claimed = await service.claimAutoStart();
+      } catch (_) {
+        return;
+      }
+      if (!claimed) return;
+      final language = webUiLanguageForSetting(
+        ref.read(appLanguageProvider),
+        systemLocaleName: Platform.localeName,
+      );
+      for (final profile in candidates) {
+        if (!ref.mounted) return;
+        try {
+          final state = service.stateOf(profile.id);
+          if (state.isRunning || state.isTransitioning) continue;
+          final password = await store.readPassword(profile.id) ?? '';
+          if (password.isEmpty) continue;
+          // Send without awaiting so the service queue receives requests in
+          // the page order and keeps later instances in the waiting state.
+          unawaited(
+            service
+                .startInstance(
+                  profile: profile,
+                  password: password,
+                  language: language,
+                )
+                .then<void>((_) {}, onError: (Object _) {}),
+          );
+        } catch (_) {
+          // Keep starting the remaining auto-start instances.
+        }
+      }
+    } catch (_) {
+      // Auto start is best-effort and must not break the UI.
     }
   }
 

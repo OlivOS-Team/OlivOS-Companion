@@ -157,8 +157,13 @@ const Map<String, String> jaStrings = <String, String>{
   'Preparing': '準備中',
   'Starting': '起動中',
   'Waiting': '待機中',
+  'Auto start': '自動起動',
+  'Enable auto start': '自動起動を有効にする',
+  'Disable auto start': '自動起動を無効にする',
   'The instance is waiting to start. Please wait.':
       'インスタンスは起動待ちです。しばらくお待ちください。',
+  'Failed to update auto start setting: {detail}':
+      '自動起動の設定を更新できませんでした：{detail}',
   'Running': '実行中',
   'Stopping': '停止中',
   'Error': 'エラー',

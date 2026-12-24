@@ -14,6 +14,7 @@ import 'support/memory_instance_store.dart';
 
 class _RecordingLocalInstanceService extends LocalInstanceService {
   final startedProfiles = <InstanceProfile>[];
+  int claimCalls = 0;
   InstanceProfile Function(InstanceProfile profile)? resultBuilder;
 
   @override
@@ -22,6 +23,12 @@ class _RecordingLocalInstanceService extends LocalInstanceService {
 
   @override
   LocalInstanceState stateOf(String instanceId) => LocalInstanceState.stopped;
+
+  @override
+  Future<bool> claimAutoStart() {
+    claimCalls++;
+    return super.claimAutoStart();
+  }
 
   @override
   Future<InstanceProfile> startInstance({
@@ -39,7 +46,12 @@ class _RecordingLocalInstanceService extends LocalInstanceService {
   Future<void> dispose() async {}
 }
 
-InstanceProfile _localProfile(String id, String name, int port) {
+InstanceProfile _localProfile(
+  String id,
+  String name,
+  int port, {
+  bool autoStart = false,
+}) {
   return InstanceProfile(
     id: id,
     name: name,
@@ -50,6 +62,7 @@ InstanceProfile _localProfile(String id, String name, int port) {
       sourceDir: '/src',
       instanceDir: '/inst/$id',
       port: port,
+      autoStart: autoStart,
     ),
   );
 }
@@ -66,6 +79,16 @@ ProviderContainer _container(
   );
   addTearDown(container.dispose);
   return container;
+}
+
+Future<void> _waitFor(bool Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 3));
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('Timed out waiting for condition');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
 }
 
 void main() {
@@ -94,5 +117,63 @@ void main() {
     final saved = store.profiles.single;
     expect(saved.local!.port, 31000);
     expect(saved.baseUrl, 'http://127.0.0.1:31000');
+  });
+
+  test('启动软件后按页面顺序依次提交自动启动实例且只触发一次', () async {
+    final a = _localProfile('a', 'A', 20480, autoStart: true);
+    final b = _localProfile('b', 'B', 20481);
+    final c = _localProfile('c', 'C', 20482, autoStart: true);
+    final remote = InstanceProfile(
+      id: 'remote',
+      name: 'Remote',
+      baseUrl: 'http://192.168.1.10:20480',
+    );
+    final store = MemoryInstanceStore(
+      initialProfiles: [a, b, remote, c],
+      initialPasswords: const {'a': 'pw-a', 'b': 'pw-b', 'c': 'pw-c'},
+    );
+    final service = _RecordingLocalInstanceService();
+    final container = _container(store, service);
+
+    container.read(localInstanceStatesProvider);
+    await _waitFor(() => service.startedProfiles.length == 2);
+
+    expect(service.startedProfiles.map((profile) => profile.id).toList(), [
+      'a',
+      'c',
+    ]);
+    expect(service.claimCalls, 1);
+
+    // A second window connected to the same service must not auto start again.
+    final second = _container(store, service);
+    second.read(localInstanceStatesProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(service.claimCalls, 2);
+    expect(service.startedProfiles, hasLength(2));
+  });
+
+  test('本地实例自动启动开关保存在实例列表中', () async {
+    final a = _localProfile('a', 'A', 20480);
+    final b = _localProfile('b', 'B', 20481);
+    final store = MemoryInstanceStore(
+      initialProfiles: [a, b],
+      initialPasswords: const {'a': 'pw-a', 'b': 'pw-b'},
+    );
+    final service = _RecordingLocalInstanceService();
+    final container = _container(store, service);
+    await container.read(instancesProvider.future);
+
+    await container
+        .read(instancesProvider.notifier)
+        .setLocalAutoStart(id: 'b', autoStart: true);
+
+    expect(store.profiles.map((profile) => profile.id).toList(), ['a', 'b']);
+    expect(store.profiles[0].local!.autoStart, isFalse);
+    expect(store.profiles[1].local!.autoStart, isTrue);
+
+    await container
+        .read(instancesProvider.notifier)
+        .setLocalAutoStart(id: 'b', autoStart: false);
+    expect(store.profiles[1].local!.autoStart, isFalse);
   });
 }

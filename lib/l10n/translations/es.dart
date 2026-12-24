@@ -157,8 +157,13 @@ const Map<String, String> esStrings = <String, String>{
   'Preparing': 'Preparando',
   'Starting': 'Iniciando',
   'Waiting': 'En espera',
+  'Auto start': 'Inicio automático',
+  'Enable auto start': 'Activar inicio automático',
+  'Disable auto start': 'Desactivar inicio automático',
   'The instance is waiting to start. Please wait.':
       'La instancia está esperando para iniciarse. Espere un momento.',
+  'Failed to update auto start setting: {detail}':
+      'No se pudo actualizar el inicio automático: {detail}',
   'Running': 'En ejecución',
   'Stopping': 'Deteniendo',
   'Error': 'Error',

@@ -155,8 +155,13 @@ const Map<String, String> frStrings = <String, String>{
   'Preparing': 'Préparation',
   'Starting': 'Démarrage',
   'Waiting': 'En attente',
+  'Auto start': 'Démarrage auto',
+  'Enable auto start': 'Activer le démarrage auto',
+  'Disable auto start': 'Désactiver le démarrage auto',
   'The instance is waiting to start. Please wait.':
       'L\'instance attend son démarrage. Veuillez patienter.',
+  'Failed to update auto start setting: {detail}':
+      'Impossible de mettre à jour le paramètre de démarrage auto : {detail}',
   'Running': 'En cours',
   'Stopping': 'Arrêt',
   'Error': 'Erreur',

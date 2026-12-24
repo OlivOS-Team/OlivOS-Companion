@@ -1727,7 +1727,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('等待中状态显示标签且可直接取消排队', (tester) async {
+  testWidgets('管理实例菜单可切换自动启动并在卡片显示标签', (tester) async {
     final store = MemoryInstanceStore(
       initialProfiles: const [
         InstanceProfile(
@@ -1744,6 +1744,51 @@ void main() {
         ),
       ],
     );
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+    expect(find.text('自动启动'), findsNothing);
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-manage-instance-submenu')));
+    await tester.pumpAndSettle();
+    expect(find.text('启用自动启动'), findsOneWidget);
+    await tester.tap(find.text('启用自动启动'));
+    await tester.pumpAndSettle();
+
+    expect(store.profiles.single.local!.autoStart, isTrue);
+    expect(find.text('自动启动'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-manage-instance-submenu')));
+    await tester.pumpAndSettle();
+    expect(find.text('关闭自动启动'), findsOneWidget);
+    await tester.tap(find.text('关闭自动启动'));
+    await tester.pumpAndSettle();
+
+    expect(store.profiles.single.local!.autoStart, isFalse);
+    expect(find.text('自动启动'), findsNothing);
+  });
+
+  testWidgets('等待中标签位于自动启动标签之后且可直接取消排队', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: '/src',
+            instanceDir: '/inst/local-1',
+            port: 20480,
+            autoStart: true,
+          ),
+        ),
+      ],
+    );
     final service = _StatefulLocalInstanceService({
       'local-1': const LocalInstanceState(
         status: LocalInstanceStateStatus.waiting,
@@ -1751,7 +1796,12 @@ void main() {
     });
     await tester.pumpWidget(_app(store, localInstanceService: service));
     await tester.pumpAndSettle();
-    expect(find.text('等待中'), findsOneWidget);
+
+    final localTag = tester.getTopLeft(find.text('本地'));
+    final autoTag = tester.getTopLeft(find.text('自动启动'));
+    final statusTag = tester.getTopLeft(find.text('等待中'));
+    expect(localTag.dx, lessThan(autoTag.dx));
+    expect(autoTag.dx, lessThan(statusTag.dx));
 
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pumpAndSettle();

@@ -190,4 +190,31 @@ void main() {
     expect(legacy.commitSha, isNull);
     expect(legacy.isRollingVersion, isTrue);
   });
+
+  test('本地实例配置往返保留自动启动设置', () {
+    const profile = InstanceProfile(
+      id: 'local-auto',
+      name: '自动启动实例',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: '1.0.8-beta.10',
+        sourceDir: r'D:\OlivOS\sources.0.8-beta.10',
+        instanceDir: r'D:\OlivOS\instances\local-auto',
+        port: 20480,
+        autoStart: true,
+      ),
+    );
+
+    final json = Map<String, dynamic>.from(profile.toJson());
+    expect((json['local'] as Map)['autoStart'], isTrue);
+    final restored = InstanceProfile.fromJson(json);
+    expect(restored.local!.autoStart, isTrue);
+
+    final legacy = Map<String, dynamic>.from(json);
+    final legacyLocal = Map<String, dynamic>.from(legacy['local'] as Map)
+      ..remove('autoStart');
+    legacy['local'] = legacyLocal;
+    expect(InstanceProfile.fromJson(legacy).local!.autoStart, isFalse);
+  });
 }

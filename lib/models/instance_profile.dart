@@ -30,6 +30,7 @@ class LocalInstanceConfig {
     this.runtimeMode = LocalRuntimeMode.source,
     this.executablePath,
     this.commitSha,
+    this.autoStart = false,
   });
 
   static const defaultPython = 'managed:3.11';
@@ -62,6 +63,9 @@ class LocalInstanceConfig {
   /// Absolute CLI executable path for [LocalRuntimeMode.release].
   final String? executablePath;
 
+  /// Whether Companion starts this instance automatically after app launch.
+  final bool autoStart;
+
   bool get isRelease => runtimeMode == LocalRuntimeMode.release;
 
   LocalInstanceConfig copyWith({
@@ -73,6 +77,7 @@ class LocalInstanceConfig {
     LocalRuntimeMode? runtimeMode,
     Object? executablePath = _unset,
     Object? commitSha = _unset,
+    bool? autoStart,
   }) {
     return LocalInstanceConfig(
       tag: tag ?? this.tag,
@@ -87,6 +92,7 @@ class LocalInstanceConfig {
       commitSha: identical(commitSha, _unset)
           ? this.commitSha
           : commitSha as String?,
+      autoStart: autoStart ?? this.autoStart,
     );
   }
 
@@ -100,6 +106,7 @@ class LocalInstanceConfig {
       'runtimeMode': runtimeMode.name,
       'executablePath': ?executablePath,
       'commitSha': ?commitSha,
+      if (autoStart) 'autoStart': true,
     };
   }
 
@@ -115,6 +122,7 @@ class LocalInstanceConfig {
     final commitSha = rawCommitSha is String && rawCommitSha.trim().isNotEmpty
         ? rawCommitSha.trim()
         : null;
+    final autoStart = json['autoStart'] == true;
     if (tag is! String || instanceDir is! String || port is! int) {
       throw const FormatException('Invalid local instance configuration');
     }
@@ -135,6 +143,7 @@ class LocalInstanceConfig {
           ? executablePath.trim()
           : null,
       commitSha: commitSha,
+      autoStart: autoStart,
     );
   }
 }

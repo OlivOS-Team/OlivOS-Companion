@@ -504,6 +504,8 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
             onExportQr: (profile) => _exportSingleQr(context, ref, profile),
             onStartLocal: (profile) => _startLocal(context, ref, profile),
             onStopLocal: (profile) => _stopLocal(context, ref, profile),
+            onToggleAutoStart: (profile) =>
+                _toggleLocalAutoStart(context, ref, profile),
             onRenameLocal: (profile) =>
                 _showLocalRenameDialog(context, ref, profile),
             onChangePort: (profile) => _changeLocalPort(context, ref, profile),
@@ -1786,6 +1788,26 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     );
   }
 
+  Future<void> _toggleLocalAutoStart(
+    BuildContext context,
+    WidgetRef ref,
+    InstanceProfile profile,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final next = !(profile.local?.autoStart ?? false);
+    try {
+      await ref
+          .read(instancesProvider.notifier)
+          .setLocalAutoStart(id: profile.id, autoStart: next);
+    } catch (error) {
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.localAutoStartUpdateFailed('$error'))),
+      );
+    }
+  }
+
   Future<void> _openInstance(
     BuildContext context,
     WidgetRef ref,
@@ -1888,6 +1910,7 @@ class _InstanceListBody extends StatefulWidget {
     required this.onExportQr,
     required this.onStartLocal,
     required this.onStopLocal,
+    required this.onToggleAutoStart,
     required this.onRenameLocal,
     required this.onChangePort,
     required this.onManagePackages,
@@ -1924,6 +1947,7 @@ class _InstanceListBody extends StatefulWidget {
   final ValueChanged<InstanceProfile> onExportQr;
   final ValueChanged<InstanceProfile> onStartLocal;
   final ValueChanged<InstanceProfile> onStopLocal;
+  final ValueChanged<InstanceProfile> onToggleAutoStart;
   final ValueChanged<InstanceProfile> onRenameLocal;
   final ValueChanged<InstanceProfile> onChangePort;
   final ValueChanged<InstanceProfile> onManagePackages;
@@ -2102,6 +2126,10 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                                       .onStartLocal(profile),
                                                   onStopLocal: () => widget
                                                       .onStopLocal(profile),
+                                                  onToggleAutoStart: () =>
+                                                      widget.onToggleAutoStart(
+                                                        profile,
+                                                      ),
                                                   onRenameLocal: () => widget
                                                       .onRenameLocal(profile),
                                                   onChangePort: () => widget
@@ -2169,6 +2197,8 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                               widget.onStartLocal(profile),
                                           onStopLocal: () =>
                                               widget.onStopLocal(profile),
+                                          onToggleAutoStart: () =>
+                                              widget.onToggleAutoStart(profile),
                                           onRenameLocal: () =>
                                               widget.onRenameLocal(profile),
                                           onChangePort: () =>
@@ -2714,6 +2744,7 @@ class _InstanceCard extends StatelessWidget {
     required this.onExportQr,
     required this.onStartLocal,
     required this.onStopLocal,
+    required this.onToggleAutoStart,
     required this.onRenameLocal,
     required this.onChangePort,
     required this.onManagePackages,
@@ -2739,6 +2770,7 @@ class _InstanceCard extends StatelessWidget {
   final VoidCallback onExportQr;
   final VoidCallback onStartLocal;
   final VoidCallback onStopLocal;
+  final VoidCallback onToggleAutoStart;
   final VoidCallback onRenameLocal;
   final VoidCallback onChangePort;
   final VoidCallback onManagePackages;
@@ -2840,6 +2872,8 @@ class _InstanceCard extends StatelessWidget {
                                       runSpacing: 4,
                                       children: [
                                         _Tag(label: l10n.localTag),
+                                        if (profile.local?.autoStart == true)
+                                          _Tag(label: l10n.localAutoStartTag),
                                         _Tag(
                                           label: _localStatusLabel(
                                             l10n,
@@ -2954,6 +2988,14 @@ class _InstanceCard extends StatelessWidget {
                                 icon: Icons.settings_ethernet_outlined,
                                 label: l10n.localChangePortAction,
                                 onPressed: onChangePort,
+                              ),
+                              AppMenuItemButton(
+                                key: const Key('local-auto-start-action'),
+                                icon: Icons.power_settings_new,
+                                label: profile.local?.autoStart == true
+                                    ? l10n.localAutoStartDisableAction
+                                    : l10n.localAutoStartEnableAction,
+                                onPressed: onToggleAutoStart,
                               ),
                               if (localInstancesSupported &&
                                   localPackageManagementAvailable(
