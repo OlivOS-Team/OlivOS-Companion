@@ -1175,7 +1175,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester.getTopLeft(find.byKey(const Key('local-change-port-action'))).dy,
-      lessThan(tester.getTopLeft(find.text('包管理')).dy),
+      greaterThan(tester.getTopLeft(find.text('包管理')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const Key('local-change-port-action'))).dy,
+      lessThan(
+        tester
+            .getTopLeft(find.byKey(const Key('local-reset-credentials-action')))
+            .dy,
+      ),
     );
     await tester.tap(find.byKey(const Key('local-open-instance-dir-action')));
     await tester.pumpAndSettle();

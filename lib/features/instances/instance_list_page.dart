@@ -2984,12 +2984,6 @@ class _InstanceCard extends StatelessWidget {
                             label: l10n.localManageInstanceAction,
                             menuChildren: [
                               AppMenuItemButton(
-                                key: const Key('local-change-port-action'),
-                                icon: Icons.settings_ethernet_outlined,
-                                label: l10n.localChangePortAction,
-                                onPressed: onChangePort,
-                              ),
-                              AppMenuItemButton(
                                 key: const Key('local-auto-start-action'),
                                 icon: Icons.power_settings_new,
                                 label: profile.local?.autoStart == true
@@ -3006,6 +3000,12 @@ class _InstanceCard extends StatelessWidget {
                                   label: l10n.localPackagesAction,
                                   onPressed: onManagePackages,
                                 ),
+                              AppMenuItemButton(
+                                key: const Key('local-change-port-action'),
+                                icon: Icons.settings_ethernet_outlined,
+                                label: l10n.localChangePortAction,
+                                onPressed: onChangePort,
+                              ),
                               AppMenuItemButton(
                                 key: const Key(
                                   'local-reset-credentials-action',
