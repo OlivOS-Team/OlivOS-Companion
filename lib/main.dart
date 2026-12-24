@@ -12,6 +12,7 @@ import 'core/app_paths.dart';
 import 'core/platform_capabilities.dart';
 import 'core/system_ui_service.dart';
 import 'core/tray_service.dart';
+import 'core/webui_language.dart';
 import 'core/window_close_controller.dart';
 import 'core/window_theme_service.dart';
 import 'data/keep_alive_service.dart';
@@ -259,9 +260,10 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
         } else if (!state.isTransitioning) {
           await notifier.start(
             profile: target,
-            language: Platform.localeName.toLowerCase().startsWith('zh')
-                ? 'zh-CN'
-                : 'en-US',
+            language: webUiLanguageForSetting(
+              ref.read(appLanguageProvider),
+              systemLocaleName: Platform.localeName,
+            ),
           );
         }
       } catch (_) {

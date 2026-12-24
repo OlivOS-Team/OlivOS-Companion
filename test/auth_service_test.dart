@@ -110,4 +110,32 @@ void main() {
     expect(script, contains('olivos.webui.token'));
     expect(script, contains('"webui.abc"'));
   });
+
+  test('注入脚本同步托盘语言并在 WebUI 不支持时回退英语', () {
+    final script = AuthService().injectionScript(
+      origin: testBaseUrl,
+      language: 'zh-CN',
+    );
+
+    expect(script, contains('olivos.webui.language'));
+    expect(script, contains('"zh-CN"'));
+    expect(
+      script,
+      contains("fallback = '${AuthService.webUiFallbackLanguage}'"),
+    );
+    expect(script, contains('i18n.supported'));
+    expect(
+      script,
+      contains('supported.indexOf(preferred) === -1 ? fallback : preferred'),
+    );
+  });
+
+  test('未指定语言时注入脚本不写入语言 key', () {
+    final script = AuthService().injectionScript(
+      origin: testBaseUrl,
+      token: 'webui.abc',
+    );
+
+    expect(script, isNot(contains('olivos.webui.language')));
+  });
 }

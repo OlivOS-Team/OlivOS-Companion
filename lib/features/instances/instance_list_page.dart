@@ -14,6 +14,7 @@ import '../../core/source_channel.dart';
 import '../../core/system_file_launcher.dart';
 import '../../core/url_utils.dart';
 import '../../core/userdata_file_picker.dart';
+import '../../core/webui_language.dart';
 import '../../data/config_transfer.dart';
 import '../../data/keep_alive_service.dart';
 import '../../data/local_data_archive.dart';
@@ -1176,10 +1177,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
         final locale = Localizations.localeOf(context);
         startedProfile = await ref
             .read(localInstanceStatesProvider.notifier)
-            .start(
-              profile: updated,
-              language: locale.languageCode == 'zh' ? 'zh-CN' : 'en-US',
-            );
+            .start(profile: updated, language: webUiLanguageForLocale(locale));
       } catch (error) {
         restartError = '$error';
       }
@@ -1264,10 +1262,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
         final locale = Localizations.localeOf(context);
         await ref
             .read(localInstanceStatesProvider.notifier)
-            .start(
-              profile: profile,
-              language: locale.languageCode == 'zh' ? 'zh-CN' : 'en-US',
-            );
+            .start(profile: profile, language: webUiLanguageForLocale(locale));
       } catch (error) {
         restartError = '$error';
       }
@@ -1687,7 +1682,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           .read(localInstanceStatesProvider.notifier)
           .start(
             profile: profile,
-            language: locale.languageCode == 'zh' ? 'zh-CN' : 'en-US',
+            language: webUiLanguageForLocale(locale),
             cancellation: cancellation,
             onProgress: progressNotifier == null
                 ? null

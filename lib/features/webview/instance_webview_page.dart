@@ -13,6 +13,7 @@ import '../../data/instance_store.dart';
 import '../../data/web_view_environment.dart';
 import '../../core/system_ui_service.dart';
 import '../../core/title_bar_palette.dart';
+import '../../core/webui_language.dart';
 import '../../core/window_theme_service.dart';
 import '../../l10n/app_error_localizations.dart';
 import '../../l10n/app_localizations.dart';
@@ -555,6 +556,7 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
       origin: widget.profile.origin,
       token: _token,
       darkMode: Theme.of(context).brightness == Brightness.dark,
+      language: webUiLanguageForLocale(Localizations.localeOf(context)),
     );
     final isReleaseInstance = widget.profile.local?.isRelease ?? false;
     return PopScope(

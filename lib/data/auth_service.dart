@@ -92,11 +92,18 @@ class AuthService {
     throw AuthException(AuthFailure.httpError, statusCode: response.statusCode);
   }
 
-  /// WebUI 在启动时读取这个 key；只对实例自身的 origin 生效。
+  /// LocalStorage key the WebUI frontend reads for its language.
+  static const String webUiLanguageKey = 'olivos.webui.language';
+
+  /// Language used when the WebUI frontend does not support the tray language.
+  static const String webUiFallbackLanguage = 'en-US';
+
+  /// WebUI 在启动时读取这些 key；只对实例自身的 origin 生效。
   String injectionScript({
     required String origin,
     String? token,
     bool? darkMode,
+    String? language,
   }) {
     final originLiteral = jsonEncode(origin);
     final tokenLine = token == null || token.isEmpty
@@ -105,15 +112,51 @@ class AuthService {
     final themeLine = darkMode == null
         ? ''
         : "localStorage.setItem('olivos.webui.theme', '${darkMode ? 'dark' : 'light'}');";
+    final languageScript = _languageScript(language);
     return '''
 (function () {
   try {
     if (location.origin === $originLiteral) {
       $themeLine
       $tokenLine
+      $languageScript
     }
   } catch (_) {}
 })();
 ''';
+  }
+
+  /// Writes the tray language and keeps it aligned with the languages the
+  /// loaded WebUI frontend actually supports, falling back to English.
+  String _languageScript(String? language) {
+    final preferred = language?.trim() ?? '';
+    if (preferred.isEmpty) return '';
+    return '''
+      try {
+        localStorage.setItem('$webUiLanguageKey', ${jsonEncode(preferred)});
+      } catch (_) {}
+      (function () {
+        var preferred = ${jsonEncode(preferred)};
+        var fallback = '$webUiFallbackLanguage';
+        var key = '$webUiLanguageKey';
+        function syncLanguage() {
+          var i18n = window.OlivOSI18N;
+          if (!i18n) return;
+          var supported = Array.isArray(i18n.supported) ? i18n.supported : [];
+          var target = supported.indexOf(preferred) === -1 ? fallback : preferred;
+          try {
+            localStorage.setItem(key, target);
+          } catch (_) {}
+          try {
+            var current = typeof i18n.getLanguage === 'function' ? i18n.getLanguage() : null;
+            if (typeof i18n.setLanguage === 'function' && current !== target) {
+              i18n.setLanguage(target);
+            }
+          } catch (_) {}
+        }
+        document.addEventListener('DOMContentLoaded', syncLanguage);
+        window.addEventListener('load', syncLanguage);
+        setTimeout(syncLanguage, 0);
+      })();''';
   }
 }
