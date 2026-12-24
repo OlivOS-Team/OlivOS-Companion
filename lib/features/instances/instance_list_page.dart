@@ -419,33 +419,16 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
                       icon: Icons.translate,
                       label: l10n.language,
                       menuChildren: [
-                        AppMenuItemButton(
-                          key: const Key('language-system'),
-                          icon: null,
-                          label: l10n.followSystemLanguage,
-                          checked: appLanguage == AppLanguage.system,
-                          onPressed: () => ref
-                              .read(appLanguageProvider.notifier)
-                              .setLanguage(AppLanguage.system),
-                        ),
-                        AppMenuItemButton(
-                          key: const Key('language-chinese'),
-                          icon: null,
-                          label: l10n.simplifiedChinese,
-                          checked: appLanguage == AppLanguage.chinese,
-                          onPressed: () => ref
-                              .read(appLanguageProvider.notifier)
-                              .setLanguage(AppLanguage.chinese),
-                        ),
-                        AppMenuItemButton(
-                          key: const Key('language-english'),
-                          icon: null,
-                          label: l10n.english,
-                          checked: appLanguage == AppLanguage.english,
-                          onPressed: () => ref
-                              .read(appLanguageProvider.notifier)
-                              .setLanguage(AppLanguage.english),
-                        ),
+                        for (final option in AppLanguage.values)
+                          AppMenuItemButton(
+                            key: Key('language-${option.name}'),
+                            icon: null,
+                            label: _languageMenuLabel(l10n, option),
+                            checked: appLanguage == option,
+                            onPressed: () => ref
+                                .read(appLanguageProvider.notifier)
+                                .setLanguage(option),
+                          ),
                       ],
                     ),
                     AppMenuItemButton(
@@ -3423,3 +3406,19 @@ class _InstanceEditorDialogState extends ConsumerState<InstanceEditorDialog> {
     );
   }
 }
+
+String _languageMenuLabel(AppLocalizations l10n, AppLanguage language) =>
+    switch (language) {
+      AppLanguage.system => l10n.followSystemLanguage,
+      AppLanguage.chinese => l10n.simplifiedChinese,
+      AppLanguage.english => l10n.english,
+      AppLanguage.japanese => l10n.japanese,
+      AppLanguage.korean => l10n.korean,
+      AppLanguage.german => l10n.german,
+      AppLanguage.french => l10n.french,
+      AppLanguage.spanish => l10n.spanish,
+      AppLanguage.italian => l10n.italian,
+      AppLanguage.portuguese => l10n.portuguese,
+      AppLanguage.russian => l10n.russian,
+      AppLanguage.esperanto => l10n.esperanto,
+    };

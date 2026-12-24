@@ -69,11 +69,13 @@ class SettingsStore {
 
   Future<AppLanguage> loadAppLanguage() async {
     final settings = await _readSettings();
-    return switch (settings[_languageKey]) {
-      'chinese' => AppLanguage.chinese,
-      'english' => AppLanguage.english,
-      _ => AppLanguage.system,
-    };
+    final raw = settings[_languageKey];
+    if (raw is String) {
+      for (final language in AppLanguage.values) {
+        if (language.name == raw) return language;
+      }
+    }
+    return AppLanguage.system;
   }
 
   Future<void> saveAppLanguage(AppLanguage language) =>

@@ -25,13 +25,13 @@ void main() {
     expect(en.selectedCount(2), '2 selected');
     expect(en.instanceCount(1), '1 instance');
     expect(en.instanceCount(2), '2 instances');
-    expect(en.deleteSelectedConfirm(1), contains('the selected instance'));
-    expect(en.deleteSelectedConfirm(2), contains('2 instances'));
+    expect(en.deleteSelectedConfirm(1), contains('selected instance'));
+    expect(en.deleteSelectedConfirm(2), contains('2 selected instances'));
     expect(en.importedInstances(1), 'Imported 1 instance');
     expect(en.importedInstances(2), 'Imported 2 instances');
   });
 
-  test('系统语言解析为简体中文或英文', () {
+  test('系统语言解析支持全部已支持语言并回退英文', () {
     expect(
       AppLocalizations.resolveSystemLocale(const [Locale('zh', 'TW')]),
       const Locale('zh', 'CN'),
@@ -42,8 +42,69 @@ void main() {
     );
     expect(
       AppLocalizations.resolveSystemLocale(const [Locale('fr')]),
+      const Locale('fr'),
+    );
+    expect(
+      AppLocalizations.resolveSystemLocale(const [Locale('ja', 'JP')]),
+      const Locale('ja'),
+    );
+    expect(
+      AppLocalizations.resolveSystemLocale(const [Locale('ko', 'KR')]),
+      const Locale('ko'),
+    );
+    expect(
+      AppLocalizations.resolveSystemLocale(const [Locale('de', 'DE')]),
+      const Locale('de'),
+    );
+    expect(
+      AppLocalizations.resolveSystemLocale(const [Locale('es', 'ES')]),
+      const Locale('es'),
+    );
+    expect(
+      AppLocalizations.resolveSystemLocale(const [Locale('it', 'IT')]),
+      const Locale('it'),
+    );
+    expect(
+      AppLocalizations.resolveSystemLocale(const [Locale('pt', 'BR')]),
+      const Locale('pt'),
+    );
+    expect(
+      AppLocalizations.resolveSystemLocale(const [Locale('ru', 'RU')]),
+      const Locale('ru'),
+    );
+    expect(
+      AppLocalizations.resolveSystemLocale(const [Locale('eo')]),
+      const Locale('eo'),
+    );
+    expect(
+      AppLocalizations.resolveSystemLocale(const [Locale('vi', 'VN')]),
       const Locale('en'),
     );
+  });
+
+  test('全部支持语言都提供非空界面文案', () {
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l10n = AppLocalizations(locale);
+      expect(l10n.close, isNotEmpty, reason: locale.toString());
+      expect(l10n.settings, isNotEmpty, reason: locale.toString());
+      expect(l10n.instanceCount(2), contains('2'), reason: locale.toString());
+      expect(l10n.localStatusRunning, isNotEmpty, reason: locale.toString());
+    }
+  });
+
+  test('消息模板支持复数语法与占位符替换', () {
+    const template =
+        '{count, plural, one {ONE} few {FEW} many {MANY} other {OTHER}}';
+    const ru = AppLocalizations(Locale('ru'));
+    expect(ru.message('', template, {'count': 1}), 'ONE');
+    expect(ru.message('', template, {'count': 2}), 'FEW');
+    expect(ru.message('', template, {'count': 5}), 'MANY');
+    expect(ru.message('', template, {'count': 11}), 'MANY');
+    expect(ru.message('', template, {'count': 21}), 'ONE');
+    expect(en.message('', template, {'count': 1}), 'ONE');
+    expect(en.message('', template, {'count': 2}), 'OTHER');
+    expect(en.message('', 'Hello {name}', {'name': 'World'}), 'Hello World');
+    expect(en.message('', 'Missing {name}', const {}), 'Missing {name}');
   });
 
   test('登录错误按错误码本地化', () {

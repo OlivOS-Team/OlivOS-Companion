@@ -30,7 +30,12 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   material_ui: ^1.1.0
+  # 用于为世界语（eo）等 material_ui 未内置的界面语言包装 Material/Cupertino
+  # 本地化回退；与 material_ui 同版本维护。
+  cupertino_ui: ^1.1.7
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.

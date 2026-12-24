@@ -53,6 +53,12 @@ void main() {
 
     await store.saveAppLanguage(AppLanguage.chinese);
     expect(await store.loadAppLanguage(), AppLanguage.chinese);
+
+    await store.saveAppLanguage(AppLanguage.japanese);
+    expect(await store.loadAppLanguage(), AppLanguage.japanese);
+
+    await store.saveAppLanguage(AppLanguage.esperanto);
+    expect(await store.loadAppLanguage(), AppLanguage.esperanto);
     expect(await store.loadThemeMode(), ThemeMode.dark);
   });
 

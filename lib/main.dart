@@ -24,6 +24,7 @@ import 'data/settings_store.dart';
 import 'features/instances/instance_list_page.dart';
 import 'features/startup/launch_gate.dart';
 import 'l10n/app_localizations.dart';
+import 'l10n/app_localizations_delegates.dart';
 import 'models/app_language.dart';
 import 'models/general_settings.dart';
 import 'models/instance_profile.dart';
@@ -355,18 +356,11 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
           ? 'OlivOS Companion Remote'
           : 'OlivOS Companion',
       debugShowCheckedModeBanner: false,
-      locale: switch (appLanguage) {
-        AppLanguage.system => null,
-        AppLanguage.chinese => const Locale('zh', 'CN'),
-        AppLanguage.english => const Locale('en'),
-      },
+      locale: appLanguage.locale,
       supportedLocales: AppLocalizations.supportedLocales,
       localeListResolutionCallback: (locales, supportedLocales) =>
           AppLocalizations.resolveSystemLocale(locales),
-      localizationsDelegates: [
-        ...GlobalMaterialLocalizations.delegates,
-        AppLocalizations.delegate,
-      ],
+      localizationsDelegates: appLocalizationsDelegates,
       theme: buildOlivOSTheme(Brightness.light),
       darkTheme: buildOlivOSTheme(Brightness.dark),
       themeMode: ref.watch(themeModeProvider),

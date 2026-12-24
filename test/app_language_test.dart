@@ -5,6 +5,7 @@ import 'package:olivos_companion/app/theme.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/features/instances/instance_list_page.dart';
 import 'package:olivos_companion/l10n/app_localizations.dart';
+import 'package:olivos_companion/l10n/app_localizations_delegates.dart';
 import 'package:olivos_companion/models/app_language.dart';
 import 'package:olivos_companion/models/general_settings.dart';
 import 'package:olivos_companion/state/instances_provider.dart';
@@ -38,18 +39,11 @@ Widget _app(MemoryInstanceStore instances, SettingsStore settings) {
       builder: (context, ref, child) {
         final language = ref.watch(appLanguageProvider);
         return MaterialApp(
-          locale: switch (language) {
-            AppLanguage.system => null,
-            AppLanguage.chinese => const Locale('zh', 'CN'),
-            AppLanguage.english => const Locale('en'),
-          },
+          locale: language.locale,
           supportedLocales: AppLocalizations.supportedLocales,
           localeListResolutionCallback: (locales, supportedLocales) =>
               AppLocalizations.resolveSystemLocale(locales),
-          localizationsDelegates: [
-            ...GlobalMaterialLocalizations.delegates,
-            AppLocalizations.delegate,
-          ],
+          localizationsDelegates: appLocalizationsDelegates,
           theme: buildOlivOSTheme(Brightness.light),
           darkTheme: buildOlivOSTheme(Brightness.dark),
           themeMode: ThemeMode.light,
@@ -115,5 +109,43 @@ void main() {
     expect(find.text('Add instance'), findsOneWidget);
     expect(find.text('Witness Union / 见证联合'), findsOneWidget);
     expect(settings.savedLanguage, AppLanguage.english);
+  });
+
+  testWidgets('语言子菜单列出全部支持的语言并可切换到日语', (tester) async {
+    final settings = _MemorySettingsStore();
+    await tester.pumpWidget(_app(MemoryInstanceStore(), settings));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('more-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-submenu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('language-submenu')));
+    await tester.pumpAndSettle();
+
+    for (final option in AppLanguage.values) {
+      expect(find.byKey(Key('language-${option.name}')), findsOneWidget);
+    }
+    for (final label in [
+      '简体中文',
+      'English',
+      '日本語',
+      '한국어',
+      'Deutsch',
+      'Français',
+      'Español',
+      'Italiano',
+      'Português',
+      'Русский',
+      'Esperanto',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+
+    await tester.tap(find.byKey(const Key('language-japanese')));
+    await tester.pumpAndSettle();
+
+    expect(settings.savedLanguage, AppLanguage.japanese);
+    expect(find.text('还没有 OlivOS 实例'), findsNothing);
   });
 }
