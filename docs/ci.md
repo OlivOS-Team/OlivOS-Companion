@@ -129,8 +129,8 @@ python3 tools/coverage/coverage_summary.py coverage/lcov.info \
 # 安装 Inno Setup 6，并把 VC++ 运行库放到 windows\installer\redist\
 # 名称必须是 vc_redist.x64.exe
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
-  /DMyAppVersion=1.0.10 `
-  /DMyAppVersionNumeric=1.0.10 `
+  /DMyAppVersion=1.0.11 `
+  /DMyAppVersionNumeric=1.0.11 `
   windows\installer\olivos-companion.iss
 ```
 
