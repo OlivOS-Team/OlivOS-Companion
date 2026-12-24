@@ -111,39 +111,20 @@ void main() {
     expect(args, containsAll(<String>['./conf/basic.json']));
     expect(args, containsAll(<String>['./conf/config.json']));
     expect(args, isNot(contains('--lang')));
-    expect(
-      buildOlivOSStartArguments(
-        sourceDir: r'D:\OlivOS\sources\1.0.8-beta.10',
-        paths: paths,
-        language: 'zh-CN',
-      ),
-      [...args, '--lang', 'zh-CN'],
-    );
   });
 
-  test('源码实例环境变量同样设置 WebUI 监听地址、端口与语言', () {
+  test('源码实例环境变量不设置 WebUI 监听地址、端口与语言', () {
     final directories = directoriesAt(Directory(r'D:\OlivOS'));
 
-    final env = buildSourceInstanceEnvironment(
-      directories: directories,
-      port: 20999,
-      language: 'zh-CN',
-    );
+    final env = buildSourceInstanceEnvironment(directories: directories);
 
-    expect(env['OLIVOS_WEBUI_HOST'], '127.0.0.1');
-    expect(env['OLIVOS_WEBUI_PORT'], '20999');
-    expect(env['OLIVOS_LANGUAGE'], 'zh-CN');
+    expect(env.containsKey('OLIVOS_WEBUI_HOST'), isFalse);
+    expect(env.containsKey('OLIVOS_WEBUI_PORT'), isFalse);
+    expect(env.containsKey('OLIVOS_LANGUAGE'), isFalse);
     expect(env['UV_CACHE_DIR'], p.join(r'D:\OlivOS', 'cache', 'uv'));
-
-    final noLanguage = buildSourceInstanceEnvironment(
-      directories: directories,
-      port: 20480,
-    );
-    expect(noLanguage.containsKey('OLIVOS_LANGUAGE'), isFalse);
-    expect(noLanguage['OLIVOS_WEBUI_PORT'], '20480');
   });
 
-  test('发布成品启动参数包含 --no-gui 与相对配置路径，可按需附带语言', () {
+  test('发布成品启动参数包含 --no-gui 与相对配置路径', () {
     final base = buildOlivOSReleaseStartArguments();
     expect(base, [
       '--no-gui',
@@ -152,34 +133,18 @@ void main() {
       '--patch-conf',
       './conf/config.json',
     ]);
-    expect(buildOlivOSReleaseStartArguments(language: 'zh-CN'), [
-      ...base,
-      '--lang',
-      'zh-CN',
-    ]);
-    expect(buildOlivOSReleaseStartArguments(language: '  '), base);
+    expect(base, isNot(contains('--lang')));
   });
 
-  test('发布成品环境变量设置 WebUI 监听地址、端口与语言', () {
+  test('发布成品环境变量不设置 WebUI 监听地址、端口与语言', () {
     final directories = directoriesAt(Directory(r'D:\OlivOS'));
 
-    final env = buildReleaseInstanceEnvironment(
-      directories: directories,
-      port: 20999,
-      language: 'zh-CN',
-    );
+    final env = buildReleaseInstanceEnvironment(directories: directories);
 
-    expect(env['OLIVOS_WEBUI_HOST'], '127.0.0.1');
-    expect(env['OLIVOS_WEBUI_PORT'], '20999');
-    expect(env['OLIVOS_LANGUAGE'], 'zh-CN');
+    expect(env.containsKey('OLIVOS_WEBUI_HOST'), isFalse);
+    expect(env.containsKey('OLIVOS_WEBUI_PORT'), isFalse);
+    expect(env.containsKey('OLIVOS_LANGUAGE'), isFalse);
     expect(env['UV_CACHE_DIR'], p.join(r'D:\OlivOS', 'cache', 'uv'));
-
-    final noLanguage = buildReleaseInstanceEnvironment(
-      directories: directories,
-      port: 20480,
-    );
-    expect(noLanguage.containsKey('OLIVOS_LANGUAGE'), isFalse);
-    expect(noLanguage['OLIVOS_WEBUI_PORT'], '20480');
   });
 
   test('清理 _MEI 临时目录时只删除匹配目录', () async {

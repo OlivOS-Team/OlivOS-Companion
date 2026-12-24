@@ -403,10 +403,15 @@ void main() {
     expect(requests, isNotEmpty);
     expect(runtimeManager.calls, isEmpty);
 
-    expect(
+    final restoredConfig = jsonDecode(
       await File(p.join(targetDir, 'data', 'conf', 'config.json'))
           .readAsString(),
-      '{"restored":true}',
+    ) as Map<String, dynamic>;
+    expect(restoredConfig['restored'], isTrue);
+    expect(
+      (((restoredConfig['models'] as Map)['OlivOS_webUI'] as Map)['server']
+          as Map)['port'],
+      20500,
     );
     expect(
       await File(p.join(targetDir, 'data', 'plugin', 'conf', 'UserConfAll.db'))
@@ -462,11 +467,57 @@ void main() {
         ),
       ),
     );
-    expect(
+    final restoredConfigAfterRetry = jsonDecode(
       await File(p.join(targetDir, 'data', 'conf', 'config.json'))
           .readAsString(),
-      '{"restored":true}',
+    ) as Map<String, dynamic>;
+    expect(restoredConfigAfterRetry['restored'], isTrue);
+    expect(
+      (((restoredConfigAfterRetry['models'] as Map)['OlivOS_webUI']
+              as Map)['server']
+          as Map)['port'],
+      20500,
     );
+  });
+
+  test('importInstanceData 沿用导入 config.json 中显式配置的 WebUI 端口', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-transfer-');
+    addTearDown(() async {
+      if (await temp.exists()) await temp.delete(recursive: true);
+    });
+    final archivePath = await _writeArchive(
+      temp,
+      'configured-port.zip',
+      tag: _tag,
+      files: {
+        'conf/config.json': '{"models":{"OlivOS_webUI":{"server":{"host":"0.0.0.0","port":20505}}}}',
+      },
+    );
+    final service = LocalInstanceService(
+      settingsStore: SettingsStore(dataDirectory: temp),
+      sourceRepository: SourceRepository(client: _fakeSourceGitHub()),
+      instanceRuntime: _MemoryRuntime(),
+      directoriesResolver: (_) async => _directories(temp),
+      portAllocator: () async => 20495,
+      idGenerator: () => 'config-port-id',
+      isWindows: false,
+    );
+
+    final creation = await service.importInstanceData(
+      archivePath: archivePath,
+      runtimeMode: null,
+    );
+
+    expect(creation.profile.local?.port, 20505);
+    expect(creation.profile.baseUrl, 'http://127.0.0.1:20505');
+    final patch = jsonDecode(
+      await File(LocalInstancePaths(creation.profile.local!).patchConfPath)
+          .readAsString(),
+    ) as Map<String, dynamic>;
+    final server =
+        (((patch['models'] as Map)['OlivOS_webUI'] as Map)['server'] as Map);
+    expect(server['port'], 20505);
+    expect(server['host'], '0.0.0.0');
   });
 
   test('importInstanceData 使用清单默认值并在目标目录为非空文件时拒绝', () async {

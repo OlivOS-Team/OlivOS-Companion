@@ -353,14 +353,11 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
           directories: directories,
           network: network,
           proxyEndpoint: proxyEndpoint,
-          port: config.port,
-          language: language,
         );
         await _releaseBootstrap.prepare(
           paths: paths,
           port: config.port,
           password: password,
-          language: language,
           cancellation: activeCancellation,
         );
       } else {
@@ -368,8 +365,6 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
           directories: directories,
           network: network,
           proxyEndpoint: proxyEndpoint,
-          port: config.port,
-          language: language,
         );
         await LocalWebUiAuth.ensureAuthFile(
           path: paths.authPath,
@@ -415,13 +410,12 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
           throw LocalInstanceException(message);
         }
         await cleanupMeiTempDirectories(paths.dataDirectory);
-        arguments = buildOlivOSReleaseStartArguments(language: language);
+        arguments = buildOlivOSReleaseStartArguments();
       } else {
         executable = pythonExecutable;
         arguments = buildOlivOSStartArguments(
           sourceDir: config.sourceDir,
           paths: paths,
-          language: language,
         );
       }
       activeCancellation.throwIfCancelled();
@@ -459,7 +453,7 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         }),
       );
 
-      final baseUrl = 'http://127.0.0.1:${config.port}';
+      final baseUrl = profile.baseUrl;
       final deadline = DateTime.now().add(readyTimeout);
       var ready = false;
       while (!ready && DateTime.now().isBefore(deadline)) {

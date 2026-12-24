@@ -9,7 +9,7 @@ import 'local_webui_auth.dart';
 /// builds.
 ///
 /// Release CLI executables use OlivOS's built-in default configuration; the
-/// WebUI host/port and language are supplied through environment variables.
+/// WebUI endpoint and language come from `conf/basic.json`/`conf/config.json`.
 class LocalReleaseBootstrap {
   const LocalReleaseBootstrap();
 
@@ -17,7 +17,6 @@ class LocalReleaseBootstrap {
     required LocalInstancePaths paths,
     required int port,
     required String password,
-    String? language,
     LocalOperationCancellation? cancellation,
   }) async {
     cancellation?.throwIfCancelled();
@@ -50,9 +49,6 @@ class LocalReleaseBootstrap {
     if (system['name'] is! String ||
         (system['name'] as String).trim().isEmpty) {
       system['name'] = 'OlivOS';
-    }
-    if (language != null && language.trim().isNotEmpty) {
-      system['language'] = language.trim();
     }
     final models = config['models'] is Map
         ? Map<String, dynamic>.from(config['models'] as Map)

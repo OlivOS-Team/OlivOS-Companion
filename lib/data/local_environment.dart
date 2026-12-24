@@ -62,7 +62,6 @@ Map<String, String> buildLocalInstanceEnvironment({
 List<String> buildOlivOSStartArguments({
   required String sourceDir,
   required LocalInstancePaths paths,
-  String? language,
 }) {
   return <String>[
     '-u',
@@ -73,10 +72,6 @@ List<String> buildOlivOSStartArguments({
     './conf/basic.json',
     '--patch-conf',
     './conf/config.json',
-    if (language != null && language.trim().isNotEmpty) ...[
-      '--lang',
-      language.trim(),
-    ],
   ];
 }
 
@@ -84,51 +79,31 @@ List<String> buildOlivOSStartArguments({
 ///
 /// Frozen PyInstaller builds automatically start under the booter supervisor;
 /// the working directory must be the instance data directory.
-List<String> buildOlivOSReleaseStartArguments({String? language}) {
+List<String> buildOlivOSReleaseStartArguments() {
   return <String>[
     '--no-gui',
     '--basic-conf',
     './conf/basic.json',
     '--patch-conf',
     './conf/config.json',
-    if (language != null && language.trim().isNotEmpty) ...[
-      '--lang',
-      language.trim(),
-    ],
   ];
 }
 
-Map<String, String> _withOlivOSRuntimeEnvironment(
-  Map<String, String> env, {
-  required int port,
-  String? language,
-}) {
-  env['OLIVOS_WEBUI_HOST'] = '127.0.0.1';
-  env['OLIVOS_WEBUI_PORT'] = '$port';
-  if (language != null && language.trim().isNotEmpty) {
-    env['OLIVOS_LANGUAGE'] = language.trim();
-  }
-  return env;
-}
-
 /// Environment for a release CLI local instance.
+///
+/// The WebUI endpoint and language follow the instance's OlivOS config
+/// (basic.json/config.json), defaulting to 127.0.0.1:20480.
 Map<String, String> buildReleaseInstanceEnvironment({
   required LocalDirectories directories,
   NetworkSettings network = const NetworkSettings(),
   ProxyEndpoint? proxyEndpoint,
-  required int port,
-  String? language,
   Map<String, String> extra = const {},
 }) {
-  return _withOlivOSRuntimeEnvironment(
-    buildLocalInstanceEnvironment(
-      directories: directories,
-      network: network,
-      proxyEndpoint: proxyEndpoint,
-      extra: extra,
-    ),
-    port: port,
-    language: language,
+  return buildLocalInstanceEnvironment(
+    directories: directories,
+    network: network,
+    proxyEndpoint: proxyEndpoint,
+    extra: extra,
   );
 }
 
@@ -137,19 +112,13 @@ Map<String, String> buildSourceInstanceEnvironment({
   required LocalDirectories directories,
   NetworkSettings network = const NetworkSettings(),
   ProxyEndpoint? proxyEndpoint,
-  required int port,
-  String? language,
   Map<String, String> extra = const {},
 }) {
-  return _withOlivOSRuntimeEnvironment(
-    buildLocalInstanceEnvironment(
-      directories: directories,
-      network: network,
-      proxyEndpoint: proxyEndpoint,
-      extra: extra,
-    ),
-    port: port,
-    language: language,
+  return buildLocalInstanceEnvironment(
+    directories: directories,
+    network: network,
+    proxyEndpoint: proxyEndpoint,
+    extra: extra,
   );
 }
 

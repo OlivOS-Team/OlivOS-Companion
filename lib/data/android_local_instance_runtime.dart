@@ -113,7 +113,7 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
         throw const LocalInstanceException('Android 完整版同一时间仅支持运行一个本地实例');
       }
     }
-    final baseUrl = 'http://127.0.0.1:${config.port}';
+    final baseUrl = profile.baseUrl;
     final activeCancellation = cancellation ?? LocalOperationCancellation();
     final startDone = Completer<void>();
     _startCancellations[profile.id] = activeCancellation;

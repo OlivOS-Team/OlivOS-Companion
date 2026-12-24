@@ -22,6 +22,7 @@ import 'local_instance_runtime.dart';
 import 'local_operation_cancellation.dart';
 import 'local_runtime.dart';
 import 'local_webui_auth.dart';
+import 'local_webui_config.dart';
 import 'release_assets.dart';
 import 'settings_store.dart';
 import 'source_repository.dart';
@@ -67,6 +68,7 @@ class LocalInstanceService {
     LocalRuntimeManager? runtimeManager,
     ReleaseAssetRepository? releaseAssetRepository,
     LocalInstanceDataArchive? dataArchive,
+    LocalWebUiConfigStore? webUiConfigStore,
     this.instanceRuntime,
     LocalBootstrap? bootstrap,
     Future<LocalDirectories> Function(LocalStorageSettings settings)?
@@ -81,6 +83,7 @@ class LocalInstanceService {
        _runtimeManager = runtimeManager ?? LocalRuntimeManager(),
        _releaseAssets = releaseAssetRepository ?? ReleaseAssetRepository(),
        _dataArchive = dataArchive ?? const LocalInstanceDataArchive(),
+       _webUiConfig = webUiConfigStore ?? const LocalWebUiConfigStore(),
        _bootstrap = bootstrap ?? LocalBootstrap(),
        _directoriesResolver = directoriesResolver ?? LocalDirectories.resolve,
        _idGenerator = idGenerator ?? const Uuid().v4,
@@ -93,6 +96,7 @@ class LocalInstanceService {
   final LocalRuntimeManager _runtimeManager;
   final ReleaseAssetRepository _releaseAssets;
   final LocalInstanceDataArchive _dataArchive;
+  final LocalWebUiConfigStore _webUiConfig;
   final LocalInstanceRuntimeContract? instanceRuntime;
   final LocalBootstrap _bootstrap;
   final Future<LocalDirectories> Function(LocalStorageSettings settings)
@@ -186,6 +190,7 @@ class LocalInstanceService {
           tag: executable.tag,
           executablePath: executable.executablePath,
         );
+        await _webUiConfig.writePort(LocalInstancePaths(config), chosenPort);
         final profile = InstanceProfile(
           id: id,
           name: name.trim().isEmpty ? 'OlivOS ${executable.tag}' : name.trim(),
@@ -220,6 +225,7 @@ class LocalInstanceService {
         port: chosenPort,
         python: selectedPython,
       );
+      await _webUiConfig.writePort(LocalInstancePaths(config), chosenPort);
       final profile = InstanceProfile(
         id: id,
         name: name.trim().isEmpty ? 'OlivOS ${snapshot.tag}' : name.trim(),
@@ -319,6 +325,14 @@ class LocalInstanceService {
       onProgress: onProgress ?? (_) {},
     );
     try {
+      operationCancellation.throwIfCancelled();
+      final trimmedLanguage = language?.trim();
+      if (trimmedLanguage != null && trimmedLanguage.isNotEmpty) {
+        await _webUiConfig.writeLanguage(
+          LocalInstancePaths(config),
+          trimmedLanguage,
+        );
+      }
       operationCancellation.throwIfCancelled();
       if (_usesAndroidLocalRuntime) {
         tracker.start(
@@ -1015,12 +1029,28 @@ class LocalInstanceService {
       await stagingDir.rename(paths.dataDirectory);
       stagingPath = null;
       promotedData = true;
+      final importedPaths = LocalInstancePaths(stagingConfig);
+      LocalWebUiConfig importedWebUi;
+      try {
+        importedWebUi = await _webUiConfig.read(importedPaths);
+      } catch (_) {
+        importedWebUi = LocalWebUiConfig(
+          host: LocalWebUiConfig.defaultHost,
+          port: chosenPort,
+          hasExplicitPort: true,
+        );
+      }
+      final resolvedPort = port == null && importedWebUi.hasExplicitPort
+          ? importedWebUi.port
+          : chosenPort;
+      await _webUiConfig.writePort(importedPaths, resolvedPort);
+      final instanceTemplate = stagingConfig.copyWith(port: resolvedPort);
       final SourceSnapshot? snapshot;
       final ReleaseExecutableInfo? releaseExecutable;
       final LocalInstanceConfig config;
       if (targetMode == LocalRuntimeMode.release) {
         tracker.start(LocalDeploymentStep.downloadRelease, detail: chosenTag);
-        final baseConfig = stagingConfig.copyWith(
+        final baseConfig = instanceTemplate.copyWith(
           runtimeMode: LocalRuntimeMode.release,
         );
         final executable = await _releaseAssets.ensureExecutable(
@@ -1053,7 +1083,7 @@ class LocalInstanceService {
           LocalDeploymentStep.downloadSource,
           detail: ensured.tag,
         );
-        config = stagingConfig.copyWith(
+        config = instanceTemplate.copyWith(
           runtimeMode: LocalRuntimeMode.source,
           tag: ensured.tag,
           commitSha: ensured.tag == rollingVersionId ? ensured.commitSha : null,
@@ -1077,7 +1107,7 @@ class LocalInstanceService {
       final profile = InstanceProfile(
         id: id,
         name: chosenName,
-        baseUrl: 'http://127.0.0.1:$chosenPort',
+        baseUrl: 'http://127.0.0.1:$resolvedPort',
         autoLogin: true,
         kind: InstanceKind.local,
         local: config,

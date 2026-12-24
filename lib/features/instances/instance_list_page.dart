@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/local_instance_paths.dart';
 import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
 import '../../core/system_file_launcher.dart';
@@ -19,6 +20,7 @@ import '../../data/local_data_archive.dart';
 import '../../data/local_instance_runtime.dart';
 import '../../data/local_instance_service.dart';
 import '../../data/local_operation_cancellation.dart';
+import '../../data/local_webui_config.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_error_localizations.dart';
 import '../../l10n/app_localizations.dart';
@@ -32,6 +34,7 @@ import '../../state/general_settings_provider.dart';
 import '../../state/instances_provider.dart';
 import '../../state/language_mode_provider.dart';
 import '../../state/local_instances_provider.dart';
+import '../../state/local_webui_config_provider.dart';
 import '../../state/theme_mode_provider.dart';
 import '../../widgets/app_menu.dart';
 import '../about/about_dialog.dart';
@@ -1076,22 +1079,46 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     final messenger = ScaffoldMessenger.of(context);
     final config = profile.local;
     if (config == null) return;
+    final configStore = ref.read(localWebUiConfigStoreProvider);
+    final paths = LocalInstancePaths(config);
+    LocalWebUiConfig webUi;
+    try {
+      webUi = await configStore.read(paths);
+    } catch (_) {
+      webUi = LocalWebUiConfig(
+        host: LocalWebUiConfig.defaultHost,
+        port: config.port,
+        hasExplicitPort: true,
+      );
+    }
     final profiles =
         ref.read(instancesProvider).value ?? const <InstanceProfile>[];
-    final reservedPorts = <int>{
-      for (final other in profiles)
-        if (other.id != profile.id && other.isLocal && other.local != null)
-          other.local!.port,
-    };
+    final reservedPorts = <int>{};
+    for (final other in profiles) {
+      final otherConfig = other.local;
+      if (other.id == profile.id || !other.isLocal || otherConfig == null) {
+        continue;
+      }
+      var otherPort = otherConfig.port;
+      try {
+        otherPort = (await configStore.read(LocalInstancePaths(otherConfig)))
+            .port;
+      } catch (_) {
+        // Fall back to the cached port when the other config is unreadable.
+      }
+      reservedPorts.add(otherPort);
+    }
+    if (!context.mounted) return;
     final newPort = await showDialog<int>(
       context: context,
       builder: (_) => LocalChangePortDialog(
-        initialPort: config.port,
+        initialPort: webUi.port,
         reservedPorts: reservedPorts,
-        portAvailabilityChecker: ref.read(localPortAvailabilityCheckerProvider),
+        portAvailabilityChecker: (port) =>
+            configStore.isPortAvailable(webUi.host, port),
       ),
     );
-    if (newPort == null || newPort == config.port || !context.mounted) return;
+    if (newPort == null || !context.mounted) return;
     final currentState =
         ref.read(localInstanceStatesProvider)[profile.id] ??
         LocalInstanceState.stopped;

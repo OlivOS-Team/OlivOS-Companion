@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
-import '../data/config_transfer.dart';
+import '../core/local_instance_paths.dart';
 import '../core/url_utils.dart';
+import '../data/config_transfer.dart';
 import '../data/instance_store.dart';
 import '../data/local_instance_runtime.dart';
 import '../models/instance_profile.dart';
+import 'local_webui_config_provider.dart';
 
 final instanceStoreProvider = Provider<InstanceStore>((ref) => InstanceStore());
 
@@ -128,12 +130,22 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
     if (!existing.isLocal || config == null) {
       throw const LocalInstanceException('该实例不是本地实例');
     }
-    final conflict = current.any(
-      (other) => other.id != id && other.isLocal && other.local?.port == port,
-    );
-    if (conflict) {
-      throw LocalInstanceException('端口 $port 已被其他本地实例使用');
+    final configStore = ref.read(localWebUiConfigStoreProvider);
+    for (final other in current) {
+      final otherConfig = other.local;
+      if (other.id == id || !other.isLocal || otherConfig == null) continue;
+      var otherPort = otherConfig.port;
+      try {
+        otherPort = (await configStore.read(LocalInstancePaths(otherConfig)))
+            .port;
+      } catch (_) {
+        // Fall back to the cached port when the other config is unreadable.
+      }
+      if (otherPort == port) {
+        throw LocalInstanceException('端口 $port 已被其他本地实例使用');
+      }
     }
+    await configStore.writePort(LocalInstancePaths(config), port);
     final updated = existing.copyWith(
       baseUrl: replaceBaseUrlPort(existing.baseUrl, port),
       local: config.copyWith(port: port),

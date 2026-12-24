@@ -8,11 +8,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:olivos_companion/app/theme.dart';
+import 'package:olivos_companion/core/local_instance_paths.dart';
 import 'package:olivos_companion/data/config_transfer.dart';
 import 'package:olivos_companion/data/keep_alive_service.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_service.dart';
 import 'package:olivos_companion/data/local_operation_cancellation.dart';
+import 'package:olivos_companion/data/local_webui_config.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/data/source_repository.dart';
 import 'package:olivos_companion/features/instances/instance_list_page.dart';
@@ -29,6 +31,7 @@ import 'package:olivos_companion/models/network_settings.dart';
 import 'package:olivos_companion/state/app_update_provider.dart';
 import 'package:olivos_companion/state/instances_provider.dart';
 import 'package:olivos_companion/state/local_instances_provider.dart';
+import 'package:olivos_companion/state/local_webui_config_provider.dart';
 import 'package:olivos_companion/state/theme_mode_provider.dart';
 
 import 'support/memory_instance_store.dart';
@@ -125,6 +128,50 @@ const _allEnabledState = KeepAliveState(
   notifications: KeepAliveFlag(on: true, detectable: true),
 );
 
+class _MemoryLocalWebUiConfigStore extends LocalWebUiConfigStore {
+  _MemoryLocalWebUiConfigStore(this.store);
+
+  final MemoryInstanceStore store;
+  final Map<String, LocalWebUiConfig> _configs = {};
+  final List<({String dataDirectory, int port})> writtenPorts = [];
+  bool portAvailable = true;
+
+  @override
+  Future<LocalWebUiConfig> read(LocalInstancePaths paths) async {
+    final explicit = _configs[paths.dataDirectory];
+    if (explicit != null) return explicit;
+    for (final profile in store.profiles) {
+      final local = profile.local;
+      if (local == null) continue;
+      if (LocalInstancePaths(local).dataDirectory == paths.dataDirectory) {
+        return LocalWebUiConfig(
+          host: LocalWebUiConfig.defaultHost,
+          port: local.port,
+          hasExplicitPort: true,
+        );
+      }
+    }
+    return const LocalWebUiConfig(
+      host: LocalWebUiConfig.defaultHost,
+      port: LocalWebUiConfig.defaultPort,
+      hasExplicitPort: true,
+    );
+  }
+
+  @override
+  Future<void> writePort(LocalInstancePaths paths, int port) async {
+    writtenPorts.add((dataDirectory: paths.dataDirectory, port: port));
+    final previous = await read(paths);
+    _configs[paths.dataDirectory] = previous.copyWith(
+      port: port,
+      hasExplicitPort: true,
+    );
+  }
+
+  @override
+  Future<bool> isPortAvailable(String host, int port) async => portAvailable;
+}
+
 class _StatefulLocalInstanceService extends LocalInstanceService {
   _StatefulLocalInstanceService(this.states);
 
@@ -183,6 +230,7 @@ Widget _app(
   bool keepAliveSupported = false,
   KeepAliveService? keepAliveService,
   LocalInstanceService? localInstanceService,
+  LocalWebUiConfigStore? webUiConfigStore,
   bool launchAnimationCompleted = false,
   Duration keepAlivePromptDelay = const Duration(seconds: 1),
   bool keepAliveDontAsk = false,
@@ -209,8 +257,8 @@ Widget _app(
             ),
       ),
       keepAliveSupportedProvider.overrideWithValue(keepAliveSupported),
-      localPortAvailabilityCheckerProvider.overrideWithValue(
-        (port) async => true,
+      localWebUiConfigStoreProvider.overrideWithValue(
+        webUiConfigStore ?? _MemoryLocalWebUiConfigStore(store),
       ),
       if (localInstanceService != null)
         localInstanceServiceProvider.overrideWithValue(localInstanceService),
@@ -1158,7 +1206,14 @@ void main() {
     final service = _StatefulLocalInstanceService({
       'local-1': LocalInstanceState.stopped,
     });
-    await tester.pumpWidget(_app(store, localInstanceService: service));
+    final webUiConfigStore = _MemoryLocalWebUiConfigStore(store);
+    await tester.pumpWidget(
+      _app(
+        store,
+        localInstanceService: service,
+        webUiConfigStore: webUiConfigStore,
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('更多操作'));
@@ -1177,6 +1232,7 @@ void main() {
     final saved = store.profiles.single;
     expect(saved.local!.port, newPort);
     expect(saved.baseUrl, 'http://127.0.0.1:$newPort');
+    expect(webUiConfigStore.writtenPorts.single.port, newPort);
     expect(find.text('端口已修改为 $newPort'), findsOneWidget);
     expect(service.stopCalls, 0);
     expect(service.startCalls, isEmpty);
@@ -1206,7 +1262,14 @@ void main() {
         status: LocalInstanceStateStatus.running,
       ),
     });
-    await tester.pumpWidget(_app(store, localInstanceService: service));
+    final webUiConfigStore = _MemoryLocalWebUiConfigStore(store);
+    await tester.pumpWidget(
+      _app(
+        store,
+        localInstanceService: service,
+        webUiConfigStore: webUiConfigStore,
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('更多操作'));
@@ -1234,6 +1297,7 @@ void main() {
     final saved = store.profiles.single;
     expect(saved.local!.port, newPort);
     expect(saved.baseUrl, 'http://127.0.0.1:$newPort');
+    expect(webUiConfigStore.writtenPorts.single.port, newPort);
     expect(service.stopCalls, 1);
     expect(service.startCalls, ['local-1']);
     expect(find.text('端口已修改为 $newPort'), findsOneWidget);

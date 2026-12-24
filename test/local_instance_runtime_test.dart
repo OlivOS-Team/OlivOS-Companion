@@ -113,12 +113,12 @@ void main() {
     );
   }
 
-  InstanceProfile profileFor({int port = 20480}) {
+  InstanceProfile profileFor({int port = 20480, String? baseUrl}) {
     final instanceDir = p.join(temp.path, 'instances', 'local-1');
     return InstanceProfile(
       id: 'local-1',
       name: '本地实例',
-      baseUrl: 'http://127.0.0.1:$port',
+      baseUrl: baseUrl ?? 'http://127.0.0.1:$port',
       kind: InstanceKind.local,
       local: LocalInstanceConfig(
         tag: '1.0.8-beta.10',
@@ -141,7 +141,7 @@ void main() {
     final started = <String>[];
     final health = _FakeHealthChecker();
     var stopped = 0;
-    final profile = profileFor();
+    final profile = profileFor(baseUrl: 'http://192.168.3.4:20480');
     final paths = LocalInstancePaths(profile.local!);
     await Directory(paths.confDirectory).create(recursive: true);
     await File(paths.basicConfPath).writeAsString('{"custom":true}');
@@ -161,7 +161,7 @@ void main() {
               p.join(temp.path, 'instances', 'local-1', 'data'),
             );
             expect(arguments, containsAll(<String>['--booter', '--no-gui']));
-            expect(arguments, containsAll(<String>['--lang', 'zh-CN']));
+            expect(arguments, isNot(contains('--lang')));
             expect(
               arguments[1].endsWith(
                 p.join('sources', '1.0.8-beta.10', 'main.py'),
@@ -172,9 +172,9 @@ void main() {
               environment?['UV_CACHE_DIR'],
               p.join(temp.path, 'cache', 'uv'),
             );
-            expect(environment?['OLIVOS_WEBUI_HOST'], '127.0.0.1');
-            expect(environment?['OLIVOS_WEBUI_PORT'], '20480');
-            expect(environment?['OLIVOS_LANGUAGE'], 'zh-CN');
+            expect(environment?.containsKey('OLIVOS_WEBUI_HOST'), isFalse);
+            expect(environment?.containsKey('OLIVOS_WEBUI_PORT'), isFalse);
+            expect(environment?.containsKey('OLIVOS_LANGUAGE'), isFalse);
             expect(
               File(paths.basicConfPath).readAsStringSync(),
               '{"custom":true}',
@@ -216,7 +216,7 @@ void main() {
       ),
       isTrue,
     );
-    expect(health.urls, ['http://127.0.0.1:20480']);
+    expect(health.urls, ['http://192.168.3.4:20480']);
     expect(runtime.stateOf('local-1').status, LocalInstanceStateStatus.running);
     expect(runtime.stateOf('local-1').pid, 1234);
 
@@ -476,13 +476,10 @@ void main() {
     );
 
     expect(capturedExecutable, config.executablePath);
-    expect(
-      capturedArguments,
-      buildOlivOSReleaseStartArguments(language: 'zh-CN'),
-    );
-    expect(capturedEnvironment?['OLIVOS_WEBUI_HOST'], '127.0.0.1');
-    expect(capturedEnvironment?['OLIVOS_WEBUI_PORT'], '20999');
-    expect(capturedEnvironment?['OLIVOS_LANGUAGE'], 'zh-CN');
+    expect(capturedArguments, buildOlivOSReleaseStartArguments());
+    expect(capturedEnvironment?.containsKey('OLIVOS_WEBUI_HOST'), isFalse);
+    expect(capturedEnvironment?.containsKey('OLIVOS_WEBUI_PORT'), isFalse);
+    expect(capturedEnvironment?.containsKey('OLIVOS_LANGUAGE'), isFalse);
     expect(staleMeiSeenAtStart, isFalse);
     expect(await File(paths.basicConfPath).readAsString(), '{"custom":true}');
     expect(File(paths.bootstrapScriptPath).existsSync(), isFalse);

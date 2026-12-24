@@ -30,7 +30,6 @@ void main() {
       paths: paths,
       port: 20480,
       password: 'test-password-123',
-      language: 'zh-CN',
     );
 
     expect(Directory(paths.logsDirectory).existsSync(), isTrue);
@@ -39,7 +38,7 @@ void main() {
       await File(paths.patchConfPath).readAsString(),
     ) as Map<String, dynamic>;
     expect(config['system']['name'], 'OlivOS');
-    expect(config['system']['language'], 'zh-CN');
+    expect(config['system'].containsKey('language'), isFalse);
     expect(config['models']['OlivOS_update_check']['enable'], isFalse);
 
     final authRecord = jsonDecode(await File(paths.authPath).readAsString());

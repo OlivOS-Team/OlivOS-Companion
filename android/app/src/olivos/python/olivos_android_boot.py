@@ -262,17 +262,15 @@ def start_instance(source_dir, instance_dir, port, password, language=''):
         spec = importlib.util.spec_from_file_location('olivos_main', main_path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        os.environ['OLIVOS_WEBUI_HOST'] = '127.0.0.1'
-        os.environ['OLIVOS_WEBUI_PORT'] = str(int(port))
-        if language:
-            os.environ['OLIVOS_LANGUAGE'] = language
+        # The WebUI listen endpoint and language follow the OlivOS config
+        # (default 127.0.0.1:20480).
         module.main([
             '--no-gui',
             '--basic-conf',
             './conf/basic.json',
             '--patch-conf',
             './conf/config.json',
-        ] + (['--lang', language] if language else []))
+        ])
         print('[olivos-android] OlivOS main returned', flush=True)
     except BaseException:
         details = traceback.format_exc()

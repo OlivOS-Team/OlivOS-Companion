@@ -434,6 +434,15 @@ void main() {
     expect(creation.password.length, greaterThanOrEqualTo(24));
     expect(creation.snapshot?.commitSha, 'commit-sha');
     expect(Directory(p.join(temp.path, 'sources', _tag)).existsSync(), isTrue);
+    final patchFile = File(LocalInstancePaths(profile.local!).patchConfPath);
+    expect(patchFile.existsSync(), isTrue);
+    final patchConfig =
+        jsonDecode(patchFile.readAsStringSync()) as Map<String, dynamic>;
+    expect(
+      (((patchConfig['models'] as Map)['OlivOS_webUI'] as Map)['server']
+          as Map)['port'],
+      20490,
+    );
   });
 
   test('createInstance 支持覆盖实例目录与端口、空名称回退', () async {
@@ -769,6 +778,15 @@ void main() {
     expect(runtime.starts.single.pythonExecutable, '');
     expect(runtime.starts.single.language, 'zh-CN');
     expect(runtime.starts.single.password, 'secret-password');
+    final startPatchConfig = jsonDecode(
+      await File(LocalInstancePaths(profile.local!).patchConfPath)
+          .readAsString(),
+    ) as Map<String, dynamic>;
+    expect((startPatchConfig['system'] as Map)['language'], 'zh-CN');
+    expect(
+      ((startPatchConfig['system'] as Map)['name'] as String).isNotEmpty,
+      isTrue,
+    );
     expect(
       runtime.starts.single.profile.local!.executablePath,
       _releasePaths(
