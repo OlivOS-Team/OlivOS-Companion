@@ -156,6 +156,9 @@ const Map<String, String> esStrings = <String, String>{
   'Stopped': 'Detenida',
   'Preparing': 'Preparando',
   'Starting': 'Iniciando',
+  'Waiting': 'En espera',
+  'The instance is waiting to start. Please wait.':
+      'La instancia está esperando para iniciarse. Espere un momento.',
   'Running': 'En ejecución',
   'Stopping': 'Deteniendo',
   'Error': 'Error',

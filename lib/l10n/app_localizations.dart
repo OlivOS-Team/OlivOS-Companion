@@ -498,6 +498,7 @@ class AppLocalizations {
   String get addLocalInstance => _t('创建本地实例', 'Create local instance');
   String get localTag => _t('本地', 'Local');
   String get localStatusStopped => _t('已停止', 'Stopped');
+  String get localStatusWaiting => _t('等待中', 'Waiting');
   String get localStatusPreparing => _t('准备中', 'Preparing');
   String get localStatusStarting => _t('启动中', 'Starting');
   String get localStatusRunning => _t('运行中', 'Running');
@@ -629,6 +630,8 @@ class AppLocalizations {
   );
   String get localStartingInstance =>
       _t('正在启动本地实例…', 'Starting local instance…');
+  String get localWaitingInstance =>
+      _t('实例正在等待启动，请稍候', 'The instance is waiting to start. Please wait.');
   String localDeployingTitle(String name) =>
       _t('正在部署 {name}', 'Deploying {name}', {'name': name});
   String get localDeployProgressOverall => _t('总体进度', 'Overall progress');

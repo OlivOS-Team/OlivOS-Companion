@@ -156,6 +156,9 @@ const Map<String, String> jaStrings = <String, String>{
   'Stopped': '停止済み',
   'Preparing': '準備中',
   'Starting': '起動中',
+  'Waiting': '待機中',
+  'The instance is waiting to start. Please wait.':
+      'インスタンスは起動待ちです。しばらくお待ちください。',
   'Running': '実行中',
   'Stopping': '停止中',
   'Error': 'エラー',

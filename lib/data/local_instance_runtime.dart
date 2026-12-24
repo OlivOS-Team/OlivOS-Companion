@@ -18,6 +18,7 @@ import 'network_client.dart';
 
 enum LocalInstanceStateStatus {
   stopped,
+  waiting,
   preparing,
   starting,
   running,
@@ -47,6 +48,7 @@ class LocalInstanceState {
   bool get isRunning => status == LocalInstanceStateStatus.running;
 
   bool get isTransitioning =>
+      status == LocalInstanceStateStatus.waiting ||
       status == LocalInstanceStateStatus.preparing ||
       status == LocalInstanceStateStatus.starting ||
       status == LocalInstanceStateStatus.stopping;
@@ -171,6 +173,9 @@ abstract class LocalInstanceRuntimeContract {
   /// Marks an instance as preparing before external environment deployment.
   void markPreparing(String instanceId);
 
+  /// Marks an instance as waiting for its turn in the shared start queue.
+  void markWaiting(String instanceId);
+
   Future<void> restoreRunningInstance();
 
   Future<void> resetWebUiPassword({
@@ -249,6 +254,21 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
       const LocalInstanceState(
         status: LocalInstanceStateStatus.preparing,
         message: 'Preparing configuration',
+      ),
+    );
+  }
+
+  /// Marks the instance as queued behind another instance's startup.
+  @override
+  void markWaiting(String instanceId) {
+    if (_processes.containsKey(instanceId)) return;
+    if (_startCancellations.containsKey(instanceId)) return;
+    if (stateOf(instanceId).isRunning) return;
+    _setState(
+      instanceId,
+      const LocalInstanceState(
+        status: LocalInstanceStateStatus.waiting,
+        message: 'Waiting to start',
       ),
     );
   }

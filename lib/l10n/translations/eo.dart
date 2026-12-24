@@ -152,6 +152,9 @@ const Map<String, String> eoStrings = <String, String>{
   'Stopped': 'Ĉesigita',
   'Preparing': 'Preparante',
   'Starting': 'Startante',
+  'Waiting': 'Atendante',
+  'The instance is waiting to start. Please wait.':
+      'La instanco atendas starton. Bonvolu atendi.',
   'Running': 'Funkcianta',
   'Stopping': 'Ĉesigante',
   'Error': 'Eraro',

@@ -152,6 +152,9 @@ const Map<String, String> ptStrings = <String, String>{
   'Stopped': 'Parada',
   'Preparing': 'Preparando',
   'Starting': 'Iniciando',
+  'Waiting': 'Aguardando',
+  'The instance is waiting to start. Please wait.':
+      'A instância está aguardando para iniciar. Aguarde um momento.',
   'Running': 'Em execução',
   'Stopping': 'Parando',
   'Error': 'Erro',

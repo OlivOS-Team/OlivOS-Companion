@@ -156,6 +156,9 @@ const Map<String, String> koStrings = <String, String>{
   'Stopped': '중지됨',
   'Preparing': '준비 중',
   'Starting': '시작 중',
+  'Waiting': '대기 중',
+  'The instance is waiting to start. Please wait.':
+      '인스턴스가 시작을 기다리고 있습니다. 잠시만 기다려 주세요.',
   'Running': '실행 중',
   'Stopping': '중지 중',
   'Error': '오류',

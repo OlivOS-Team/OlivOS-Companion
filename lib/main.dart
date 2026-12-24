@@ -214,11 +214,13 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
     if (locals.isNotEmpty) {
       items.add(const TrayMenuItem.separator());
       for (final profile in locals) {
-        final running = states[profile.id]?.isRunning ?? false;
+        final state = states[profile.id];
+        final active =
+            state?.isRunning == true || state?.isTransitioning == true;
         items.add(
           TrayMenuItem(
             id: 'toggle:${profile.id}',
-            label: running
+            label: active
                 ? l10n.trayStopInstance(profile.name)
                 : l10n.trayStartInstance(profile.name),
           ),
@@ -256,9 +258,9 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
           LocalInstanceState.stopped;
       final notifier = ref.read(localInstanceStatesProvider.notifier);
       try {
-        if (state.isRunning) {
+        if (state.isRunning || state.isTransitioning) {
           await notifier.stop(instanceId);
-        } else if (!state.isTransitioning) {
+        } else {
           await notifier.start(
             profile: target,
             language: webUiLanguageForSetting(

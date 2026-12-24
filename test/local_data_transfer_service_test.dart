@@ -51,6 +51,9 @@ class _MemoryRuntime implements LocalInstanceRuntimeContract {
   void markPreparing(String instanceId) {}
 
   @override
+  void markWaiting(String instanceId) {}
+
+  @override
   Future<void> resetWebUiPassword({
     required InstanceProfile profile,
     required String password,

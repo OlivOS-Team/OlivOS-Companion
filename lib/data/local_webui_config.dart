@@ -187,13 +187,12 @@ Future<void> _writeJsonAtomic(File file, Map<String, dynamic> config) async {
 }
 
 Future<Map<String, dynamic>?> _readJsonObject(File file) async {
-  try {
-    if (!await file.exists()) return null;
-    final decoded = jsonDecode(await file.readAsString());
-    return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
-  } catch (_) {
-    return null;
+  if (!await file.exists()) return null;
+  final decoded = jsonDecode(await file.readAsString());
+  if (decoded is! Map) {
+    throw const FormatException('Invalid OlivOS WebUI configuration');
   }
+  return Map<String, dynamic>.from(decoded);
 }
 
 Map<dynamic, dynamic>? _webUiServerConfig(Map<String, dynamic> json) {

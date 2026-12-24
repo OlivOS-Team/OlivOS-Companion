@@ -152,6 +152,9 @@ const Map<String, String> deStrings = <String, String>{
   'Stopped': 'Gestoppt',
   'Preparing': 'Wird vorbereitet',
   'Starting': 'Wird gestartet',
+  'Waiting': 'Wartend',
+  'The instance is waiting to start. Please wait.':
+      'Die Instanz wartet auf den Start. Bitte warten.',
   'Running': 'Läuft',
   'Stopping': 'Wird gestoppt',
   'Error': 'Fehler',

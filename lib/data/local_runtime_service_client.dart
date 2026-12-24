@@ -427,14 +427,14 @@ class LocalInstanceServiceClient extends LocalInstanceService {
   }
 
   @override
-  Future<void> startInstance({
+  Future<InstanceProfile> startInstance({
     required InstanceProfile profile,
     required String password,
     String? language,
     LocalDeploymentProgressCallback? onProgress,
     LocalOperationCancellation? cancellation,
   }) async {
-    await _request(
+    final result = await _request(
       'startInstance',
       <String, Object?>{
         'profile': profile.toJson(),
@@ -444,6 +444,12 @@ class LocalInstanceServiceClient extends LocalInstanceService {
       onProgress: onProgress,
       cancellation: cancellation,
     );
+    if (result is Map && result['profile'] is Map) {
+      return InstanceProfile.fromJson(
+        Map<String, dynamic>.from(result['profile'] as Map),
+      );
+    }
+    return profile;
   }
 
   @override

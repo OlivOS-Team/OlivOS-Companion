@@ -347,16 +347,16 @@ class LocalRuntimeServiceHost {
         }, cancellation: cancellation);
       case 'startInstance':
         final profile = _profileFromParams(params);
-        return _enqueue(() async {
-          await service.startInstance(
-            profile: profile,
-            password: params['password'] as String? ?? '',
-            language: params['language'] as String?,
-            onProgress: onProgress,
-            cancellation: cancellation,
-          );
-          return null;
-        }, cancellation: cancellation);
+        // Startup queueing is handled inside LocalInstanceService so waiting
+        // states are observable and starts remain ordered by request arrival.
+        final started = await service.startInstance(
+          profile: profile,
+          password: params['password'] as String? ?? '',
+          language: params['language'] as String?,
+          onProgress: onProgress,
+          cancellation: cancellation,
+        );
+        return <String, Object?>{'profile': started.toJson()};
       case 'restoreRunningInstance':
         await service.restoreRunningInstance();
         return null;

@@ -197,7 +197,7 @@ class _StatefulLocalInstanceService extends LocalInstanceService {
   }
 
   @override
-  Future<void> startInstance({
+  Future<InstanceProfile> startInstance({
     required InstanceProfile profile,
     required String password,
     String? language,
@@ -205,6 +205,7 @@ class _StatefulLocalInstanceService extends LocalInstanceService {
     LocalOperationCancellation? cancellation,
   }) async {
     startCalls.add(profile.id);
+    return profile;
   }
 
   @override
@@ -1724,5 +1725,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('有可用的 OlivOS 更新'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('等待中状态显示标签且可直接取消排队', (tester) async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: '/src',
+            instanceDir: '/inst/local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final service = _StatefulLocalInstanceService({
+      'local-1': const LocalInstanceState(
+        status: LocalInstanceStateStatus.waiting,
+      ),
+    });
+    await tester.pumpWidget(_app(store, localInstanceService: service));
+    await tester.pumpAndSettle();
+    expect(find.text('等待中'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('local-stop-action')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('local-stop-action')));
+    await tester.pumpAndSettle();
+    expect(find.text('中断启动实例？'), findsNothing);
+    expect(service.stopCalls, 1);
   });
 }

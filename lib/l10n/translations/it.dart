@@ -155,6 +155,9 @@ const Map<String, String> itStrings = <String, String>{
   'Stopped': 'Fermata',
   'Preparing': 'In preparazione',
   'Starting': 'Avvio in corso',
+  'Waiting': 'In attesa',
+  'The instance is waiting to start. Please wait.':
+      'L\'istanza è in attesa di avvio. Attendere.',
   'Running': 'In esecuzione',
   'Stopping': 'Arresto in corso',
   'Error': 'Errore',

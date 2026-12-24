@@ -666,4 +666,14 @@ void main() {
     expect(process._exit.isCompleted, isTrue);
     await runtime.dispose();
   });
+
+  test('markWaiting 将实例标记为等待中并纳入过渡状态', () async {
+    final runtime = LocalInstanceRuntime(isWindows: false);
+    addTearDown(runtime.dispose);
+
+    runtime.markWaiting('local-1');
+
+    expect(runtime.stateOf('local-1').status, LocalInstanceStateStatus.waiting);
+    expect(runtime.stateOf('local-1').isTransitioning, isTrue);
+  });
 }

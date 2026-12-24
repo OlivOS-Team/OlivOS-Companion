@@ -69,6 +69,7 @@ enum _TagTone { primary, danger, warning }
 _TagTone _localStatusTone(LocalInstanceStateStatus? status) {
   return switch (status) {
     LocalInstanceStateStatus.running => _TagTone.primary,
+    LocalInstanceStateStatus.waiting ||
     LocalInstanceStateStatus.preparing ||
     LocalInstanceStateStatus.starting ||
     LocalInstanceStateStatus.stopping => _TagTone.warning,
@@ -83,6 +84,7 @@ String _localStatusLabel(
   LocalInstanceStateStatus? status,
 ) {
   return switch (status) {
+    LocalInstanceStateStatus.waiting => l10n.localStatusWaiting,
     LocalInstanceStateStatus.preparing => l10n.localStatusPreparing,
     LocalInstanceStateStatus.starting => l10n.localStatusStarting,
     LocalInstanceStateStatus.running => l10n.localStatusRunning,
@@ -1795,9 +1797,14 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           LocalInstanceState.stopped;
       if (!state.isRunning) {
         if (state.isTransitioning) {
+          final l10n = AppLocalizations.of(context);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(AppLocalizations.of(context).localStartingInstance),
+              content: Text(
+                state.status == LocalInstanceStateStatus.waiting
+                    ? l10n.localWaitingInstance
+                    : l10n.localStartingInstance,
+              ),
             ),
           );
           return;
@@ -2904,6 +2911,8 @@ class _InstanceCard extends StatelessWidget {
                         if (profile.isLocal) ...[
                           if (localState?.status ==
                                   LocalInstanceStateStatus.running ||
+                              localState?.status ==
+                                  LocalInstanceStateStatus.waiting ||
                               localState?.status ==
                                   LocalInstanceStateStatus.preparing ||
                               localState?.status ==

@@ -151,6 +151,9 @@ const Map<String, String> ruStrings = <String, String>{
   'Stopped': 'Остановлен',
   'Preparing': 'Подготовка',
   'Starting': 'Запуск',
+  'Waiting': 'Ожидание',
+  'The instance is waiting to start. Please wait.':
+      'Инстанс ожидает запуска. Пожалуйста, подождите.',
   'Running': 'Работает',
   'Stopping': 'Остановка',
   'Error': 'Ошибка',

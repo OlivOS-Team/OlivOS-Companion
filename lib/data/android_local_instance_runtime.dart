@@ -80,6 +80,19 @@ class AndroidLocalInstanceRuntime implements LocalInstanceRuntimeContract {
     );
   }
 
+  @override
+  void markWaiting(String instanceId) {
+    if (_states[instanceId]?.isRunning == true) return;
+    if (_startCancellations.containsKey(instanceId)) return;
+    _setState(
+      instanceId,
+      const LocalInstanceState(
+        status: LocalInstanceStateStatus.waiting,
+        message: 'Waiting to start',
+      ),
+    );
+  }
+
   Future<void> _stopNativeBestEffort(String instanceId) async {
     try {
       await _channel.invokeMethod<bool>('stopInstance', {

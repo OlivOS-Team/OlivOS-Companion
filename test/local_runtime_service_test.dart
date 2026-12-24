@@ -44,7 +44,7 @@ class _FakeLocalService extends LocalInstanceService {
   }
 
   @override
-  Future<void> startInstance({
+  Future<InstanceProfile> startInstance({
     required InstanceProfile profile,
     required String password,
     String? language,
@@ -74,6 +74,7 @@ class _FakeLocalService extends LocalInstanceService {
       ),
     );
     tracker.complete(LocalDeploymentStep.startInstance);
+    return profile;
   }
 
   @override
@@ -99,7 +100,7 @@ class _CancelableLocalService extends _FakeLocalService {
   final started = Completer<void>();
 
   @override
-  Future<void> startInstance({
+  Future<InstanceProfile> startInstance({
     required InstanceProfile profile,
     required String password,
     String? language,
@@ -110,6 +111,7 @@ class _CancelableLocalService extends _FakeLocalService {
     if (!started.isCompleted) started.complete();
     await cancellation.whenCancelled;
     cancellation.throwIfCancelled();
+    return profile;
   }
 
   @override
@@ -174,11 +176,12 @@ void main() {
       ),
     );
     final progress = <LocalDeploymentProgress>[];
-    await clientA.startInstance(
+    final started = await clientA.startInstance(
       profile: profile,
       password: 'secret-password',
       onProgress: progress.add,
     );
+    expect(started.id, 'local-1');
 
     expect(progress, isNotEmpty);
     expect(progress.last.isComplete, isTrue);

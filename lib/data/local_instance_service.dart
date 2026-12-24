@@ -9,6 +9,7 @@ import '../core/local_instance_paths.dart';
 import '../core/local_paths.dart';
 import '../core/platform_capabilities.dart';
 import '../core/source_version.dart';
+import '../core/url_utils.dart';
 import '../models/instance_profile.dart';
 import '../models/local_deployment_progress.dart';
 import '../models/local_storage_settings.dart';
@@ -117,6 +118,8 @@ class LocalInstanceService {
   LocalInstanceRuntimeContract? _lazyInstanceRuntime;
   final Map<String, LocalOperationCancellation> _instanceOperations = {};
   final Map<String, Future<void>> _instanceOperationFutures = {};
+  final List<_QueuedLocalStart> _startQueue = [];
+  bool _startWorkerActive = false;
 
   Future<LocalInstanceCreation> createInstance({
     String? instanceId,
@@ -299,8 +302,9 @@ class LocalInstanceService {
     ];
   }
 
-  /// Prepares the venv and starts [profile] (must be a local instance).
-  Future<void> startInstance({
+  /// Starts [profile], queueing behind any other instance that is still
+  /// starting. Queued instances report the `waiting` state until their turn.
+  Future<InstanceProfile> startInstance({
     required InstanceProfile profile,
     required String password,
     String? language,
@@ -314,18 +318,111 @@ class LocalInstanceService {
     if (config.isRelease && isRollingVersionTag(config.tag)) {
       throw const LocalInstanceException('main 分支滚动版本仅支持源码运行方式');
     }
+    final current = _runtime.stateOf(profile.id);
+    if (_instanceOperations.containsKey(profile.id) ||
+        current.isRunning ||
+        current.isTransitioning) {
+      throw LocalInstanceException('Instance ${profile.id} is already running');
+    }
     final operationCancellation = cancellation ?? LocalOperationCancellation();
-    final operationDone = Completer<void>();
+    final request = _QueuedLocalStart(
+      profile: profile,
+      password: password,
+      language: language,
+      onProgress: onProgress,
+      cancellation: operationCancellation,
+    );
     _instanceOperations[profile.id] = operationCancellation;
-    _instanceOperationFutures[profile.id] = operationDone.future;
+    _instanceOperationFutures[profile.id] = request.completer.future;
+    _startQueue.add(request);
+    if (_startWorkerActive) {
+      _runtime.markWaiting(profile.id);
+    } else {
+      _startWorkerActive = true;
+      unawaited(_drainStartQueue());
+    }
+    try {
+      return await request.completer.future;
+    } finally {
+      if (identical(_instanceOperations[profile.id], operationCancellation)) {
+        _instanceOperations.remove(profile.id);
+        _instanceOperationFutures.remove(profile.id);
+      }
+    }
+  }
+
+  Future<void> _drainStartQueue() async {
+    try {
+      while (_startQueue.isNotEmpty) {
+        final request = _startQueue.removeAt(0);
+        if (request.cancellation.isCancelled) {
+          try {
+            await _runtime.stop(request.profile.id);
+          } catch (_) {
+            // Best-effort state reset for a cancelled queued instance.
+          }
+          if (!request.completer.isCompleted) {
+            request.completer.completeError(
+              const LocalInstanceCancelledException(),
+            );
+          }
+          continue;
+        }
+        try {
+          final updated = await _runStartInstance(
+            profile: request.profile,
+            password: request.password,
+            language: request.language,
+            onProgress: request.onProgress,
+            cancellation: request.cancellation,
+          );
+          if (!request.completer.isCompleted) {
+            request.completer.complete(updated);
+          }
+        } on LocalInstanceCancelledException {
+          if (!request.completer.isCompleted) {
+            request.completer.completeError(
+              const LocalInstanceCancelledException(),
+            );
+          }
+        } catch (error, stackTrace) {
+          if (!request.completer.isCompleted) {
+            request.completer.completeError(error, stackTrace);
+          }
+        }
+      }
+    } finally {
+      _startWorkerActive = false;
+    }
+  }
+
+  Future<InstanceProfile> _runStartInstance({
+    required InstanceProfile profile,
+    required String password,
+    String? language,
+    LocalDeploymentProgressCallback? onProgress,
+    LocalOperationCancellation? cancellation,
+  }) async {
+    final operationCancellation = cancellation ?? LocalOperationCancellation();
+    final initialConfig = profile.local;
+    if (initialConfig == null) {
+      throw const LocalInstanceException('实例缺少本地配置');
+    }
+    if (initialConfig.isRelease && isRollingVersionTag(initialConfig.tag)) {
+      throw const LocalInstanceException('main 分支滚动版本仅支持源码运行方式');
+    }
+    var effectiveProfile = profile;
     final tracker = LocalDeploymentProgressTracker(
       steps: _usesAndroidLocalRuntime
           ? const [LocalDeploymentStep.startInstance]
-          : _desktopDeploymentSteps(config),
+          : _desktopDeploymentSteps(initialConfig),
       onProgress: onProgress ?? (_) {},
     );
     try {
       operationCancellation.throwIfCancelled();
+      effectiveProfile = await _alignLocalWebUiProfile(profile);
+      operationCancellation.throwIfCancelled();
+      final config = effectiveProfile.local!;
       final trimmedLanguage = language?.trim();
       if (trimmedLanguage != null && trimmedLanguage.isNotEmpty) {
         await _webUiConfig.writeLanguage(
@@ -344,7 +441,7 @@ class LocalInstanceService {
         final directories = await _directoriesResolver(localStorage);
         operationCancellation.throwIfCancelled();
         await _runtime.start(
-          profile: profile,
+          profile: effectiveProfile,
           pythonExecutable: '',
           directories: directories,
           network: network,
@@ -353,7 +450,7 @@ class LocalInstanceService {
           cancellation: operationCancellation,
         );
         tracker.complete(LocalDeploymentStep.startInstance);
-        return;
+        return effectiveProfile;
       }
 
       final localStorage = await _settingsStore.loadLocalStorageSettings();
@@ -375,7 +472,7 @@ class LocalInstanceService {
         final effectiveConfig = config.copyWith(
           executablePath: executable.executablePath,
         );
-        final effectiveProfile = profile.copyWith(local: effectiveConfig);
+        effectiveProfile = effectiveProfile.copyWith(local: effectiveConfig);
         tracker.start(
           LocalDeploymentStep.startInstance,
           detail: 'http://127.0.0.1:${config.port}',
@@ -390,10 +487,10 @@ class LocalInstanceService {
           cancellation: operationCancellation,
         );
         tracker.complete(LocalDeploymentStep.startInstance);
-        return;
+        return effectiveProfile;
       }
       tracker.complete(LocalDeploymentStep.downloadSource, detail: config.tag);
-      _runtime.markPreparing(profile.id);
+      _runtime.markPreparing(effectiveProfile.id);
       final pythonExecutable = await _runtimeManager.prepareEnvironment(
         paths: paths,
         config: config,
@@ -408,7 +505,7 @@ class LocalInstanceService {
         detail: 'http://127.0.0.1:${config.port}',
       );
       await _runtime.start(
-        profile: profile,
+        profile: effectiveProfile,
         pythonExecutable: pythonExecutable,
         directories: directories,
         network: network,
@@ -417,10 +514,11 @@ class LocalInstanceService {
         cancellation: operationCancellation,
       );
       tracker.complete(LocalDeploymentStep.startInstance);
+      return effectiveProfile;
     } on LocalInstanceCancelledException {
       if (!_usesAndroidLocalRuntime) {
         try {
-          await _runtime.stop(profile.id);
+          await _runtime.stop(effectiveProfile.id);
         } catch (_) {
           // Best-effort state cleanup.
         }
@@ -430,13 +528,141 @@ class LocalInstanceService {
     } catch (error) {
       tracker.failActive(detail: '$error');
       rethrow;
-    } finally {
-      if (identical(_instanceOperations[profile.id], operationCancellation)) {
-        _instanceOperations.remove(profile.id);
-        _instanceOperationFutures.remove(profile.id);
-      }
-      if (!operationDone.isCompleted) operationDone.complete();
     }
+  }
+
+  /// Aligns the WebUI endpoint with the instance's `config.json` before a
+  /// queued start and resolves port collisions against other local instances.
+  ///
+  /// The check runs inside the start queue so two instances started in quick
+  /// succession cannot both claim the same port before either has bound it.
+  Future<InstanceProfile> _alignLocalWebUiProfile(
+    InstanceProfile profile,
+  ) async {
+    final config = profile.local;
+    if (config == null) return profile;
+    final paths = LocalInstancePaths(config);
+    LocalWebUiConfig webUi;
+    try {
+      webUi = await _webUiConfig.read(paths);
+    } catch (_) {
+      webUi = LocalWebUiConfig(
+        host: LocalWebUiConfig.defaultHost,
+        port: config.port,
+        hasExplicitPort: true,
+      );
+    }
+    List<InstanceProfile> profiles;
+    try {
+      profiles = await _profilesStore.loadProfiles();
+    } catch (_) {
+      profiles = const <InstanceProfile>[];
+    }
+    final others = <({InstanceProfile profile, LocalWebUiConfig config})>[];
+    for (final other in profiles) {
+      final otherConfig = other.local;
+      if (other.id == profile.id || !other.isLocal || otherConfig == null) {
+        continue;
+      }
+      LocalWebUiConfig otherWebUi;
+      try {
+        otherWebUi = await _webUiConfig.read(LocalInstancePaths(otherConfig));
+      } catch (_) {
+        otherWebUi = LocalWebUiConfig(
+          host: LocalWebUiConfig.defaultHost,
+          port: otherConfig.port,
+          hasExplicitPort: true,
+        );
+      }
+      others.add((profile: other, config: otherWebUi));
+    }
+    bool isActive(InstanceProfile other) {
+      final state = _runtime.stateOf(other.id);
+      return state.isRunning || state.isTransitioning;
+    }
+
+    final samePort = others
+        .where((entry) => entry.config.port == webUi.port)
+        .toList();
+    final occupiedByActiveOther = samePort.any(
+      (entry) => isActive(entry.profile),
+    );
+    var portAvailable = false;
+    if (!occupiedByActiveOther) {
+      try {
+        portAvailable = await _webUiConfig.isPortAvailable(
+          webUi.host,
+          webUi.port,
+        );
+      } catch (_) {
+        portAvailable = false;
+      }
+    }
+    var effectivePort = webUi.port;
+    final profileUpdates = <String, InstanceProfile>{};
+    if (!portAvailable) {
+      effectivePort = await findAvailablePortForHost(
+        host: webUi.host,
+        excludePorts: {
+          for (final entry in others) entry.config.port,
+          webUi.port,
+        },
+      );
+      await _webUiConfig.writePort(paths, effectivePort);
+    } else if (samePort.isNotEmpty) {
+      final usedPorts = <int>{
+        for (final entry in others) entry.config.port,
+        webUi.port,
+      };
+      for (final entry in samePort) {
+        if (isActive(entry.profile)) continue;
+        final newPort = await findAvailablePortForHost(
+          host: entry.config.host,
+          excludePorts: usedPorts,
+        );
+        usedPorts.add(newPort);
+        await _webUiConfig.writePort(
+          LocalInstancePaths(entry.profile.local!),
+          newPort,
+        );
+        profileUpdates[entry.profile.id] = entry.profile.copyWith(
+          baseUrl: replaceBaseUrlPort(entry.profile.baseUrl, newPort),
+          local: entry.profile.local!.copyWith(port: newPort),
+        );
+      }
+    }
+
+    var updated = profile;
+    final uri = Uri.tryParse(profile.baseUrl);
+    final baseUrlPort = uri != null && uri.hasPort ? uri.port : null;
+    if (config.port != effectivePort || baseUrlPort != effectivePort) {
+      updated = profile.copyWith(
+        baseUrl: replaceBaseUrlPort(profile.baseUrl, effectivePort),
+        local: config.copyWith(port: effectivePort),
+      );
+      profileUpdates[profile.id] = updated;
+    }
+    if (profileUpdates.isNotEmpty) {
+      var changed = false;
+      final next = <InstanceProfile>[];
+      for (final item in profiles) {
+        final replaced = profileUpdates[item.id];
+        if (replaced != null) {
+          next.add(replaced);
+          changed = true;
+        } else {
+          next.add(item);
+        }
+      }
+      if (changed) {
+        try {
+          await _profilesStore.saveProfiles(next);
+        } catch (_) {
+          // Best-effort persistence; the aligned endpoint is still used.
+        }
+      }
+    }
+    return updated;
   }
 
   Future<
@@ -678,14 +904,14 @@ class LocalInstanceService {
           beforeInstall: () async {
             final current = _runtime.stateOf(profile.id);
             if (current.isRunning || current.isTransitioning) {
-              await _runtime.stop(profile.id);
+              await stopInstance(profile.id);
             }
           },
         );
         cancellation?.throwIfCancelled();
         final current = _runtime.stateOf(profile.id);
         if (current.isRunning || current.isTransitioning) {
-          await _runtime.stop(profile.id);
+          await stopInstance(profile.id);
         }
         final newConfig = context.config.copyWith(
           runtimeMode: LocalRuntimeMode.release,
@@ -708,7 +934,7 @@ class LocalInstanceService {
 
       cancellation?.throwIfCancelled();
       if (state.isRunning || state.isTransitioning) {
-        await _runtime.stop(profile.id);
+        await stopInstance(profile.id);
       }
       cancellation?.throwIfCancelled();
       final snapshot = await _sourceRepository.ensureSnapshot(
@@ -1226,6 +1452,30 @@ class LocalInstanceService {
   Future<void> restoreRunningInstance() => _runtime.restoreRunningInstance();
 
   Future<void> stopInstance(String instanceId) async {
+    final queued = _startQueue
+        .where((request) => request.profile.id == instanceId)
+        .toList();
+    if (queued.isNotEmpty) {
+      for (final request in queued) {
+        _startQueue.remove(request);
+        request.cancellation.cancel();
+        if (!request.completer.isCompleted) {
+          request.completer.completeError(
+            const LocalInstanceCancelledException(),
+          );
+        }
+      }
+      final queuedFuture = _instanceOperationFutures[instanceId];
+      if (queuedFuture != null) {
+        try {
+          await queuedFuture;
+        } catch (_) {
+          // Cancellation already reset the queued startup.
+        }
+      }
+      await _runtime.stop(instanceId);
+      return;
+    }
     final operation = _instanceOperations[instanceId];
     final operationFuture = _instanceOperationFutures[instanceId];
     if (operation != null) {
@@ -1242,6 +1492,16 @@ class LocalInstanceService {
   }
 
   Future<void> stopAll() async {
+    final queued = List<_QueuedLocalStart>.from(_startQueue);
+    _startQueue.clear();
+    for (final request in queued) {
+      request.cancellation.cancel();
+      if (!request.completer.isCompleted) {
+        request.completer.completeError(
+          const LocalInstanceCancelledException(),
+        );
+      }
+    }
     final operations = _instanceOperations.values.toList();
     final futures = _instanceOperationFutures.values.toList();
     for (final operation in operations) {
@@ -1355,3 +1615,20 @@ LocalStorageSettings localSettingsForPaths({
 
 /// Exposes network settings default for callers that need it.
 const defaultNetworkSettings = NetworkSettings();
+
+class _QueuedLocalStart {
+  _QueuedLocalStart({
+    required this.profile,
+    required this.password,
+    required this.language,
+    required this.onProgress,
+    required this.cancellation,
+  });
+
+  final InstanceProfile profile;
+  final String password;
+  final String? language;
+  final LocalDeploymentProgressCallback? onProgress;
+  final LocalOperationCancellation cancellation;
+  final Completer<InstanceProfile> completer = Completer<InstanceProfile>();
+}

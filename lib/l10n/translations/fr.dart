@@ -154,6 +154,9 @@ const Map<String, String> frStrings = <String, String>{
   'Stopped': 'Arrêtée',
   'Preparing': 'Préparation',
   'Starting': 'Démarrage',
+  'Waiting': 'En attente',
+  'The instance is waiting to start. Please wait.':
+      'L\'instance attend son démarrage. Veuillez patienter.',
   'Running': 'En cours',
   'Stopping': 'Arrêt',
   'Error': 'Erreur',
