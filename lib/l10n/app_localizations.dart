@@ -910,6 +910,36 @@ class AppLocalizations {
   String get localRootDirectoryUnknown =>
       _t('当前根目录暂不可用', 'Current root unavailable');
 
+  // Local instance WebUI port.
+  String get localChangePortAction => _t('修改端口', 'Change port');
+  String get localChangePortTitle => _t('修改端口', 'Change port');
+  String get localChangePortFieldLabel => _t('本地端口', 'Local port');
+  String get localChangePortHint => _t(
+    'WebUI 本地监听端口（1–65535），保存后实例地址同步更新',
+    'Local WebUI port (1–65535); the instance address updates when saved',
+  );
+  String localPortInUse(int port) =>
+      _t('端口 $port 已被其他本地实例使用', 'Port $port is used by another local instance');
+  String localPortOccupied(int port) => _t(
+    '端口 $port 已被其他程序占用',
+    'Port $port is already in use by another program',
+  );
+  String get localChangePortConfirmTitle => _t('修改端口', 'Change port');
+  String localChangePortRunningConfirm(String name) => _t(
+    '实例“$name”正在运行。修改端口需要先停止实例，修改完成后会自动重新启动，是否继续？',
+    '"$name" is running. Changing the port requires stopping the instance '
+        'first and will restart it after the change. Continue?',
+  );
+  String get localChangePortConfirmStop => _t('停止并修改', 'Stop and change');
+  String localChangePortUpdated(int port) =>
+      _t('端口已修改为 $port', 'Port changed to $port');
+  String localChangePortFailed(String detail) =>
+      _t('修改端口失败：$detail', 'Failed to change port: $detail');
+  String localChangePortRestartFailed(String detail) => _t(
+    '端口已修改，但实例重新启动失败：$detail',
+    'Port changed, but restarting the instance failed: $detail',
+  );
+
   // Local instance login credential reset.
   String get localResetCredentialsAction =>
       _t('重置登录凭证', 'Reset login credentials');

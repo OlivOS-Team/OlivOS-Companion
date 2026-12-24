@@ -209,6 +209,9 @@ Widget _app(
             ),
       ),
       keepAliveSupportedProvider.overrideWithValue(keepAliveSupported),
+      localPortAvailabilityCheckerProvider.overrideWithValue(
+        (port) async => true,
+      ),
       if (localInstanceService != null)
         localInstanceServiceProvider.overrideWithValue(localInstanceService),
       if (keepAliveService != null)
@@ -1121,6 +1124,10 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('local-manage-instance-submenu')));
     await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byKey(const Key('local-change-port-action'))).dy,
+      lessThan(tester.getTopLeft(find.text('包管理')).dy),
+    );
     await tester.tap(find.byKey(const Key('local-open-instance-dir-action')));
     await tester.pumpAndSettle();
     expect(
@@ -1128,6 +1135,108 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('文件管理器'), findsNothing);
+  });
+
+  testWidgets('停止状态修改端口更新实例地址并保存', (tester) async {
+    const newPort = 23456;
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: '/src',
+            instanceDir: '/inst/local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+    );
+    final service = _StatefulLocalInstanceService({
+      'local-1': LocalInstanceState.stopped,
+    });
+    await tester.pumpWidget(_app(store, localInstanceService: service));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-manage-instance-submenu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-change-port-action')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('local-change-port-field')),
+      '$newPort',
+    );
+    await tester.tap(find.byKey(const Key('local-change-port-confirm')));
+    await tester.pumpAndSettle();
+
+    final saved = store.profiles.single;
+    expect(saved.local!.port, newPort);
+    expect(saved.baseUrl, 'http://127.0.0.1:$newPort');
+    expect(find.text('端口已修改为 $newPort'), findsOneWidget);
+    expect(service.stopCalls, 0);
+    expect(service.startCalls, isEmpty);
+  });
+
+  testWidgets('运行中修改端口先确认停止并在修改后自动重启', (tester) async {
+    const newPort = 23457;
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'local-1',
+          name: '本地实例',
+          baseUrl: 'http://127.0.0.1:20480',
+          kind: InstanceKind.local,
+          local: LocalInstanceConfig(
+            tag: '1.0.8-beta.10',
+            sourceDir: '/src',
+            instanceDir: '/inst/local-1',
+            port: 20480,
+          ),
+        ),
+      ],
+      initialPasswords: const {'local-1': 'old-password'},
+    );
+    final service = _StatefulLocalInstanceService({
+      'local-1': const LocalInstanceState(
+        status: LocalInstanceStateStatus.running,
+      ),
+    });
+    await tester.pumpWidget(_app(store, localInstanceService: service));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-manage-instance-submenu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local-change-port-action')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('local-change-port-field')),
+      '$newPort',
+    );
+    await tester.tap(find.byKey(const Key('local-change-port-confirm')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('local-change-port-confirm-stop')),
+      findsOneWidget,
+    );
+    expect(service.stopCalls, 0);
+    expect(service.startCalls, isEmpty);
+
+    await tester.tap(find.byKey(const Key('local-change-port-confirm-stop')));
+    await tester.pumpAndSettle();
+
+    final saved = store.profiles.single;
+    expect(saved.local!.port, newPort);
+    expect(saved.baseUrl, 'http://127.0.0.1:$newPort');
+    expect(service.stopCalls, 1);
+    expect(service.startCalls, ['local-1']);
+    expect(find.text('端口已修改为 $newPort'), findsOneWidget);
   });
 
   testWidgets('停止状态重置登录凭证保存新密码并展示结果', (tester) async {

@@ -38,6 +38,7 @@ import '../about/about_dialog.dart';
 import '../about/app_version.dart';
 import '../files/userdata_file_manager_page.dart';
 import '../local/android_local_instance_switch.dart';
+import '../local/local_change_port_dialog.dart';
 import '../local/local_deployment_progress_dialog.dart';
 import '../local/local_dialogs.dart';
 import '../local/local_import_dialog.dart';
@@ -516,6 +517,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
             onStopLocal: (profile) => _stopLocal(context, ref, profile),
             onRenameLocal: (profile) =>
                 _showLocalRenameDialog(context, ref, profile),
+            onChangePort: (profile) => _changeLocalPort(context, ref, profile),
             onManagePackages: (profile) =>
                 _showLocalPackagesDialog(context, profile),
             onResetCredentials: (profile) =>
@@ -1065,6 +1067,109 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     );
   }
 
+  Future<void> _changeLocalPort(
+    BuildContext context,
+    WidgetRef ref,
+    InstanceProfile profile,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final config = profile.local;
+    if (config == null) return;
+    final profiles =
+        ref.read(instancesProvider).value ?? const <InstanceProfile>[];
+    final reservedPorts = <int>{
+      for (final other in profiles)
+        if (other.id != profile.id && other.isLocal && other.local != null)
+          other.local!.port,
+    };
+    final newPort = await showDialog<int>(
+      context: context,
+      builder: (_) => LocalChangePortDialog(
+        initialPort: config.port,
+        reservedPorts: reservedPorts,
+        portAvailabilityChecker: ref.read(localPortAvailabilityCheckerProvider),
+      ),
+    );
+    if (newPort == null || newPort == config.port || !context.mounted) return;
+    final currentState =
+        ref.read(localInstanceStatesProvider)[profile.id] ??
+        LocalInstanceState.stopped;
+    final needsStop =
+        currentState.status != LocalInstanceStateStatus.stopped &&
+        currentState.status != LocalInstanceStateStatus.error;
+    if (needsStop) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.localChangePortConfirmTitle),
+          content: Text(l10n.localChangePortRunningConfirm(profile.name)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              key: const Key('local-change-port-confirm-stop'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.localChangePortConfirmStop),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+      try {
+        await ref.read(localInstanceStatesProvider.notifier).stop(profile.id);
+      } catch (error) {
+        if (!context.mounted) return;
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.localStopFailed('$error'))),
+        );
+        return;
+      }
+    }
+    if (!context.mounted) return;
+    final InstanceProfile updated;
+    try {
+      updated = await ref
+          .read(instancesProvider.notifier)
+          .updateLocalPort(id: profile.id, port: newPort);
+    } catch (error) {
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.localChangePortFailed('$error'))),
+      );
+      return;
+    }
+    if (!context.mounted) return;
+    InstanceProfile? startedProfile;
+    String? restartError;
+    if (needsStop) {
+      try {
+        final locale = Localizations.localeOf(context);
+        startedProfile = await ref
+            .read(localInstanceStatesProvider.notifier)
+            .start(
+              profile: updated,
+              language: locale.languageCode == 'zh' ? 'zh-CN' : 'en-US',
+            );
+      } catch (error) {
+        restartError = '$error';
+      }
+    }
+    if (!context.mounted) return;
+    final shownPort = startedProfile?.local?.port ?? newPort;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          restartError == null
+              ? l10n.localChangePortUpdated(shownPort)
+              : l10n.localChangePortRestartFailed(restartError),
+        ),
+      ),
+    );
+  }
+
   Future<void> _resetLocalCredentials(
     BuildContext context,
     WidgetRef ref,
@@ -1551,7 +1656,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
     }
     try {
       final locale = Localizations.localeOf(context);
-      await ref
+      final startedProfile = await ref
           .read(localInstanceStatesProvider.notifier)
           .start(
             profile: profile,
@@ -1569,7 +1674,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
       if (!context.mounted) return;
       _scheduleKeepAliveAutoPrompt();
       if (openAfterStart) {
-        await _openInstance(context, ref, profile);
+        await _openInstance(context, ref, startedProfile);
       }
     } on LocalInstanceCancelledException {
       if (dialogOpen && context.mounted) {
@@ -1772,6 +1877,7 @@ class _InstanceListBody extends StatefulWidget {
     required this.onStartLocal,
     required this.onStopLocal,
     required this.onRenameLocal,
+    required this.onChangePort,
     required this.onManagePackages,
     required this.onResetCredentials,
     required this.onOpenInstanceDir,
@@ -1807,6 +1913,7 @@ class _InstanceListBody extends StatefulWidget {
   final ValueChanged<InstanceProfile> onStartLocal;
   final ValueChanged<InstanceProfile> onStopLocal;
   final ValueChanged<InstanceProfile> onRenameLocal;
+  final ValueChanged<InstanceProfile> onChangePort;
   final ValueChanged<InstanceProfile> onManagePackages;
   final ValueChanged<InstanceProfile> onResetCredentials;
   final ValueChanged<InstanceProfile> onOpenInstanceDir;
@@ -1985,6 +2092,8 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                                       .onStopLocal(profile),
                                                   onRenameLocal: () => widget
                                                       .onRenameLocal(profile),
+                                                  onChangePort: () => widget
+                                                      .onChangePort(profile),
                                                   onManagePackages: () =>
                                                       widget.onManagePackages(
                                                         profile,
@@ -2050,6 +2159,8 @@ class _InstanceListBodyState extends State<_InstanceListBody> {
                                               widget.onStopLocal(profile),
                                           onRenameLocal: () =>
                                               widget.onRenameLocal(profile),
+                                          onChangePort: () =>
+                                              widget.onChangePort(profile),
                                           onManagePackages: () =>
                                               widget.onManagePackages(profile),
                                           onResetCredentials: () => widget
@@ -2592,6 +2703,7 @@ class _InstanceCard extends StatelessWidget {
     required this.onStartLocal,
     required this.onStopLocal,
     required this.onRenameLocal,
+    required this.onChangePort,
     required this.onManagePackages,
     required this.onResetCredentials,
     required this.onOpenInstanceDir,
@@ -2616,6 +2728,7 @@ class _InstanceCard extends StatelessWidget {
   final VoidCallback onStartLocal;
   final VoidCallback onStopLocal;
   final VoidCallback onRenameLocal;
+  final VoidCallback onChangePort;
   final VoidCallback onManagePackages;
   final VoidCallback onResetCredentials;
   final VoidCallback onOpenInstanceDir;
@@ -2822,6 +2935,12 @@ class _InstanceCard extends StatelessWidget {
                             icon: Icons.build_outlined,
                             label: l10n.localManageInstanceAction,
                             menuChildren: [
+                              AppMenuItemButton(
+                                key: const Key('local-change-port-action'),
+                                icon: Icons.settings_ethernet_outlined,
+                                label: l10n.localChangePortAction,
+                                onPressed: onChangePort,
+                              ),
                               if (localInstancesSupported &&
                                   localPackageManagementAvailable(
                                     isRelease: profile.local?.isRelease == true,

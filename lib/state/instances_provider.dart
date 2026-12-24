@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/config_transfer.dart';
+import '../core/url_utils.dart';
 import '../data/instance_store.dart';
+import '../data/local_instance_runtime.dart';
 import '../models/instance_profile.dart';
 
 final instanceStoreProvider = Provider<InstanceStore>((ref) => InstanceStore());
@@ -105,6 +107,42 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
     updated[index] = current[index].copyWith(name: trimmed);
     await store.saveProfiles(updated);
     state = AsyncData(updated);
+  }
+
+  /// Updates the loopback port and WebUI URL of an existing local instance.
+  Future<InstanceProfile> updateLocalPort({
+    required String id,
+    required int port,
+  }) async {
+    if (port < 1 || port > 65535) {
+      throw const LocalInstanceException('端口必须是 1–65535 的整数');
+    }
+    final store = ref.read(instanceStoreProvider);
+    final current = await store.loadProfiles();
+    final index = current.indexWhere((profile) => profile.id == id);
+    if (index < 0) {
+      throw const LocalInstanceException('找不到该实例');
+    }
+    final existing = current[index];
+    final config = existing.local;
+    if (!existing.isLocal || config == null) {
+      throw const LocalInstanceException('该实例不是本地实例');
+    }
+    final conflict = current.any(
+      (other) => other.id != id && other.isLocal && other.local?.port == port,
+    );
+    if (conflict) {
+      throw LocalInstanceException('端口 $port 已被其他本地实例使用');
+    }
+    final updated = existing.copyWith(
+      baseUrl: replaceBaseUrlPort(existing.baseUrl, port),
+      local: config.copyWith(port: port),
+    );
+    final next = [...current];
+    next[index] = updated;
+    await store.saveProfiles(next);
+    state = AsyncData(next);
+    return updated;
   }
 
   Future<void> addPreparedProfile({
