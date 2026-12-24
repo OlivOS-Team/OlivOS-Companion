@@ -11,6 +11,7 @@ import 'package:http/testing.dart';
 import 'package:olivos_companion/core/local_instance_paths.dart';
 import 'package:olivos_companion/core/local_paths.dart';
 import 'package:olivos_companion/core/platform_capabilities.dart';
+import 'package:olivos_companion/data/instance_store.dart';
 import 'package:olivos_companion/data/local_instance_runtime.dart';
 import 'package:olivos_companion/data/local_instance_service.dart';
 import 'package:olivos_companion/data/local_operation_cancellation.dart';
@@ -368,6 +369,15 @@ void main() {
     expect(port, 20482);
   });
 
+  test('findAvailableLocalPort 跳过其他实例保留的端口', () async {
+    final port = await findAvailableLocalPort(
+      startPort: 20480,
+      excludePorts: const {20480, 20481},
+      isAvailable: (candidate) async => true,
+    );
+    expect(port, 20482);
+  });
+
   test('findAvailableLocalPort 无可用端口时抛出异常', () async {
     await expectLater(
       findAvailableLocalPort(
@@ -462,6 +472,99 @@ void main() {
       p.join(temp.path, 'custom-instance'),
     );
     expect(creation.profile.baseUrl, 'http://127.0.0.1:20555');
+  });
+
+  test('createInstance 自动分配端口时避开已有本地实例端口', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    await InstanceStore(dataDirectory: temp).saveProfiles(const [
+      InstanceProfile(
+        id: 'existing-local',
+        name: '已有实例',
+        baseUrl: 'http://127.0.0.1:20480',
+        kind: InstanceKind.local,
+        local: LocalInstanceConfig(
+          tag: _tag,
+          sourceDir: '/src',
+          instanceDir: '/inst/existing-local',
+          port: 20480,
+        ),
+      ),
+    ]);
+    final directories = LocalDirectories(
+      root: temp,
+      sources: Directory(p.join(temp.path, 'sources')),
+      instances: Directory(p.join(temp.path, 'instances')),
+      runtimes: Directory(p.join(temp.path, 'runtimes')),
+      cache: Directory(p.join(temp.path, 'cache')),
+    );
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      sourceRepository: SourceRepository(client: _fakeGitHub(requests: [])),
+      directoriesResolver: (_) async => directories,
+      idGenerator: () => 'fresh-local',
+    );
+
+    final creation = await service.createInstance(
+      name: '新实例',
+      tag: _tag,
+      pythonSelection: 'managed:3.11',
+    );
+
+    final chosenPort = creation.profile.local!.port;
+    expect(chosenPort, isNot(20480));
+    expect(chosenPort, greaterThan(20480));
+    expect(creation.profile.baseUrl, 'http://127.0.0.1:$chosenPort');
+  });
+
+  test('createInstance 拒绝与其他本地实例冲突的手动端口', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-service-');
+    addTearDown(() => temp.delete(recursive: true));
+    final settingsStore = SettingsStore(dataDirectory: temp);
+    await InstanceStore(dataDirectory: temp).saveProfiles(const [
+      InstanceProfile(
+        id: 'existing-local',
+        name: '已有实例',
+        baseUrl: 'http://127.0.0.1:20480',
+        kind: InstanceKind.local,
+        local: LocalInstanceConfig(
+          tag: _tag,
+          sourceDir: '/src',
+          instanceDir: '/inst/existing-local',
+          port: 20480,
+        ),
+      ),
+    ]);
+    final directories = LocalDirectories(
+      root: temp,
+      sources: Directory(p.join(temp.path, 'sources')),
+      instances: Directory(p.join(temp.path, 'instances')),
+      runtimes: Directory(p.join(temp.path, 'runtimes')),
+      cache: Directory(p.join(temp.path, 'cache')),
+    );
+    final service = LocalInstanceService(
+      settingsStore: settingsStore,
+      sourceRepository: SourceRepository(client: _fakeGitHub(requests: [])),
+      directoriesResolver: (_) async => directories,
+      idGenerator: () => 'conflict-local',
+    );
+
+    await expectLater(
+      service.createInstance(
+        name: '冲突实例',
+        tag: _tag,
+        pythonSelection: 'managed:3.11',
+        port: 20480,
+      ),
+      throwsA(
+        isA<LocalInstanceException>().having(
+          (error) => error.message,
+          'message',
+          contains('20480'),
+        ),
+      ),
+    );
   });
 
   test('updateInstanceSource 切换 Python 版本并重建虚拟环境', () async {

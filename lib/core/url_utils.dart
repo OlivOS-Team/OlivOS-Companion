@@ -19,3 +19,12 @@ String? normalizeBaseUrl(String input) {
 }
 
 String originOf(String baseUrl) => Uri.parse(baseUrl).origin;
+
+/// Replaces the port of an instance origin while preserving scheme and host.
+String replaceBaseUrlPort(String baseUrl, int port) {
+  final uri = Uri.tryParse(baseUrl);
+  if (uri == null || uri.host.isEmpty) {
+    return 'http://127.0.0.1:$port';
+  }
+  return uri.replace(port: port).toString();
+}

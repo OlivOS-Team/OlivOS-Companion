@@ -14,6 +14,7 @@ import '../models/local_deployment_progress.dart';
 import '../models/local_storage_settings.dart';
 import '../models/network_settings.dart';
 import 'android_local_instance_runtime.dart';
+import 'instance_store.dart';
 import 'local_bootstrap.dart';
 import 'local_data_archive.dart';
 import 'local_environment.dart';
@@ -61,6 +62,7 @@ class LocalInstanceUpdateResult {
 class LocalInstanceService {
   LocalInstanceService({
     SettingsStore? settingsStore,
+    InstanceStore? instanceStore,
     SourceRepository? sourceRepository,
     LocalRuntimeManager? runtimeManager,
     ReleaseAssetRepository? releaseAssetRepository,
@@ -69,22 +71,24 @@ class LocalInstanceService {
     LocalBootstrap? bootstrap,
     Future<LocalDirectories> Function(LocalStorageSettings settings)?
     directoriesResolver,
-    Future<int> Function()? portAllocator,
+    this.portAllocator,
     String Function()? idGenerator,
     bool? isWindows,
     this.androidRuntimeOverride,
   }) : _settingsStore = settingsStore ?? SettingsStore(),
+       _configuredInstanceStore = instanceStore,
        _sourceRepository = sourceRepository ?? SourceRepository(),
        _runtimeManager = runtimeManager ?? LocalRuntimeManager(),
        _releaseAssets = releaseAssetRepository ?? ReleaseAssetRepository(),
        _dataArchive = dataArchive ?? const LocalInstanceDataArchive(),
        _bootstrap = bootstrap ?? LocalBootstrap(),
        _directoriesResolver = directoriesResolver ?? LocalDirectories.resolve,
-       _portAllocator = portAllocator ?? findAvailableLocalPort,
        _idGenerator = idGenerator ?? const Uuid().v4,
        _isWindows = isWindows ?? Platform.isWindows;
 
   final SettingsStore _settingsStore;
+  final InstanceStore? _configuredInstanceStore;
+  InstanceStore? _lazyInstanceStore;
   final SourceRepository _sourceRepository;
   final LocalRuntimeManager _runtimeManager;
   final ReleaseAssetRepository _releaseAssets;
@@ -93,7 +97,7 @@ class LocalInstanceService {
   final LocalBootstrap _bootstrap;
   final Future<LocalDirectories> Function(LocalStorageSettings settings)
   _directoriesResolver;
-  final Future<int> Function() _portAllocator;
+  final Future<int> Function()? portAllocator;
   final String Function() _idGenerator;
   final bool _isWindows;
   final bool? androidRuntimeOverride;
@@ -150,7 +154,7 @@ class LocalInstanceService {
       final id = requestedId != null && requestedId.isNotEmpty
           ? requestedId
           : _idGenerator();
-      final chosenPort = port ?? await _portAllocator();
+      final chosenPort = await _allocateLocalPort(requestedPort: port);
       final selectedInstanceDir =
           !_usesAndroidLocalRuntime &&
               instanceDir != null &&
@@ -933,7 +937,7 @@ class LocalInstanceService {
       final id = requestedId != null && requestedId.isNotEmpty
           ? requestedId
           : _idGenerator();
-      final chosenPort = port ?? await _portAllocator();
+      final chosenPort = await _allocateLocalPort(requestedPort: port);
       final selectedInstanceDir =
           !_usesAndroidLocalRuntime &&
               instanceDir != null &&
@@ -1223,6 +1227,38 @@ class LocalInstanceService {
     await _runtime.stopAll();
   }
 
+  InstanceStore get _profilesStore =>
+      _configuredInstanceStore ??
+      (_lazyInstanceStore ??= InstanceStore(
+        dataDirectory: _settingsStore.dataDirectory,
+      ));
+
+  Future<Set<int>> _reservedLocalPortsForNewInstance() async {
+    if (_usesAndroidLocalRuntime) return const <int>{};
+    try {
+      final profiles = await _profilesStore.loadProfiles();
+      return <int>{
+        for (final profile in profiles)
+          if (profile.isLocal && profile.local != null) profile.local!.port,
+      };
+    } catch (_) {
+      return const <int>{};
+    }
+  }
+
+  Future<int> _allocateLocalPort({int? requestedPort}) async {
+    final reserved = await _reservedLocalPortsForNewInstance();
+    if (requestedPort != null) {
+      if (reserved.contains(requestedPort)) {
+        throw LocalInstanceException('端口 $requestedPort 已被其他本地实例使用');
+      }
+      return requestedPort;
+    }
+    final customAllocator = portAllocator;
+    if (customAllocator != null) return customAllocator();
+    return findAvailableLocalPort(excludePorts: reserved);
+  }
+
   LocalInstanceState stateOf(String instanceId) => _runtime.stateOf(instanceId);
 
   Stream<Map<String, LocalInstanceState>> get stateStream =>
@@ -1234,21 +1270,27 @@ class LocalInstanceService {
 }
 
 /// Default port allocator: tries ports starting at 20480 on loopback IPv4.
+///
+/// Ports in [excludePorts] are skipped even when the operating system would
+/// allow binding them, so every local instance gets its own stable port while
+/// another instance is stopped.
 Future<int> findAvailableLocalPort({
   int startPort = 20480,
   int attempts = 100,
+  Set<int> excludePorts = const <int>{},
   Future<bool> Function(int port)? isAvailable,
 }) async {
-  final checker = isAvailable ?? _isLoopbackPortAvailable;
+  final checker = isAvailable ?? isLoopbackPortAvailable;
   for (var offset = 0; offset < attempts; offset++) {
     final port = startPort + offset;
     if (port > 65535) break;
+    if (excludePorts.contains(port)) continue;
     if (await checker(port)) return port;
   }
   throw LocalInstanceException('无法在 $startPort 起找到可用的本地端口');
 }
 
-Future<bool> _isLoopbackPortAvailable(int port) async {
+Future<bool> isLoopbackPortAvailable(int port) async {
   try {
     final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
     await socket.close();
