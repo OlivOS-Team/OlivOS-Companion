@@ -339,11 +339,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
         titleSpacing: 12,
         leading: const Padding(
           padding: EdgeInsets.only(left: 24, top: 12, bottom: 12),
-          child: OlivosFaceAvatar(
-            seed: olivosFaceLogoSeed,
-            size: 40,
-            backgroundGradient: false,
-          ),
+          child: OlivosFaceAvatar(seed: olivosFaceLogoSeed, size: 40),
         ),
         title: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2669,11 +2665,7 @@ class _EmptyState extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const OlivosFaceAvatar(
-                  seed: olivosFaceLogoSeed,
-                  size: 64,
-                  backgroundGradient: false,
-                ),
+                const OlivosFaceAvatar(seed: olivosFaceLogoSeed, size: 64),
                 const SizedBox(height: 20),
                 Text(
                   l10n.noInstancesMessage,

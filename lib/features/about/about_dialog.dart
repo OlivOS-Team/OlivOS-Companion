@@ -274,11 +274,7 @@ class _EasterEggLogoState extends ConsumerState<_EasterEggLogo> {
         key: const Key('about-easter-egg-logo'),
         onTap: _handleTap,
         borderRadius: BorderRadius.circular(8),
-        child: const OlivosFaceAvatar(
-          seed: olivosFaceLogoSeed,
-          size: 40,
-          backgroundGradient: false,
-        ),
+        child: const OlivosFaceAvatar(seed: olivosFaceLogoSeed, size: 40),
       ),
     );
   }

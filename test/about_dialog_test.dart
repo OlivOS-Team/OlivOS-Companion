@@ -163,7 +163,7 @@ void main() {
         (widget) =>
             widget is OlivosFaceAvatar &&
             widget.seed == olivosFaceLogoSeed &&
-            !widget.backgroundGradient,
+            widget.backgroundGradient,
       ),
       findsOneWidget,
     );

@@ -475,8 +475,8 @@ class OlivosFacePainter extends CustomPainter {
   final Path _whitePath;
 
   static const Color _brand = Color(0xFF00A0EA);
-  static const Color _gradientTop = Color(0xFF00ACF6);
-  static const Color _gradientBottom = Color(0xFF0078C4);
+  static const Color _gradientTop = Color(0xFF00A8F6);
+  static const Color _gradientBottom = Color(0xFF0086C5);
 
   @override
   void paint(Canvas canvas, Size size) {

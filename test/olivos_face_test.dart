@@ -71,6 +71,7 @@ void main() {
     expect(facePaint, findsOneWidget);
     final paint = tester.widget<CustomPaint>(facePaint);
     expect(paint.painter, isA<OlivosFacePainter>());
+    expect((paint.painter! as OlivosFacePainter).backgroundGradient, isTrue);
     expect(tester.takeException(), isNull);
   });
 

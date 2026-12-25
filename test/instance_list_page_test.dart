@@ -532,7 +532,7 @@ void main() {
             widget is OlivosFaceAvatar &&
             widget.seed == olivosFaceLogoSeed &&
             widget.size == 64 &&
-            !widget.backgroundGradient,
+            widget.backgroundGradient,
       ),
       findsOneWidget,
     );
@@ -542,7 +542,7 @@ void main() {
             widget is OlivosFaceAvatar &&
             widget.seed == olivosFaceLogoSeed &&
             widget.size == 40 &&
-            !widget.backgroundGradient,
+            widget.backgroundGradient,
       ),
       findsOneWidget,
     );
