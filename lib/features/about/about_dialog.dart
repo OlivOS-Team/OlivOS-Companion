@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../instances/olivos_face.dart';
 import '../startup/launch_gate.dart';
 import 'agpl_license_page.dart';
 import 'app_version.dart';
@@ -273,14 +274,10 @@ class _EasterEggLogoState extends ConsumerState<_EasterEggLogo> {
         key: const Key('about-easter-egg-logo'),
         onTap: _handleTap,
         borderRadius: BorderRadius.circular(8),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Image.asset(
-            'assets/branding/olivos.png',
-            width: 40,
-            height: 40,
-            fit: BoxFit.cover,
-          ),
+        child: const OlivosFaceAvatar(
+          seed: olivosFaceLogoSeed,
+          size: 40,
+          backgroundGradient: false,
         ),
       ),
     );

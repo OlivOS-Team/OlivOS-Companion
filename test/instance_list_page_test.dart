@@ -18,6 +18,7 @@ import 'package:olivos_companion/data/local_webui_config.dart';
 import 'package:olivos_companion/data/settings_store.dart';
 import 'package:olivos_companion/data/source_repository.dart';
 import 'package:olivos_companion/features/instances/instance_list_page.dart';
+import 'package:olivos_companion/features/instances/olivos_face.dart';
 import 'package:olivos_companion/features/startup/launch_gate.dart';
 import 'package:olivos_companion/l10n/app_localizations.dart';
 import 'package:olivos_companion/models/app_update_settings.dart';
@@ -524,6 +525,26 @@ void main() {
     expect(find.text('还没有 OlivOS 实例'), findsOneWidget);
     expect(find.text('添加一个 OlivOS 实例，之后可以在这里快速切换多个实例。'), findsOneWidget);
     expect(find.text('从剪贴板导入'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is OlivosFaceAvatar &&
+            widget.seed == olivosFaceLogoSeed &&
+            widget.size == 64 &&
+            !widget.backgroundGradient,
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is OlivosFaceAvatar &&
+            widget.seed == olivosFaceLogoSeed &&
+            widget.size == 40 &&
+            !widget.backgroundGradient,
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byIcon(Icons.keyboard_arrow_down).last);
     await tester.pumpAndSettle();

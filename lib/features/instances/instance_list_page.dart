@@ -337,16 +337,12 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
       appBar: AppBar(
         leadingWidth: 72,
         titleSpacing: 12,
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 24, top: 12, bottom: 12),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.asset(
-              'assets/branding/olivos.png',
-              width: 40,
-              height: 40,
-              fit: BoxFit.cover,
-            ),
+        leading: const Padding(
+          padding: EdgeInsets.only(left: 24, top: 12, bottom: 12),
+          child: OlivosFaceAvatar(
+            seed: olivosFaceLogoSeed,
+            size: 40,
+            backgroundGradient: false,
           ),
         ),
         title: Column(
@@ -2673,14 +2669,10 @@ class _EmptyState extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.asset(
-                    'assets/branding/olivos.png',
-                    width: 64,
-                    height: 64,
-                    fit: BoxFit.cover,
-                  ),
+                const OlivosFaceAvatar(
+                  seed: olivosFaceLogoSeed,
+                  size: 64,
+                  backgroundGradient: false,
                 ),
                 const SizedBox(height: 20),
                 Text(

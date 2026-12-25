@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -143,10 +144,15 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
     ref.listenManual(localInstanceStatesProvider, (_, _) => _syncTrayMenu());
     try {
       final dataDirectory = await AppPaths.dataDirectory();
-      final iconFile = File(p.join(dataDirectory.path, 'tray_icon.png'));
-      if (!await iconFile.exists() || await iconFile.length() == 0) {
-        final bytes = await rootBundle.load('assets/branding/olivos.png');
-        await iconFile.writeAsBytes(bytes.buffer.asUint8List(), flush: true);
+      final bytes = await rootBundle.load('assets/branding/olivos.png');
+      final data = bytes.buffer.asUint8List();
+      // 文件名带上图标内容摘要，应用图标更新后不会继续使用旧缓存。
+      final digest = sha256.convert(data).toString().substring(0, 12);
+      final iconFile = File(
+        p.join(dataDirectory.path, 'tray_icon_$digest.png'),
+      );
+      if (!await iconFile.exists() || await iconFile.length() != data.length) {
+        await iconFile.writeAsBytes(data, flush: true);
       }
       _trayIconPath = iconFile.path;
     } catch (_) {

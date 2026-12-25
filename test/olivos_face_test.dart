@@ -73,4 +73,34 @@ void main() {
     expect(paint.painter, isA<OlivosFacePainter>());
     expect(tester.takeException(), isNull);
   });
+
+  test('应用 Logo 种子映射到官方 Logo 编码', () {
+    expect(olivosFaceLogoSeed, 'OlivOS');
+    expect(OlivosFaceData.fromText(olivosFaceLogoSeed).code, '#510003');
+  });
+
+  testWidgets('OlivOS 脸谱头像支持纯品牌色背景', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(
+          child: OlivosFaceAvatar(
+            seed: olivosFaceLogoSeed,
+            size: 88,
+            backgroundGradient: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final facePaint = find.descendant(
+      of: find.byType(OlivosFaceAvatar),
+      matching: find.byType(CustomPaint),
+    );
+    final paint = tester.widget<CustomPaint>(facePaint);
+    final painter = paint.painter! as OlivosFacePainter;
+    expect(painter.seed, olivosFaceLogoSeed);
+    expect(painter.backgroundGradient, isFalse);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -14,6 +14,9 @@ import 'package:material_ui/material_ui.dart';
 const String olivosFaceDomain = 'olivos-avatar-v1';
 const String olivosFaceDefaultSalt = '599423';
 
+/// 应用 logo 的输入文本：映射到 OlivOS 官方 Logo 编码 #510003。
+const String olivosFaceLogoSeed = 'OlivOS';
+
 /// 实例头像的输入文本：实例名称 + NUL + WebUI 地址。
 String olivosFaceSeedForInstance(String name, String baseUrl) =>
     '$name\u0000$baseUrl';
@@ -429,10 +432,18 @@ class _EdgeData {
 
 /// 44×44（可按尺寸缩放）的 OlivOS 脸谱头像。
 class OlivosFaceAvatar extends StatelessWidget {
-  const OlivosFaceAvatar({super.key, required this.seed, this.size = 44});
+  const OlivosFaceAvatar({
+    super.key,
+    required this.seed,
+    this.size = 44,
+    this.backgroundGradient = true,
+  });
 
   final String seed;
   final double size;
+
+  /// 是否使用网站默认的背景渐变；关闭时使用纯品牌色 #00A0EA。
+  final bool backgroundGradient;
 
   @override
   Widget build(BuildContext context) {
@@ -442,7 +453,10 @@ class OlivosFaceAvatar extends StatelessWidget {
         height: size,
         child: CustomPaint(
           size: Size.square(size),
-          painter: OlivosFacePainter(seed: seed),
+          painter: OlivosFacePainter(
+            seed: seed,
+            backgroundGradient: backgroundGradient,
+          ),
         ),
       ),
     );
@@ -450,12 +464,14 @@ class OlivosFaceAvatar extends StatelessWidget {
 }
 
 class OlivosFacePainter extends CustomPainter {
-  OlivosFacePainter({required this.seed})
+  OlivosFacePainter({required this.seed, this.backgroundGradient = true})
     : _whitePath = OlivosFaceGeometry.whitePathForSeed(seed);
 
   final String seed;
+  final bool backgroundGradient;
   final Path _whitePath;
 
+  static const Color _brand = Color(0xFF00A0EA);
   static const Color _gradientTop = Color(0xFF00ACF6);
   static const Color _gradientBottom = Color(0xFF0078C4);
 
@@ -474,11 +490,14 @@ class OlivosFacePainter extends CustomPainter {
     canvas.clipPath(clip);
     canvas.drawRect(
       rect,
-      Paint()
-        ..shader = ui.Gradient.linear(rect.topLeft, rect.bottomRight, const [
-          _gradientTop,
-          _gradientBottom,
-        ]),
+      backgroundGradient
+          ? (Paint()
+              ..shader = ui.Gradient.linear(
+                rect.topLeft,
+                rect.bottomRight,
+                const [_gradientTop, _gradientBottom],
+              ))
+          : (Paint()..color = _brand),
     );
     canvas.save();
     canvas.scale(scale);
@@ -494,5 +513,6 @@ class OlivosFacePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant OlivosFacePainter oldDelegate) =>
-      oldDelegate.seed != seed;
+      oldDelegate.seed != seed ||
+      oldDelegate.backgroundGradient != backgroundGradient;
 }

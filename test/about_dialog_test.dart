@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:olivos_companion/app/theme.dart';
 import 'package:olivos_companion/features/about/about_dialog.dart';
+import 'package:olivos_companion/features/instances/olivos_face.dart';
 import 'package:olivos_companion/l10n/app_localizations.dart';
 
 import 'support/app_version.dart';
@@ -160,10 +161,9 @@ void main() {
     expect(
       find.byWidgetPredicate(
         (widget) =>
-            widget is Image &&
-            widget.image is AssetImage &&
-            (widget.image as AssetImage).assetName ==
-                'assets/branding/olivos.png',
+            widget is OlivosFaceAvatar &&
+            widget.seed == olivosFaceLogoSeed &&
+            !widget.backgroundGradient,
       ),
       findsOneWidget,
     );
