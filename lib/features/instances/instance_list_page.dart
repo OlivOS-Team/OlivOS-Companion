@@ -350,7 +350,7 @@ class _InstanceListPageState extends ConsumerState<InstanceListPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'OlivOS',
+              olivosAppTitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.titleMedium

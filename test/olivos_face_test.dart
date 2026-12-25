@@ -74,8 +74,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('应用 Logo 种子映射到官方 Logo 编码', () {
-    expect(olivosFaceLogoSeed, 'OlivOS');
+  test('应用 Logo 种子引用主页标题并映射到官方 Logo 编码', () {
+    expect(olivosFaceLogoSeed, olivosAppTitle);
+    expect(olivosAppTitle, 'OlivOS');
     expect(OlivosFaceData.fromText(olivosFaceLogoSeed).code, '#510003');
   });
 

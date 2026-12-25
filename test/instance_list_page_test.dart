@@ -525,6 +525,7 @@ void main() {
     expect(find.text('还没有 OlivOS 实例'), findsOneWidget);
     expect(find.text('添加一个 OlivOS 实例，之后可以在这里快速切换多个实例。'), findsOneWidget);
     expect(find.text('从剪贴板导入'), findsOneWidget);
+    expect(find.text(olivosAppTitle), findsOneWidget);
     expect(
       find.byWidgetPredicate(
         (widget) =>

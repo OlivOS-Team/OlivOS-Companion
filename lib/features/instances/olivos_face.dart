@@ -14,8 +14,11 @@ import 'package:material_ui/material_ui.dart';
 const String olivosFaceDomain = 'olivos-avatar-v1';
 const String olivosFaceDefaultSalt = '599423';
 
-/// 应用 logo 的输入文本：映射到 OlivOS 官方 Logo 编码 #510003。
-const String olivosFaceLogoSeed = 'OlivOS';
+/// 应用主页标题文本，同时也是应用 Logo 脸谱的现场生成输入。
+const String olivosAppTitle = 'OlivOS';
+
+/// 应用 logo 的输入文本：引用主页标题，修改标题会同步改变 logo。
+const String olivosFaceLogoSeed = olivosAppTitle;
 
 /// 实例头像的输入文本：实例名称 + NUL + WebUI 地址。
 String olivosFaceSeedForInstance(String name, String baseUrl) =>
