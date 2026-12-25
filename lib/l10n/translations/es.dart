@@ -425,6 +425,7 @@ const Map<String, String> esStrings = <String, String>{
   'View': 'Ver',
   'OlivOS Companion': 'OlivOS Companion',
   'Show window': 'Mostrar ventana',
+  'Open new window': 'Abrir nueva ventana',
   'Quit': 'Salir',
   'Start {name}': 'Iniciar {name}',
   'Stop {name}': 'Detener {name}',

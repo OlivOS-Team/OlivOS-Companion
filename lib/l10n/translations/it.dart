@@ -424,6 +424,7 @@ const Map<String, String> itStrings = <String, String>{
   'View': 'Visualizzare',
   'OlivOS Companion': 'OlivOS Companion',
   'Show window': 'Mostrare finestra',
+  'Open new window': 'Apri nuova finestra',
   'Quit': 'Uscire',
   'Start {name}': 'Avviare {name}',
   'Stop {name}': 'Fermare {name}',

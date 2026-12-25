@@ -422,6 +422,7 @@ const Map<String, String> deStrings = <String, String>{
   'View': 'Anzeigen',
   'OlivOS Companion': 'OlivOS Companion',
   'Show window': 'Fenster anzeigen',
+  'Open new window': 'Neues Fenster öffnen',
   'Quit': 'Beenden',
   'Start {name}': '{name} starten',
   'Stop {name}': '{name} stoppen',

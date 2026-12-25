@@ -216,6 +216,7 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
     final locals = profiles.where((profile) => profile.isLocal).toList();
     final items = <TrayMenuItem>[
       TrayMenuItem(id: 'show', label: l10n.trayShowWindow),
+      TrayMenuItem(id: 'new-window', label: l10n.trayOpenNewWindow),
     ];
     if (locals.isNotEmpty) {
       items.add(const TrayMenuItem.separator());
@@ -241,6 +242,10 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
   Future<void> _handleTrayAction(String action) async {
     if (action == 'show') {
       await TrayService.showWindow();
+      return;
+    }
+    if (action == 'new-window') {
+      await _openNewWindow();
       return;
     }
     if (action == 'exit') {
@@ -278,6 +283,18 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
       } catch (_) {
         // Errors are surfaced in the main window.
       }
+    }
+  }
+
+  Future<void> _openNewWindow() async {
+    try {
+      await Process.start(
+        Platform.resolvedExecutable,
+        const <String>[],
+        mode: ProcessStartMode.detached,
+      );
+    } catch (_) {
+      // Opening an additional window is best-effort.
     }
   }
 

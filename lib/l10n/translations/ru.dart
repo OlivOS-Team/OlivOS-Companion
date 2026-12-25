@@ -422,6 +422,7 @@ const Map<String, String> ruStrings = <String, String>{
   'View': 'Просмотреть',
   'OlivOS Companion': 'OlivOS Companion',
   'Show window': 'Показать окно',
+  'Open new window': 'Открыть новое окно',
   'Quit': 'Выйти',
   'Start {name}': 'Запустить {name}',
   'Stop {name}': 'Остановить {name}',

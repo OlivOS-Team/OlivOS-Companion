@@ -422,6 +422,7 @@ const Map<String, String> eoStrings = <String, String>{
   'View': 'Vidi',
   'OlivOS Companion': 'OlivOS Companion',
   'Show window': 'Montri fenestron',
+  'Open new window': 'Malfermi novan fenestron',
   'Quit': 'Eliri',
   'Start {name}': 'Starti {name}',
   'Stop {name}': 'Ĉesigi {name}',

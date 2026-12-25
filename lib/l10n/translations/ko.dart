@@ -433,6 +433,7 @@ const Map<String, String> koStrings = <String, String>{
   'View': '보기',
   'OlivOS Companion': 'OlivOS Companion',
   'Show window': '창 표시',
+  'Open new window': '새 창 열기',
   'Quit': '종료',
   'Start {name}': '{name} 시작',
   'Stop {name}': '{name} 중지',

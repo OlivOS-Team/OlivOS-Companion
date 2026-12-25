@@ -425,6 +425,7 @@ const Map<String, String> frStrings = <String, String>{
   'View': 'Afficher',
   'OlivOS Companion': 'OlivOS Companion',
   'Show window': 'Afficher la fenêtre',
+  'Open new window': 'Ouvrir une nouvelle fenêtre',
   'Quit': 'Quitter',
   'Start {name}': 'Démarrer {name}',
   'Stop {name}': 'Arrêter {name}',

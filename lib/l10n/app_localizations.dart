@@ -1015,6 +1015,7 @@ class AppLocalizations {
   String get localUpdateView => _t('查看', 'View');
   String get trayTooltip => _t('OlivOS 托盘', 'OlivOS Companion');
   String get trayShowWindow => _t('显示主窗口', 'Show window');
+  String get trayOpenNewWindow => _t('打开新窗口', 'Open new window');
   String get trayExit => _t('退出', 'Quit');
   String trayStartInstance(String name) =>
       _t('启动 {name}', 'Start {name}', {'name': name});

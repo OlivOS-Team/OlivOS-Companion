@@ -434,6 +434,7 @@ const Map<String, String> jaStrings = <String, String>{
   'View': '表示',
   'OlivOS Companion': 'OlivOS Companion',
   'Show window': 'ウィンドウを表示',
+  'Open new window': '新しいウィンドウを開く',
   'Quit': '終了',
   'Start {name}': '{name} を起動',
   'Stop {name}': '{name} を停止',

@@ -421,6 +421,7 @@ const Map<String, String> ptStrings = <String, String>{
   'View': 'Ver',
   'OlivOS Companion': 'OlivOS Companion',
   'Show window': 'Mostrar janela',
+  'Open new window': 'Abrir nova janela',
   'Quit': 'Sair',
   'Start {name}': 'Iniciar {name}',
   'Stop {name}': 'Parar {name}',
