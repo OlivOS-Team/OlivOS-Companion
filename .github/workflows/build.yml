@@ -310,15 +310,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  build-macos:
-    name: Build macOS
+  build-apple:
+    name: Build macOS and iOS
     needs: validate
     runs-on: macos-latest
     timeout-minutes: 90
-    env:
-      # flutter_inappwebview_macos beta 的 SPM 包声明 macOS 10.14，
-      # 与 AuthenticationServices 的 10.15 要求冲突；临时改走 CocoaPods。
-      FLUTTER_SWIFT_PACKAGE_MANAGER: 'false'
     steps:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
@@ -326,9 +322,15 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - run: flutter pub get
-      - run: flutter build macos --release
-      - name: Package artifact
+      - name: Build macOS
+        env:
+          # flutter_inappwebview_macos beta 的 SPM 包声明 macOS 10.14，
+          # 与 AuthenticationServices 的 10.15 要求冲突；临时改走 CocoaPods。
+          FLUTTER_SWIFT_PACKAGE_MANAGER: 'false'
+        run: |
+          flutter pub get
+          flutter build macos --release
+      - name: Package macOS artifact
         shell: bash
         run: |
           cd build/macos/Build/Products/Release
@@ -339,22 +341,11 @@ jobs:
           path: olivos-companion-macos.zip
           if-no-files-found: error
           retention-days: 14
-
-  build-ios:
-    name: Build iOS (unsigned)
-    needs: validate
-    runs-on: macos-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v5
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - run: flutter pub get
-      - run: flutter build ios --release --no-codesign
-      - name: Package artifact
+      - name: Build iOS (unsigned)
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign
+      - name: Package iOS artifact
         shell: bash
         run: |
           cd build/ios/iphoneos
@@ -475,7 +466,7 @@ jobs:
   release-draft:
     name: Release draft
     if: github.ref_type == 'tag'
-    needs: [validate, build-android, build-windows, build-linux, build-macos, build-ios]
+    needs: [validate, build-android, build-windows, build-linux, build-apple]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
