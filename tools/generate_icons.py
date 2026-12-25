@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""从 resource/favoricon.ico 生成各平台应用图标。
+"""从 resource/favoricon.png 生成各平台应用图标。
+
+母图是直角的 OlivOS 脸谱（OlivOS logo）。应用从外面看的图标按 OlivOS
+脸谱网站默认值（百分比模式 36%，100% 为边长一半）切圆角，圆角外透明。
+iOS 图标保持满幅不透明，由系统裁切圆角（App Store 要求无 alpha）。
 
 用法（仓库根目录）：
     python tools/generate_icons.py
@@ -12,10 +16,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "resource" / "favoricon.ico"
+SOURCE = ROOT / "resource" / "favoricon.png"
+REMOTE_BADGE = ROOT / "resource" / "remote_launcher_badge.png"
+
+# 与 https://avatar.olivos.run 默认的圆角百分比一致（100% = 边长一半）。
+CORNER_RADIUS_PCT = 36
 
 ANDROID_ICONS = {
     "mipmap-mdpi": 48,
@@ -25,29 +33,67 @@ ANDROID_ICONS = {
     "mipmap-xxxhdpi": 192,
 }
 
+# 远程版徽章位置以 xxxhdpi（192）图标为基准，其他尺寸按比例缩放。
+REMOTE_BADGE_BASE_SIZE = 192
+REMOTE_BADGE_POSITION = (17, 109)
+
 WINDOWS_ICON = ROOT / "windows" / "runner" / "resources" / "app_icon.ico"
 BRANDING_ICON = ROOT / "assets" / "branding" / "olivos.png"
 WINDOWS_SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
 
 
 def load_source() -> Image.Image:
+    if not SOURCE.exists():
+        raise SystemExit(f"找不到源图标：{SOURCE}")
     with Image.open(SOURCE) as image:
-        sizes = sorted(image.info.get("sizes", [image.size]), key=lambda item: item[0] * item[1])
-        image.size = sizes[-1]
-        image.load()
         source = image.convert("RGBA")
 
     if source.width != source.height:
         side = min(source.width, source.height)
         source = ImageOps.fit(source, (side, side), method=Image.Resampling.LANCZOS)
 
-    # iOS 不允许图标带 alpha；如果源图有透明像素，先压到源图角落的底色上。
+    # 源图若带透明像素，先压到角落的底色上，保证后续圆角遮罩之外全是透明。
     alpha_min, _ = source.getchannel("A").getextrema()
     if alpha_min < 255:
         background = Image.new("RGBA", source.size, source.getpixel((0, 0)))
         background.alpha_composite(source)
         source = background
     return source
+
+
+def with_rounded_corners(source: Image.Image) -> Image.Image:
+    """按网站默认的百分比圆角裁出透明圆角。"""
+    side = source.width
+    radius = side * CORNER_RADIUS_PCT / 200.0
+    # 超采样绘制遮罩，避免大尺寸图标圆角出现锯齿。
+    scale = 4
+    mask = Image.new("L", (side * scale, side * scale), 0)
+    draw = ImageDraw.Draw(mask)
+    draw.rounded_rectangle(
+        [0, 0, side * scale - 1, side * scale - 1],
+        radius=radius * scale,
+        fill=255,
+    )
+    mask = mask.resize((side, side), Image.Resampling.LANCZOS)
+    rounded = source.copy()
+    rounded.putalpha(mask)
+    return rounded
+
+
+def with_remote_badge(image: Image.Image) -> Image.Image:
+    """在已缩放到目标尺寸的圆角图标左下角叠加远程版徽章。"""
+    if not REMOTE_BADGE.exists():
+        raise SystemExit(f"找不到远程版徽章：{REMOTE_BADGE}")
+    with Image.open(REMOTE_BADGE) as badge_image:
+        badge = badge_image.convert("RGBA")
+    scale = image.width / REMOTE_BADGE_BASE_SIZE
+    badge_size = max(1, round(badge.width * scale))
+    badge = badge.resize((badge_size, badge_size), Image.Resampling.LANCZOS)
+    x = round(REMOTE_BADGE_POSITION[0] * scale)
+    y = round(REMOTE_BADGE_POSITION[1] * scale)
+    result = image.copy()
+    result.alpha_composite(badge, (x, y))
+    return result
 
 
 def resized(source: Image.Image, size: int, *, opaque: bool = False) -> Image.Image:
@@ -57,11 +103,17 @@ def resized(source: Image.Image, size: int, *, opaque: bool = False) -> Image.Im
 
 def generate_android(source: Image.Image) -> None:
     base = ROOT / "android" / "app" / "src" / "main" / "res"
+    remote_base = ROOT / "android" / "app" / "src" / "remote" / "res"
     for folder, size in ANDROID_ICONS.items():
         target = base / folder / "ic_launcher.png"
         target.parent.mkdir(parents=True, exist_ok=True)
         resized(source, size).save(target, optimize=True)
         print(f"android  {target.relative_to(ROOT)}  {size}x{size}")
+
+        remote_target = remote_base / folder / "ic_launcher_remote.png"
+        remote_target.parent.mkdir(parents=True, exist_ok=True)
+        with_remote_badge(resized(source, size)).save(remote_target, optimize=True)
+        print(f"android  {remote_target.relative_to(ROOT)}  {size}x{size}")
 
 
 def generate_from_contents(source: Image.Image, contents: Path, opaque: bool) -> None:
@@ -96,28 +148,30 @@ def generate_windows(source: Image.Image) -> None:
 
 
 def main() -> None:
-    if not SOURCE.exists():
-        raise SystemExit(f"找不到源图标：{SOURCE}")
-
-    source = load_source()
-    print(f"source   {SOURCE.relative_to(ROOT)}  {source.width}x{source.height}  {source.mode}")
+    raw = load_source()
+    rounded = with_rounded_corners(raw)
+    print(
+        f"source   {SOURCE.relative_to(ROOT)}  {raw.width}x{raw.height}  "
+        f"corner {CORNER_RADIUS_PCT}%"
+    )
 
     BRANDING_ICON.parent.mkdir(parents=True, exist_ok=True)
-    resized(source, 256).save(BRANDING_ICON, optimize=True)
+    resized(rounded, 256).save(BRANDING_ICON, optimize=True)
     print(f"branding {BRANDING_ICON.relative_to(ROOT)}  256x256")
 
-    generate_android(source)
+    generate_android(rounded)
+    # iOS 图标由系统统一裁切圆角，源文件必须满幅不透明。
     generate_from_contents(
-        source,
+        raw,
         ROOT / "ios" / "Runner" / "Assets.xcassets" / "AppIcon.appiconset" / "Contents.json",
         opaque=True,
     )
     generate_from_contents(
-        source,
+        rounded,
         ROOT / "macos" / "Runner" / "Assets.xcassets" / "AppIcon.appiconset" / "Contents.json",
         opaque=False,
     )
-    generate_windows(source)
+    generate_windows(rounded)
 
 
 if __name__ == "__main__":

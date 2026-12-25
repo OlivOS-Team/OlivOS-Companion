@@ -132,17 +132,21 @@ flutter run -d android
 
 ## 应用图标
 
-- 母图：`resource/favoricon.ico`（256×256，OlivOS 图标）。
+- 母图：`resource/favoricon.png`（2048×2048，直角的 OlivOS 脸谱原图）。
+- 生成时按 OlivOS 脸谱网站默认值（百分比模式 36%，100% 为边长一半）切圆角，圆角外透明；iOS 图标保持满幅不透明，由系统裁切圆角（App Store 要求）。
+- 远程版 Android 徽章：`resource/remote_launcher_badge.png`，生成时叠加到 `ic_launcher_remote.png` 左下角。
+- 应用内显示的 OlivOS logo 由内置脸谱算法（`lib/features/instances/olivos_face.dart`，输入 `OlivOS`）现场生成，不使用保存的图片；`assets/branding/olivos.png` 仅作为托盘图标与 Linux 窗口图标资源。
 - 重新生成：
   ```bash
   python tools/generate_icons.py
   ```
 - 输出：
-  - Android：`mipmap-*/ic_launcher.png`（48/72/96/144/192）
+  - Android：`mipmap-*/ic_launcher.png` 与远程版 `ic_launcher_remote.png`（48/72/96/144/192）
   - iOS：`AppIcon.appiconset` 全部尺寸，统一 RGB 无 alpha（App Store 要求）
   - macOS：`AppIcon.appiconset` 16–1024
   - Windows：`windows/runner/resources/app_icon.ico`（16/24/32/48/64/128/256）
-- 依赖 Pillow；1024 尺寸由 256 母图放大，若有更高分辨率母图，替换 `resource/favoricon.ico` 后重跑即可。
+  - 托盘 / Linux 窗口图标：`assets/branding/olivos.png`（256×256）
+- 依赖 Pillow；若有更高分辨率母图，替换 `resource/favoricon.png` 后重跑即可。
 - 修改图标后需重新构建才会反映到安装包；iOS/macOS 需重新打包。
 
 ## 清理
