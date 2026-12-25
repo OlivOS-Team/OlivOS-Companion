@@ -303,6 +303,7 @@ void main() {
 
     expect(find.text('实例一'), findsOneWidget);
     expect(find.text(testBaseUrl), findsNothing);
+    expect(find.byKey(const Key('instance-avatar-one')), findsOneWidget);
   });
 
   testWidgets('开启显示实例地址后卡片显示地址', (tester) async {

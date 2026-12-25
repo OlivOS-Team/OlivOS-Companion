@@ -51,6 +51,7 @@ import '../local/local_reset_credentials_dialog.dart';
 import '../local/local_settings_dialog.dart';
 import '../local/local_source_update_dialog.dart';
 import '../local/local_version_support.dart';
+import 'olivos_face.dart';
 import '../qr/qr_code_dialog.dart';
 import '../qr/qr_image_decoder.dart';
 import '../qr/qr_scanner_page.dart';
@@ -2832,18 +2833,13 @@ class _InstanceCard extends StatelessWidget {
                       builder: (context) {
                         final content = Row(
                           children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              clipBehavior: Clip.antiAlias,
-                              decoration: BoxDecoration(
-                                color: scheme.primaryContainer,
-                                borderRadius: BorderRadius.circular(8),
+                            OlivosFaceAvatar(
+                              key: Key('instance-avatar-${profile.id}'),
+                              seed: olivosFaceSeedForInstance(
+                                profile.name,
+                                profile.baseUrl,
                               ),
-                              child: Image.asset(
-                                'assets/branding/olivos.png',
-                                fit: BoxFit.cover,
-                              ),
+                              size: 44,
                             ),
                             const SizedBox(width: 14),
                             Expanded(
