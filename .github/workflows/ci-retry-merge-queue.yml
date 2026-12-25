@@ -20,7 +20,7 @@ jobs:
     name: Retry merge queue removal
     if: github.event.action == 'destroyed' && github.event.reason != 'merged'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 90
     steps:
       - name: Decide and re-enqueue
         uses: OlivOS-Team/ci-retry@v1
