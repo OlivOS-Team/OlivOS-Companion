@@ -6,6 +6,7 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+  merge_group:
 
 permissions:
   contents: read

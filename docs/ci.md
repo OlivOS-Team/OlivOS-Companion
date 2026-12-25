@@ -25,6 +25,7 @@ Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。arti
 - push tag `v*`
 - pull request
 - 手动 `workflow_dispatch`
+- merge queue（`merge_group`；当前尚未启用，已提前配置触发与重入队 workflow）
 
 同一 ref 的旧运行会被 concurrency 自动取消。
 
@@ -33,12 +34,12 @@ Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。arti
 `.github/workflows/ci-retry.yml` 通过 `workflow_run` 监听 `Build` 完成事件，并使用共享 action
 [`OlivOS-Team/ci-retry@v1`](https://github.com/OlivOS-Team/ci-retry)：
 
-- 只对托管 runner 未分配取消（runner acquisition failure）或 hosted runner 失联导致的 job 失败/取消自动触发重试；真实失败、执行超时、手动取消、并发取消和仍在运行的 job 都不会被重试。
+- 只对托管 runner 未分配取消（runner acquisition failure）、hosted runner 失联或 Artifact 创建超时导致的 job 失败/取消自动触发重试；真实失败、执行超时、手动取消、并发取消和仍在运行的 job 都不会被重试。
 - 重试前会校验源运行对应的提交是否仍然有效：PR head 已更新或 PR 已关闭、push 分支已前进、tag 已指向其他提交时不会重试。
 - 单个失败 job 调用 job rerun，多个失败 job 调用 `rerun-failed-jobs`（包含依赖它们的下游 job）；默认最多尝试 15 次。
-- 仅对 `push`、`pull_request` 触发且 `Build` 结论为 `failure` 或 `cancelled` 的源运行生效；`workflow_dispatch` 不参与自动重试。
+- 仅对 `push`、`pull_request` 以及启用合并队列后的 `merge_group` 触发且 `Build` 结论为 `failure` 或 `cancelled` 的源运行生效；`workflow_dispatch` 不参与自动重试。
 - `ci-retry.yml` 位于默认分支时才能被 `workflow_run` 触发；权限需要 `actions: write`、`checks: read`、`contents: read`、`pull-requests: read`。
-- 当前不使用 GitHub merge queue，因此未配置 GitHub App 凭据。
+- `ci-retry-merge-queue.yml` 提前监听 `merge_group destroyed`，在源 run 完成后才被移出合并队列时复用 `ci-retry@v1` 的 `merge_queue_removed` 模式补判并重新入队；当前仓库尚未启用合并队列，也未配置 `CI_RETRY_APP_CLIENT_ID` 变量与 `CI_RETRY_APP_PRIVATE_KEY` secret，启用前需安装 GitHub App（含 Merge queues write 权限）并补齐凭据，否则重入队会因缺少 token 跳过。
 
 ## Actions artifacts
 
