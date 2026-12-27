@@ -1,3 +1,4 @@
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 /// Set via --dart-define=OLIVOS_REMOTE=true for the Android Remote build.
@@ -26,6 +27,14 @@ bool get systemFileManagerSupported =>
 /// Desktop platforms can run official GitHub Release CLI builds.
 bool get localReleaseAssetsSupported =>
     Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+/// Experimental PyPy source runtime is first-phase supported on Windows x64
+/// and Linux x64 only (see `.zcode/plans/pypy-source-runtime-feasibility-plan.md`).
+bool get localPypySupported {
+  if (Platform.isWindows) return Abi.current() == Abi.windowsX64;
+  if (Platform.isLinux) return Abi.current() == Abi.linuxX64;
+  return false;
+}
 
 bool get androidRemoteBlocked =>
     Platform.isAndroid && (kOlivOSRemoteBuild || !localInstancesSupported);

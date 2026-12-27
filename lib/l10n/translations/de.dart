@@ -577,4 +577,10 @@ const Map<String, String> deStrings = <String, String>{
   '@egg.2': 'Wer Freunde hat, die sein Herz kennen, den kann keine Ferne trennen. Noch 2-mal tippen',
   '@egg.1': 'Der Schwertpass, steil und schroff. Noch 1-mal tippen',
   '@egg.other': 'Noch {remaining}-mal tippen',
+
+  'Runtime version': 'Laufzeitversion',
+  'CPython': 'CPython',
+  'PyPy': 'PyPy',
+  'Managed PyPy {version} (experimental)':
+      'Verwaltetes PyPy {version} (experimentell)',
 };

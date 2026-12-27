@@ -575,4 +575,10 @@ const Map<String, String> eoStrings = <String, String>{
   '@egg.2': 'Se vi havas amikojn, kiuj konas vian koron, distanco ne povas disigi vin. Ankoraŭ 2 tuŝetoj',
   '@egg.1': 'La Glava Pasejo, kruta kaj majesta. Ankoraŭ 1 tuŝeto',
   '@egg.other': '{remaining, plural, one {Ankoraŭ {remaining} tuŝeto} other {Ankoraŭ {remaining} tuŝetoj}}',
+
+  'Runtime version': 'Rultempa versio',
+  'CPython': 'CPython',
+  'PyPy': 'PyPy',
+  'Managed PyPy {version} (experimental)':
+      'Administrata PyPy {version} (eksperimenta)',
 };

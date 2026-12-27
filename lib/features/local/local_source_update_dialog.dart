@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/local_instance_paths.dart';
 import '../../core/platform_capabilities.dart';
 import '../../core/source_channel.dart';
 import '../../core/source_version.dart';
 import '../../data/local_environment.dart';
 import '../../data/local_operation_cancellation.dart';
+import '../../data/pypy_runtime.dart';
 import '../../data/source_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/instance_profile.dart';
@@ -58,6 +60,8 @@ class _LocalSourceUpdateDialogState
   LocalOperationCancellation? _loadCancellation;
   String? _selectedTag;
   String _managedPython = defaultManagedPythonVersion;
+  String _managedPypy = defaultManagedPypyVersion;
+  PythonRuntimeKind _pythonRuntime = PythonRuntimeKind.cpython;
   bool _useSystemPython = false;
   LocalRuntimeMode _runtimeMode = LocalRuntimeMode.source;
 
@@ -67,12 +71,23 @@ class _LocalSourceUpdateDialogState
     _runtimeMode = widget.profile.local?.runtimeMode ?? LocalRuntimeMode.source;
     final pythonSelection = widget.profile.local?.python.trim() ?? '';
     final managedVersion = managedPythonVersion(pythonSelection);
-    if (pythonSelection.isNotEmpty && managedVersion == null) {
+    final managedPypy = managedPypyVersion(pythonSelection);
+    if (pythonSelection.isNotEmpty &&
+        managedVersion == null &&
+        managedPypy == null) {
       _useSystemPython = true;
       _systemPythonController.text = pythonSelection;
+      final config = widget.profile.local;
+      if (config != null && venvUsesPypySync(LocalInstancePaths(config))) {
+        _pythonRuntime = PythonRuntimeKind.pypy;
+      }
     } else if (managedVersion != null &&
         managedPythonVersions.contains(managedVersion)) {
       _managedPython = managedVersion;
+    } else if (managedPypy != null &&
+        managedPypyVersions.contains(managedPypy)) {
+      _pythonRuntime = PythonRuntimeKind.pypy;
+      _managedPypy = managedPypy;
     }
     final initialCatalog = widget.initialCatalog;
     if (initialCatalog != null) {
@@ -185,6 +200,10 @@ class _LocalSourceUpdateDialogState
     return selected;
   }
 
+  String get _managedPythonSelection => _pythonRuntime == PythonRuntimeKind.pypy
+      ? managedPypyTag(_managedPypy)
+      : managedPythonTag(_managedPython);
+
   bool get _pythonChanged {
     if (_runtimeMode == LocalRuntimeMode.release || usesAndroidLocalRuntime) {
       return false;
@@ -192,7 +211,7 @@ class _LocalSourceUpdateDialogState
     final current = widget.profile.local?.python.trim() ?? '';
     final selection = _useSystemPython
         ? _systemPythonController.text.trim()
-        : managedPythonTag(_managedPython);
+        : _managedPythonSelection;
     return selection != current;
   }
 
@@ -216,7 +235,7 @@ class _LocalSourceUpdateDialogState
         ? null
         : (_useSystemPython
               ? _systemPythonController.text.trim()
-              : managedPythonTag(_managedPython));
+              : _managedPythonSelection);
     if (!isRelease &&
         !usesAndroidLocalRuntime &&
         _useSystemPython &&
@@ -482,28 +501,76 @@ class _LocalSourceUpdateDialogState
                         style: theme.textTheme.bodySmall,
                       )
                     else ...[
-                      DropdownButtonFormField<String>(
-                        key: const Key('local-update-python-dropdown'),
-                        initialValue: _managedPython,
+                      DropdownButtonFormField<PythonRuntimeKind>(
+                        key: const Key('local-update-python-runtime-dropdown'),
+                        initialValue: _pythonRuntime,
                         isExpanded: true,
                         style: theme.textTheme.bodyLarge,
                         decoration: InputDecoration(
                           labelText: l10n.localPythonLabel,
                         ),
                         items: [
-                          for (final version in managedPythonVersions)
+                          DropdownMenuItem(
+                            value: PythonRuntimeKind.cpython,
+                            child: Text(l10n.localPythonRuntimeCpython),
+                          ),
+                          if (localPypySupported ||
+                              _pythonRuntime == PythonRuntimeKind.pypy)
                             DropdownMenuItem(
-                              value: version,
-                              child: Text(l10n.localManagedPython(version)),
+                              value: PythonRuntimeKind.pypy,
+                              child: Text(l10n.localPythonRuntimePypy),
                             ),
                         ],
                         onChanged: _updating || _useSystemPython
                             ? null
                             : (value) {
-                                if (value != null) {
-                                  setState(() => _managedPython = value);
-                                }
+                                if (value == null) return;
+                                setState(() => _pythonRuntime = value);
                               },
+                      ),
+                      const SizedBox(height: 8),
+                      KeyedSubtree(
+                        key: const Key('local-update-python-dropdown'),
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey(
+                            'local-update-python-version-${_pythonRuntime.name}',
+                          ),
+                          initialValue: _pythonRuntime == PythonRuntimeKind.pypy
+                              ? _managedPypy
+                              : _managedPython,
+                          isExpanded: true,
+                          style: theme.textTheme.bodyLarge,
+                          decoration: InputDecoration(
+                            labelText: l10n.localRuntimeVersionLabel,
+                          ),
+                          items: [
+                            if (_pythonRuntime == PythonRuntimeKind.pypy)
+                              for (final version in managedPypyVersions)
+                                DropdownMenuItem(
+                                  value: version,
+                                  child: Text(l10n.localManagedPypy(version)),
+                                )
+                            else
+                              for (final version in managedPythonVersions)
+                                DropdownMenuItem(
+                                  value: version,
+                                  child: Text(l10n.localManagedPython(version)),
+                                ),
+                          ],
+                          onChanged: _updating || _useSystemPython
+                              ? null
+                              : (value) {
+                                  if (value == null) return;
+                                  setState(() {
+                                    if (_pythonRuntime ==
+                                        PythonRuntimeKind.pypy) {
+                                      _managedPypy = value;
+                                    } else {
+                                      _managedPython = value;
+                                    }
+                                  });
+                                },
+                        ),
                       ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,

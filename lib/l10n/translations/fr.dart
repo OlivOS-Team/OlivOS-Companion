@@ -583,4 +583,9 @@ const Map<String, String> frStrings = <String, String>{
   '@egg.2': 'Si vous avez des amis qui connaissent votre cœur, la distance ne peut vous séparer. Encore 2 appuis',
   '@egg.1': 'Le col de l\'Épée, escarpé et abrupt. Encore 1 appui',
   '@egg.other': 'Encore {remaining} appuis',
+
+  'Runtime version': 'Version du runtime',
+  'CPython': 'CPython',
+  'PyPy': 'PyPy',
+  'Managed PyPy {version} (experimental)': 'PyPy {version} géré (expérimental)',
 };

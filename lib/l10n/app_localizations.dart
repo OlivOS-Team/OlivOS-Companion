@@ -598,9 +598,17 @@ class AppLocalizations {
   );
   String get localRetry => _t('重试', 'Retry');
   String get localPythonLabel => _t('Python 运行时', 'Python runtime');
+  String get localRuntimeVersionLabel => _t('运行时版本', 'Runtime version');
+  String get localPythonRuntimeCpython => _t('CPython', 'CPython');
+  String get localPythonRuntimePypy => _t('PyPy', 'PyPy');
   String localManagedPython(String version) => _t(
     '托管 Python {version}',
     'Managed Python {version}',
+    {'version': version},
+  );
+  String localManagedPypy(String version) => _t(
+    '托管 PyPy {version}（实验性）',
+    'Managed PyPy {version} (experimental)',
     {'version': version},
   );
   String get localUseSystemPython => _t('使用系统 Python', 'Use system Python');

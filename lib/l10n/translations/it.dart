@@ -577,4 +577,10 @@ const Map<String, String> itStrings = <String, String>{
   '@egg.2': 'Se hai amici che conoscono il tuo cuore, la distanza non può separarti da loro. Mancano 2 tocchi',
   '@egg.1': 'Il Passo della Spada, ripido e impervio. Manca 1 tocco',
   '@egg.other': '{remaining, plural, one {Manca {remaining} tocco} other {Mancano {remaining} tocchi}}',
+
+  'Runtime version': 'Versione del runtime',
+  'CPython': 'CPython',
+  'PyPy': 'PyPy',
+  'Managed PyPy {version} (experimental)':
+      'PyPy {version} gestito (sperimentale)',
 };

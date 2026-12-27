@@ -574,4 +574,10 @@ const Map<String, String> ruStrings = <String, String>{
   '@egg.2': 'Если есть друзья, знающие ваше сердце, расстояние не разлучит вас. Осталось 2 нажатия',
   '@egg.1': 'Крут и неприступен перевал Цзяньгэ. Осталось 1 нажатие',
   '@egg.other': '{remaining, plural, one {Осталось {remaining} нажатие} few {Осталось {remaining} нажатия} many {Осталось {remaining} нажатий} other {Осталось {remaining} нажатия}}',
+
+  'Runtime version': 'Версия среды выполнения',
+  'CPython': 'CPython',
+  'PyPy': 'PyPy',
+  'Managed PyPy {version} (experimental)':
+      'Управляемый PyPy {version} (экспериментально)',
 };

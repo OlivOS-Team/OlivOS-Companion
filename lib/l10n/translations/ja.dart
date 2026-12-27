@@ -579,4 +579,9 @@ const Map<String, String> jaStrings = <String, String>{
   '@egg.2': '心を知る友がいれば、距離は二人を引き離せない。あと 2 回',
   '@egg.1': '剣閣は険しく切り立っている。あと 1 回',
   '@egg.other': 'あと {remaining} 回',
+
+  'Runtime version': 'ランタイムバージョン',
+  'CPython': 'CPython',
+  'PyPy': 'PyPy',
+  'Managed PyPy {version} (experimental)': '管理 PyPy {version}（実験的）',
 };

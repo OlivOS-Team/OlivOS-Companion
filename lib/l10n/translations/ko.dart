@@ -579,4 +579,9 @@ const Map<String, String> koStrings = <String, String>{
   '@egg.2': '마음을 아는 친구가 있다면 거리는 둘을 갈라놓을 수 없습니다. 2번 남았습니다',
   '@egg.1': '검각은 험준하고 가파릅니다. 1번 남았습니다',
   '@egg.other': '{remaining}번 남았습니다',
+
+  'Runtime version': '런타임 버전',
+  'CPython': 'CPython',
+  'PyPy': 'PyPy',
+  'Managed PyPy {version} (experimental)': '관리형 PyPy {version} (실험적)',
 };

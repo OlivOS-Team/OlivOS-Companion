@@ -123,6 +123,8 @@ class _LocalInstanceCreateDialogState
   String? _selectedTag;
   int _versionFieldGeneration = 0;
   String _managedPython = defaultManagedPythonVersion;
+  String _managedPypy = defaultManagedPypyVersion;
+  PythonRuntimeKind _pythonRuntime = PythonRuntimeKind.cpython;
   bool _useSystemPython = false;
   LocalRuntimeMode _runtimeMode = LocalRuntimeMode.source;
   String _defaultInstanceDir = '';
@@ -295,7 +297,9 @@ class _LocalInstanceCreateDialogState
         ? ''
         : (_useSystemPython
               ? _systemPythonController.text.trim()
-              : 'managed:$_managedPython');
+              : (_pythonRuntime == PythonRuntimeKind.pypy
+                    ? managedPypyTag(_managedPypy)
+                    : managedPythonTag(_managedPython)));
     if (!isRelease && pythonSelection.isEmpty) {
       setState(() => _error = l10n.localSystemPythonPath);
       return;
@@ -434,26 +438,72 @@ class _LocalInstanceCreateDialogState
                   style: theme.textTheme.bodySmall,
                 )
               else ...[
-                DropdownButtonFormField<String>(
-                  key: const Key('local-python-dropdown'),
-                  initialValue: _managedPython,
+                DropdownButtonFormField<PythonRuntimeKind>(
+                  key: const Key('local-python-runtime-dropdown'),
+                  initialValue: _pythonRuntime,
                   isExpanded: true,
                   style: theme.textTheme.bodyLarge,
                   decoration: InputDecoration(labelText: l10n.localPythonLabel),
                   items: [
-                    for (final version in managedPythonVersions)
+                    DropdownMenuItem(
+                      value: PythonRuntimeKind.cpython,
+                      child: Text(l10n.localPythonRuntimeCpython),
+                    ),
+                    if (localPypySupported)
                       DropdownMenuItem(
-                        value: version,
-                        child: Text(l10n.localManagedPython(version)),
+                        value: PythonRuntimeKind.pypy,
+                        child: Text(l10n.localPythonRuntimePypy),
                       ),
                   ],
                   onChanged: _creating || _useSystemPython
                       ? null
                       : (value) {
-                          if (value != null) {
-                            setState(() => _managedPython = value);
-                          }
+                          if (value == null) return;
+                          setState(() => _pythonRuntime = value);
                         },
+                ),
+                const SizedBox(height: 8),
+                KeyedSubtree(
+                  key: const Key('local-python-dropdown'),
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey(
+                      'local-python-version-${_pythonRuntime.name}',
+                    ),
+                    initialValue: _pythonRuntime == PythonRuntimeKind.pypy
+                        ? _managedPypy
+                        : _managedPython,
+                    isExpanded: true,
+                    style: theme.textTheme.bodyLarge,
+                    decoration: InputDecoration(
+                      labelText: l10n.localRuntimeVersionLabel,
+                    ),
+                    items: [
+                      if (_pythonRuntime == PythonRuntimeKind.pypy)
+                        for (final version in managedPypyVersions)
+                          DropdownMenuItem(
+                            value: version,
+                            child: Text(l10n.localManagedPypy(version)),
+                          )
+                      else
+                        for (final version in managedPythonVersions)
+                          DropdownMenuItem(
+                            value: version,
+                            child: Text(l10n.localManagedPython(version)),
+                          ),
+                    ],
+                    onChanged: _creating || _useSystemPython
+                        ? null
+                        : (value) {
+                            if (value == null) return;
+                            setState(() {
+                              if (_pythonRuntime == PythonRuntimeKind.pypy) {
+                                _managedPypy = value;
+                              } else {
+                                _managedPython = value;
+                              }
+                            });
+                          },
+                  ),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

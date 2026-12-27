@@ -218,6 +218,35 @@ void main() {
     await tester.tap(find.text('源码').last);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('local-python-dropdown')), findsOneWidget);
+    final runtimeDropdown = find.byKey(
+      const Key('local-python-runtime-dropdown'),
+    );
+    expect(runtimeDropdown, findsOneWidget);
+    expect(
+      tester.getTopLeft(runtimeDropdown).dy,
+      greaterThan(tester.getTopLeft(modeDropdown).dy),
+    );
+    expect(
+      tester.getTopLeft(runtimeDropdown).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const Key('local-python-dropdown'))).dy,
+      ),
+    );
+    await tester.ensureVisible(runtimeDropdown);
+    await tester.tap(runtimeDropdown);
+    await tester.pumpAndSettle();
+    expect(find.text('CPython'), findsWidgets);
+    expect(find.text('PyPy'), findsWidgets);
+    await tester.tap(find.text('PyPy').last);
+    await tester.pumpAndSettle();
+    expect(find.text('托管 PyPy 7.3.23（实验性）'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('local-python-dropdown')));
+    await tester.tap(find.byKey(const Key('local-python-dropdown')));
+    await tester.pumpAndSettle();
+    expect(find.text('托管 PyPy 7.3.23（实验性）'), findsWidgets);
+    expect(find.text('托管 Python 3.11'), findsNothing);
+    await tester.tap(find.text('托管 PyPy 7.3.23（实验性）').last);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('Android 完整版创建对话框目录字段只读且无选择或重置按钮', (tester) async {
@@ -326,6 +355,10 @@ void main() {
     expect(pickerCalls, 0);
     expect(find.byKey(const Key('local-runtime-mode-dropdown')), findsNothing);
     expect(find.byKey(const Key('local-python-dropdown')), findsNothing);
+    expect(
+      find.byKey(const Key('local-python-runtime-dropdown')),
+      findsNothing,
+    );
     expect(find.textContaining('Android 完整版使用应用内置的 Python'), findsOneWidget);
   });
 

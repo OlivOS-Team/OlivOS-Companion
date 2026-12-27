@@ -581,4 +581,10 @@ const Map<String, String> esStrings = <String, String>{
   '@egg.2': 'Si tienes amigos que conocen tu corazón, la distancia no puede separarte de ellos. Faltan 2 toques',
   '@egg.1': 'El Paso de la Espada, empinado y escarpado. Falta 1 toque',
   '@egg.other': '{remaining, plural, one {Falta {remaining} toque} other {Faltan {remaining} toques}}',
+
+  'Runtime version': 'Versión del entorno de ejecución',
+  'CPython': 'CPython',
+  'PyPy': 'PyPy',
+  'Managed PyPy {version} (experimental)':
+      'PyPy {version} gestionado (experimental)',
 };

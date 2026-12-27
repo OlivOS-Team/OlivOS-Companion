@@ -588,4 +588,61 @@ void main() {
     expect(find.textContaining('获取版本列表超时'), findsNothing);
     expect(find.text('1.0.8'), findsWidgets);
   });
+
+  testWidgets('PyPy 实例打开切换弹窗时显示 PyPy 运行时与唯一版本并可切回 CPython', (tester) async {
+    const profile = InstanceProfile(
+      id: 'pypy-1',
+      name: 'pypy',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: '1.0.8',
+        sourceDir: '/sources/1.0.8',
+        instanceDir: '/inst',
+        port: 20480,
+        python: 'pypy:7.3.23',
+      ),
+    );
+    await _pumpUpdateDialog(
+      tester,
+      profile: profile,
+      repository: _rollingRepository(headSha: _shaA),
+    );
+
+    expect(tester.takeException(), isNull);
+    final runtimeDropdown = find.byKey(
+      const Key('local-update-python-runtime-dropdown'),
+    );
+    expect(runtimeDropdown, findsOneWidget);
+    expect(
+      find.descendant(of: runtimeDropdown, matching: find.text('PyPy')),
+      findsOneWidget,
+    );
+    final versionDropdown = find.byKey(
+      const Key('local-update-python-dropdown'),
+    );
+    expect(
+      find.descendant(
+        of: versionDropdown,
+        matching: find.text('托管 PyPy 7.3.23（实验性）'),
+      ),
+      findsOneWidget,
+    );
+    final updateButton = find.widgetWithText(FilledButton, '更新');
+    expect(tester.widget<FilledButton>(updateButton).onPressed, isNotNull);
+
+    await tester.ensureVisible(runtimeDropdown);
+    await tester.tap(runtimeDropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CPython').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: versionDropdown,
+        matching: find.text('托管 Python 3.11'),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.widget<FilledButton>(updateButton).onPressed, isNotNull);
+  });
 }
