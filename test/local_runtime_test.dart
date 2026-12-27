@@ -1404,4 +1404,320 @@ extend = ["lxml"]
     );
     expect(File(p.join(compatDir, 'pyjson5.py')).existsSync(), isTrue);
   });
+
+  test('切换托管 CPython 版本时删除并重建不匹配的 venv', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-venv-switch-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp, python: 'managed:3.11');
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    await File(p.join(paths.config.sourceDir, 'pyproject.toml'))
+        .writeAsString('test');
+    final concretePython = File(
+      p.join(
+        directories.runtimes.path,
+        'python',
+        'python-3.11.18',
+        'bin',
+        'python3',
+      ),
+    );
+    await concretePython.parent.create(recursive: true);
+    await concretePython.create(recursive: true);
+    // 遗留的 3.15.3 venv（home 被改到 3.11.18 但 version_info 仍是 3.15.3）。
+    await File(venvPython).create(recursive: true);
+    await File(p.join(paths.venvDirectory, 'stale.txt')).writeAsString('old');
+    final venvConfig = File(p.join(paths.venvDirectory, 'pyvenv.cfg'));
+    await venvConfig.writeAsString(
+      'home = ${p.join(directories.runtimes.path, 'python', 'python-3.15.3')}\n'
+      'implementation = CPython\n'
+      'version_info = 3.15.3\n'
+      'python-version = 3.15\n'
+      'include-system-site-packages = false\n',
+    );
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      uvExecutableOverride: '/fake/uv',
+      executor: (command) async {
+        commands.add(command);
+        if (command.arguments.first == 'venv') {
+          await Directory(venvPython).parent.create(recursive: true);
+          await File(venvPython).create(recursive: true);
+          await venvConfig.writeAsString(
+            'home = ${p.dirname(concretePython.path)}\n'
+            'implementation = CPython\n'
+            'version_info = 3.11.18\n'
+            'python-version = 3.11\n'
+            'include-system-site-packages = false\n',
+          );
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    expect(commands.first.arguments, [
+      'venv',
+      '--python',
+      concretePython.path,
+      paths.venvDirectory,
+    ]);
+    expect(
+      File(p.join(paths.venvDirectory, 'stale.txt')).existsSync(),
+      isFalse,
+    );
+    expect(await venvConfig.readAsString(), contains('version_info = 3.11.18'));
+    expect(commands.last.arguments.first, 'pip');
+    final marker = jsonDecode(
+      await File(p.join(paths.venvDirectory, '.deps.json')).readAsString(),
+    ) as Map;
+    expect(marker['implementation'], 'CPython');
+    expect(marker['pythonSelection'], 'managed:3.11');
+
+    final commandCount = commands.length;
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+    expect(commands.length, commandCount);
+  });
+
+  test('已有 venv 来自 PyPy 而目标为托管 CPython 时重建', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-venv-pypy-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp, python: 'managed:3.11');
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    await File(p.join(paths.config.sourceDir, 'pyproject.toml'))
+        .writeAsString('test');
+    final concretePython = File(
+      p.join(
+        directories.runtimes.path,
+        'python',
+        'python-3.11.18',
+        'bin',
+        'python3',
+      ),
+    );
+    await concretePython.parent.create(recursive: true);
+    await concretePython.create(recursive: true);
+    await File(venvPython).create(recursive: true);
+    final venvConfig = File(p.join(paths.venvDirectory, 'pyvenv.cfg'));
+    await venvConfig.writeAsString(
+      'home = ${p.join(directories.runtimes.path, 'pypy', 'pypy-7.3.23')}\n'
+      'implementation = PyPy\n'
+      'version_info = 3.11.15\n'
+      'python-version = 3.11\n',
+    );
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      uvExecutableOverride: '/fake/uv',
+      executor: (command) async {
+        commands.add(command);
+        if (command.arguments.first == 'venv') {
+          await Directory(venvPython).parent.create(recursive: true);
+          await File(venvPython).create(recursive: true);
+          await venvConfig.writeAsString(
+            'home = ${p.dirname(concretePython.path)}\n'
+            'implementation = CPython\n'
+            'version_info = 3.11.18\n'
+            'python-version = 3.11\n',
+          );
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    expect(commands.first.arguments, [
+      'venv',
+      '--python',
+      concretePython.path,
+      paths.venvDirectory,
+    ]);
+    expect(
+      await venvConfig.readAsString(),
+      contains('implementation = CPython'),
+    );
+  });
+
+  test('从托管 Python 切换到系统 Python 时重建 venv', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-venv-system-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final paths = pathsFor(temp, python: '/usr/bin/python3.11');
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await Directory(paths.config.sourceDir).create(recursive: true);
+    await File(p.join(paths.config.sourceDir, 'pyproject.toml'))
+        .writeAsString('test');
+    await File(venvPython).create(recursive: true);
+    final venvConfig = File(p.join(paths.venvDirectory, 'pyvenv.cfg'));
+    await venvConfig.writeAsString(
+      'home = ${p.join(directories.runtimes.path, 'python', 'python-3.11.18')}\n'
+      'implementation = CPython\n'
+      'version_info = 3.11.18\n'
+      'python-version = 3.11\n',
+    );
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      uvExecutableOverride: '/fake/uv',
+      executor: (command) async {
+        commands.add(command);
+        if (command.arguments.first == 'venv') {
+          await Directory(venvPython).parent.create(recursive: true);
+          await File(venvPython).create(recursive: true);
+          await venvConfig.writeAsString(
+            'home = /usr/bin\n'
+            'implementation = CPython\n'
+            'version_info = 3.11.18\n'
+            'python-version = 3.11\n',
+          );
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    expect(commands.first.arguments, [
+      'venv',
+      '--python',
+      '/usr/bin/python3.11',
+      paths.venvDirectory,
+    ]);
+    expect(await venvConfig.readAsString(), contains('home = /usr/bin\n'));
+  });
+
+  test('选择托管 PyPy 而已有 venv 来自 CPython 时重建', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-venv-topy-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final sourceDir = p.join(temp.path, 'sources', '1.0.8');
+    await Directory(sourceDir).create(recursive: true);
+    await File(p.join(sourceDir, 'pyproject.toml')).writeAsString('test');
+    final paths = LocalInstancePaths(
+      LocalInstanceConfig(
+        tag: '1.0.8',
+        sourceDir: sourceDir,
+        instanceDir: p.join(temp.path, 'instances', 'local-1'),
+        port: 20480,
+        python: 'pypy:7.3.23',
+      ),
+    );
+    final venvPython = paths.pythonExecutable(isWindows: true);
+    await File(venvPython).parent.create(recursive: true);
+    await File(venvPython).create(recursive: true);
+    final venvConfig = File(p.join(paths.venvDirectory, 'pyvenv.cfg'));
+    await venvConfig.writeAsString(
+      'home = C:\\Python311\n'
+      'implementation = CPython\n'
+      'version_info = 3.11.18\n'
+      'python-version = 3.11\n',
+    );
+    final compatBytes = buildZip({'pyjson5.py': utf8.encode('shim')});
+    const wheelName = 'gevent-26.9.0-pp311-pypy311_pp73-win_amd64.whl';
+    final wheelBytes = [7, 8, 9];
+    final wheelhouseBytes = buildZip({'windows-x64/$wheelName': wheelBytes});
+    final runtimeBytes = buildZip({
+      'pypy3.11-v7.3.23-win64/python.exe': [1, 2, 3],
+    });
+    final manifest = PypyManifest.fromJson(
+      buildPypyManifestJson(
+        runtimeBytes: runtimeBytes,
+        compatBytes: compatBytes,
+        wheelhouseBytes: wheelhouseBytes,
+        platformKey: 'windows-x64',
+        topDir: 'pypy3.11-v7.3.23-win64',
+        python: 'python.exe',
+        wheelName: wheelName,
+        wheelBytes: wheelBytes,
+      ),
+    );
+    final requests = <Uri>[];
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: true,
+      isMacOS: false,
+      abi: Abi.windowsX64,
+      uvExecutableOverride: '/fake/uv',
+      clientProvider: (_) async => MockClient((request) async {
+        requests.add(request.url);
+        if (request.url.host == 'downloads.python.org') {
+          return http.Response.bytes(runtimeBytes, 200);
+        }
+        if (request.url.host == 'github.com') {
+          return http.Response.bytes(wheelhouseBytes, 200);
+        }
+        return http.Response('not found', 404);
+      }),
+      pypyManifestLoader: () async => manifest,
+      pypyAssetLoader: (_) async => compatBytes,
+      executor: (command) async {
+        commands.add(command);
+        if (command.arguments.first == 'venv') {
+          await Directory(venvPython).parent.create(recursive: true);
+          await File(venvPython).create(recursive: true);
+          await venvConfig.writeAsString(
+            'home = ${p.join(directories.runtimes.path, 'pypy', 'pypy-7.3.23-windows-x64')}\n'
+            'implementation = PyPy\n'
+            'version_info = 3.11.15\n'
+            'python-version = 3.11\n',
+          );
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    final venvCommand = commands.firstWhere(
+      (command) => command.arguments.first == 'venv',
+    );
+    expect(venvCommand.arguments, [
+      'venv',
+      '--python',
+      p.join(
+        directories.runtimes.path,
+        'pypy',
+        'pypy-7.3.23-windows-x64',
+        'python.exe',
+      ),
+      paths.venvDirectory,
+    ]);
+    expect(await venvConfig.readAsString(), contains('implementation = PyPy'));
+    expect(requests.map((uri) => uri.host).toList()..sort(), [
+      'downloads.python.org',
+      'github.com',
+    ]);
+  });
 }

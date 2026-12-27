@@ -110,7 +110,7 @@ class LocalRuntimeManager {
         : config.python.trim();
     final managedVersion = managedPythonVersion(selection);
     final requestedPypyVersion = managedPypyVersion(selection);
-    final venvExists = await File(venvPython).exists();
+    var venvExists = await File(venvPython).exists();
     final sourceExtras = dependencyExtrasForSource(
       sourceDir: config.sourceDir,
       isWindows: _isWindows,
@@ -132,7 +132,22 @@ class LocalRuntimeManager {
       }
       pypyPlatform = _resolvePypyPlatformKey();
       isPypy = true;
-    } else if (venvExists && await venvUsesPypy(paths)) {
+    }
+    if (venvExists &&
+        await _venvMismatchesSelection(
+          paths: paths,
+          directories: directories,
+          selection: selection,
+          managedVersion: managedVersion,
+          requestedPypyVersion: requestedPypyVersion,
+          pypyManifest: pypyManifest,
+        )) {
+      await _removeVenvDirectory(paths);
+      venvExists = false;
+    }
+    if (requestedPypyVersion == null &&
+        venvExists &&
+        await venvUsesPypy(paths)) {
       pypyManifest = await _loadPypyManifest();
       pypyPlatform = _resolvePypyPlatformKey();
       isPypy = true;
@@ -753,10 +768,132 @@ class LocalRuntimeManager {
             decoded['compatHash'] == pypyManifest.compat.sha256 &&
             decoded['wheelhouseArchiveHash'] == pypyManifest.wheelhouse.sha256;
       }
-      return decoded['implementation'] != 'PyPy';
+      if (decoded['implementation'] == 'PyPy') return false;
+      final recordedSelection = decoded['pythonSelection'];
+      if (recordedSelection is String &&
+          pythonSelection != null &&
+          recordedSelection != pythonSelection) {
+        return false;
+      }
+      return true;
     } catch (_) {
       return false;
     }
+  }
+
+  /// Whether the existing venv was created for a different interpreter than
+  /// the currently selected [selection].
+  ///
+  /// Reusing a venv across CPython versions (or across CPython and PyPy) leaves
+  /// a mismatched launcher and `pyvenv.cfg` behind. On Windows that breaks
+  /// multiprocessing handle inheritance: spawned workers receive invalid queue
+  /// semaphore handles and fail with `queue.Full` / WinError 5. This also
+  /// covers switching between managed and system interpreters.
+  Future<bool> _venvMismatchesSelection({
+    required LocalInstancePaths paths,
+    required LocalDirectories directories,
+    required String selection,
+    required String? managedVersion,
+    required String? requestedPypyVersion,
+    PypyManifest? pypyManifest,
+  }) async {
+    final configFile = File(p.join(paths.venvDirectory, 'pyvenv.cfg'));
+    if (!await configFile.exists()) return false;
+    final Map<String, String> parsed;
+    try {
+      parsed = _parsePyvenvConfig(await configFile.readAsString());
+    } catch (_) {
+      return false;
+    }
+    final implementation = (parsed['implementation'] ?? '')
+        .trim()
+        .toLowerCase();
+    final isPypyVenv = implementation == 'pypy';
+    final venvVersion =
+        _majorMinor(parsed['version_info']) ??
+        _majorMinor(parsed['version']) ??
+        _majorMinor(parsed['python-version']);
+    if (requestedPypyVersion != null) {
+      if (!isPypyVenv) return true;
+      final target = _majorMinor(pypyManifest?.pythonVersion);
+      if (venvVersion != null && target != null && venvVersion != target) {
+        return true;
+      }
+      return false;
+    }
+    if (managedVersion != null) {
+      if (isPypyVenv) return true;
+      final target = managedVersion.trim();
+      if (venvVersion != null && venvVersion != target) return true;
+      return false;
+    }
+    // 系统解释器选择：保留由已有 venv 的 pyvenv.cfg 识别系统 PyPy 的行为；
+    // 其它系统解释器不能复用托管 CPython 环境的 venv，也不应跨不同系统
+    // 解释器目录复用。
+    if (isPypyVenv) return false;
+    final home = parsed['home']?.trim();
+    if (home == null || home.isEmpty) return false;
+    final managedPythonRoot = p.join(directories.runtimes.path, 'python');
+    if (_isWithinDirectory(managedPythonRoot, home)) return true;
+    final trimmedSelection = selection.trim();
+    if (p.isAbsolute(trimmedSelection)) {
+      final expectedHome = p.dirname(trimmedSelection);
+      if (!_isSamePath(expectedHome, home)) return true;
+    }
+    return false;
+  }
+
+  Future<void> _removeVenvDirectory(LocalInstancePaths paths) async {
+    final directory = Directory(paths.venvDirectory);
+    if (!await directory.exists()) return;
+    try {
+      await directory.delete(recursive: true);
+    } on FileSystemException catch (error) {
+      throw LocalRuntimeException(
+        'Python environment does not match the selected interpreter and could '
+        'not be removed: ${error.message}',
+      );
+    }
+  }
+
+  Map<String, String> _parsePyvenvConfig(String content) {
+    final result = <String, String>{};
+    for (final line in const LineSplitter().convert(content)) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
+      final index = trimmed.indexOf('=');
+      if (index <= 0) continue;
+      result[trimmed.substring(0, index).trim().toLowerCase()] = trimmed
+          .substring(index + 1)
+          .trim();
+    }
+    return result;
+  }
+
+  String? _majorMinor(String? value) {
+    if (value == null) return null;
+    final match = RegExp(r'^(\d+\.\d+)').firstMatch(value.trim());
+    return match?.group(1);
+  }
+
+  bool _isWithinDirectory(String root, String path) {
+    final normalizedRoot = p.normalize(root);
+    final normalizedPath = p.normalize(path);
+    if (_isWindows) {
+      return p.isWithin(
+        normalizedRoot.toLowerCase(),
+        normalizedPath.toLowerCase(),
+      );
+    }
+    return p.isWithin(normalizedRoot, normalizedPath);
+  }
+
+  bool _isSamePath(String first, String second) {
+    final left = p.normalize(first);
+    final right = p.normalize(second);
+    return _isWindows
+        ? left.toLowerCase() == right.toLowerCase()
+        : left == right;
   }
 
   /// Locates a concrete managed CPython installation for [version] under the
@@ -1414,6 +1551,11 @@ class LocalRuntimeManager {
         'manifestVersion': pypyManifest.versionLabel,
         'compatHash': pypyManifest.compat.sha256,
         'wheelhouseArchiveHash': pypyManifest.wheelhouse.sha256,
+      });
+    } else {
+      marker.addAll(<String, Object?>{
+        'implementation': 'CPython',
+        'pythonSelection': pythonSelection ?? config.python,
       });
     }
     await markerFile.writeAsString(jsonEncode(marker), flush: true);
