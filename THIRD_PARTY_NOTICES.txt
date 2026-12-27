@@ -1,8 +1,8 @@
 OlivOS Companion — Third-Party Notices
 OlivOS Companion — 第三方组件声明
 
-Last updated: 2026-12-23
-最后更新：2026-12-23
+Last updated: 2026-12-27
+最后更新：2026-12-27
 
 OlivOS Companion is licensed under AGPL-3.0-only (see LICENSE). This file
 lists native, build-time, and runtime third-party components that are not
@@ -188,6 +188,46 @@ AppImage 在可用时于 usr/share/doc/olivos-companion/third-party/ 下附带�
     Debian copyright files or the upstream project licenses.
     由 tools/package_linux.sh 复制的其他共享库 — 见所附 Debian copyright
     文件或上游项目许可证。
+
+
+================================================================================
+PyPy experimental runtime (desktop local instances)
+PyPy 实验性运行时（桌面本地实例）
+================================================================================
+
+Windows x64 / Linux x64 source-mode local instances may opt into the
+experimental PyPy 7.3.23 (Python 3.11.15, pp73) runtime. The PyPy runtime
+itself is downloaded from downloads.python.org at deploy time; compatibility
+shims are bundled in the app, and prebuilt dependency wheels are downloaded
+from the matching Companion Release wheelhouse archive.
+
+Windows x64 / Linux x64 源码模式本地实例可选 PyPy 7.3.23（Python 3.11.15，
+pp73）实验性运行时。PyPy 运行时在部署时从 downloads.python.org 下载；兼容
+垫片随应用内置；预编译依赖轮子从对应版本的 Companion Release 的 wheelhouse
+压缩包下载。
+
+Bundled compatibility shims (assets/pypy/compat.zip, written for OlivOS
+Companion, AGPL-3.0-only):
+内置兼容垫片（assets/pypy/compat.zip，为 OlivOS Companion 编写，AGPL-3.0-only）：
+  - pyjson5 wrapper (backed by json5)
+  - Windows shims: winsound, pythoncom, win32com, win32api, win32con,
+    win32security, win32pipe, win32file, pywintypes (ctypes-backed)
+
+Dependencies installed for PyPy local instances:
+为 PyPy 本地实例安装的依赖：
+  - PyPy 7.3.23 runtime — MIT — https://pypy.org/
+  - gevent: MIT — https://pypi.org/project/gevent/
+  - psutil: BSD-3-Clause — https://pypi.org/project/psutil/
+  - brotli: MIT — https://pypi.org/project/brotli/
+  - regex: Apache-2.0 AND CNRI-Python — https://pypi.org/project/regex/
+  - json5: Apache-2.0 — https://pypi.org/project/json5/
+  - bottle: MIT — https://pypi.org/project/bottle/
+  - proxy-tools: MIT — https://pypi.org/project/proxy-tools/
+  - pywebview: BSD-3-Clause — https://pypi.org/project/pywebview/
+  - Other Python packages installed into local instances by OlivOS / uv /
+    the PyPy manifest are governed by their respective PyPI license metadata.
+  - 由 OlivOS / uv / PyPy manifest 安装到本地实例的其他 Python 包适用各自在
+    PyPI 上的许可证元数据。
 
 ================================================================================
 Runtime-downloaded components (desktop local instances)
