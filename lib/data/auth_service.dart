@@ -37,11 +37,14 @@ class AuthService {
   ///
   /// This endpoint intentionally does not require a token; failures are
   /// non-fatal because the cached version is only decorative.
-  Future<OlivOSVersion?> fetchVersion({required String baseUrl}) async {
+  Future<OlivOSVersion?> fetchVersion({
+    required String baseUrl,
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
     try {
       final response = await _client
           .get(Uri.parse('$baseUrl/api/health'))
-          .timeout(const Duration(seconds: 5));
+          .timeout(timeout);
       if (response.statusCode != 200) return null;
 
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));

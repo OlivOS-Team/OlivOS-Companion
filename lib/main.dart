@@ -110,9 +110,25 @@ class _OlivOSCompanionAppState extends ConsumerState<OlivOSCompanionApp> {
       exitApp: _forceExit,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _setupTray();
+      unawaited(_setupTrayAndRefreshVersions());
       unawaited(_maybeCheckAppUpdate());
     });
+  }
+
+  Future<void> _setupTrayAndRefreshVersions() async {
+    try {
+      await _setupTray();
+    } catch (_) {
+      // Version refresh should still run if tray setup fails.
+    }
+    if (!mounted) return;
+    try {
+      await ref.read(instancesProvider.future);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    ref.read(instancesProvider.notifier).scheduleAllVersionRefresh();
   }
 
   Future<void> _maybeCheckAppUpdate() async {

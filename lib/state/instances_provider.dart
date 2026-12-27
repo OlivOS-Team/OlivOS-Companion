@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,11 +8,18 @@ import '../core/local_instance_paths.dart';
 import '../core/url_utils.dart';
 import '../data/config_transfer.dart';
 import '../data/instance_store.dart';
+import '../data/instance_version_service.dart';
 import '../data/local_instance_runtime.dart';
 import '../models/instance_profile.dart';
 import 'local_webui_config_provider.dart';
 
 final instanceStoreProvider = Provider<InstanceStore>((ref) => InstanceStore());
+
+/// Fetches OlivOS version metadata for remote instances over `/api/health`
+/// and for local instances without network access.
+final instanceVersionFetcherProvider = Provider<InstanceVersionFetcher>(
+  (ref) => InstanceVersionFetcher(),
+);
 
 final instancesProvider =
     AsyncNotifierProvider<InstancesNotifier, List<InstanceProfile>>(
@@ -22,6 +30,11 @@ String _profilesSignature(List<InstanceProfile> profiles) =>
     jsonEncode(profiles.map((profile) => profile.toJson()).toList());
 
 class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
+  static const _maxConcurrentVersionRefreshes = 4;
+
+  final Set<String> _versionRefreshInFlight = <String>{};
+  Future<void> _versionWriteQueue = Future<void>.value();
+
   @override
   Future<List<InstanceProfile>> build() async {
     final store = ref.read(instanceStoreProvider);
@@ -60,6 +73,7 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
       await store.savePassword(profile.id, password);
     }
     state = AsyncData(updated);
+    scheduleVersionRefresh(<InstanceProfile>[profile]);
   }
 
   Future<void> updateProfile({
@@ -96,6 +110,7 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
       await store.savePassword(id, password);
     }
     state = AsyncData(updated);
+    scheduleVersionRefresh(<InstanceProfile>[updated[index]]);
   }
 
   Future<void> renameProfile(String id, String name) async {
@@ -201,6 +216,7 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
       await store.savePassword(profile.id, password);
     }
     state = AsyncData(updated);
+    scheduleVersionRefresh(<InstanceProfile>[profile]);
   }
 
   Future<int> importConfig(List<InstanceConfigEntry> entries) async {
@@ -240,7 +256,124 @@ class InstancesNotifier extends AsyncNotifier<List<InstanceProfile>> {
 
     await store.saveProfiles(updated);
     state = AsyncData(updated);
+    scheduleVersionRefresh(updated.where((profile) => !profile.isLocal));
     return entries.length;
+  }
+
+  String _versionIdentity(InstanceProfile profile) {
+    final local = profile.local;
+    return <String>[
+      profile.id,
+      profile.isLocal ? 'local' : 'remote',
+      profile.baseUrl,
+      local?.sourceDir ?? '',
+      local?.tag ?? '',
+      local?.runtimeMode.name ?? '',
+      local?.executablePath ?? '',
+    ].join('|');
+  }
+
+  /// Refreshes cached version metadata for every known profile without
+  /// blocking the caller. Used after tray/app startup.
+  void scheduleAllVersionRefresh() {
+    unawaited(() async {
+      try {
+        final profiles =
+            state.value ?? await ref.read(instanceStoreProvider).loadProfiles();
+        if (!ref.mounted) return;
+        await _refreshVersions(profiles);
+      } catch (_) {
+        // Version refresh is best-effort and must never interrupt startup.
+      }
+    }());
+  }
+
+  /// Schedules background version refreshes for [profiles]. Callers do not
+  /// await network I/O, and unreachable instances keep their cached version.
+  void scheduleVersionRefresh(Iterable<InstanceProfile> profiles) {
+    final targets = profiles.toList(growable: false);
+    if (targets.isEmpty) return;
+    unawaited(_refreshVersions(targets));
+  }
+
+  /// Refreshes cached version metadata for a single profile and awaits it.
+  Future<void> refreshVersion(InstanceProfile profile) =>
+      _refreshVersions(<InstanceProfile>[profile]);
+
+  Future<void> _refreshVersions(List<InstanceProfile> profiles) async {
+    if (profiles.isEmpty) return;
+    final fetcher = ref.read(instanceVersionFetcherProvider);
+    final pending = <InstanceProfile>[];
+    for (final profile in profiles) {
+      final key = _versionIdentity(profile);
+      if (_versionRefreshInFlight.add(key)) {
+        pending.add(profile);
+      }
+    }
+    if (pending.isEmpty) return;
+    var next = 0;
+    Future<void> worker() async {
+      while (true) {
+        if (next >= pending.length) return;
+        final profile = pending[next++];
+        final key = _versionIdentity(profile);
+        try {
+          await _refreshOneVersion(fetcher, profile);
+        } catch (_) {
+          // Offline or malformed instances keep their cached version.
+        } finally {
+          _versionRefreshInFlight.remove(key);
+        }
+      }
+    }
+
+    final workerCount = pending.length < _maxConcurrentVersionRefreshes
+        ? pending.length
+        : _maxConcurrentVersionRefreshes;
+    await Future.wait(<Future<void>>[
+      for (var i = 0; i < workerCount; i++) worker(),
+    ]);
+  }
+
+  Future<void> _refreshOneVersion(
+    InstanceVersionFetcher fetcher,
+    InstanceProfile profile,
+  ) async {
+    final store = ref.read(instanceStoreProvider);
+    final before = await store.loadProfiles();
+    final initialIndex = before.indexWhere((item) => item.id == profile.id);
+    if (initialIndex < 0) return;
+    final initial = before[initialIndex];
+    final initialIdentity = _versionIdentity(initial);
+    if (initialIdentity != _versionIdentity(profile)) return;
+    final version = await fetcher.fetch(initial);
+    if (version == null) return;
+    final writeDone = Completer<void>();
+    final previousWrite = _versionWriteQueue;
+    _versionWriteQueue = writeDone.future;
+    try {
+      await previousWrite.catchError((_) {});
+      final latest = await store.loadProfiles();
+      final index = latest.indexWhere((item) => item.id == initial.id);
+      if (index < 0) return;
+      final target = latest[index];
+      if (_versionIdentity(target) != initialIdentity) return;
+      if (target.version == version.version &&
+          target.versionSlogan == version.slogan) {
+        return;
+      }
+      final updated = <InstanceProfile>[...latest];
+      updated[index] = target.copyWith(
+        version: version.version,
+        versionSlogan: version.slogan,
+      );
+      await store.saveProfiles(updated);
+      if (ref.mounted && state.hasValue) {
+        state = AsyncData(updated);
+      }
+    } finally {
+      writeDone.complete();
+    }
   }
 
   List<InstanceProfile> _applyOrder(

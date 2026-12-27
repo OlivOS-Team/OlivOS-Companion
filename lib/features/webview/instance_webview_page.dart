@@ -18,6 +18,7 @@ import '../../core/window_theme_service.dart';
 import '../../l10n/app_error_localizations.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/instance_profile.dart';
+import '../../state/instances_provider.dart';
 import '../../state/theme_mode_provider.dart';
 import '../about/easter_egg_mode.dart';
 
@@ -352,15 +353,11 @@ class _InstanceWebViewPageState extends ConsumerState<InstanceWebViewPage>
   }
 
   Future<void> _cacheVersion() async {
-    final version = await _authService.fetchVersion(
-      baseUrl: widget.profile.baseUrl,
-    );
-    if (version == null) return;
-    await _store.saveVersion(
-      id: widget.profile.id,
-      version: version.version,
-      versionSlogan: version.slogan,
-    );
+    try {
+      await ref.read(instancesProvider.notifier).refreshVersion(widget.profile);
+    } catch (_) {
+      // Version metadata is decorative; failures must not affect the page.
+    }
   }
 
   Future<void> _openExternal(Uri uri) async {

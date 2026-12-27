@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:olivos_companion/data/config_transfer.dart';
 import 'package:olivos_companion/data/instance_store.dart';
+import 'package:olivos_companion/data/auth_service.dart';
+import 'package:olivos_companion/data/instance_version_service.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
 import 'package:olivos_companion/state/instances_provider.dart';
 
@@ -51,6 +54,33 @@ class _TestInstanceStore extends InstanceStore {
 ProviderContainer _createContainer(MemoryInstanceStore store) {
   final container = ProviderContainer(
     overrides: [instanceStoreProvider.overrideWithValue(store)],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
+
+class _FakeVersionFetcher extends InstanceVersionFetcher {
+  _FakeVersionFetcher(this.handler);
+
+  final Future<OlivOSVersion?> Function(InstanceProfile profile) handler;
+  final List<InstanceProfile> requests = [];
+
+  @override
+  Future<OlivOSVersion?> fetch(InstanceProfile profile) {
+    requests.add(profile);
+    return handler(profile);
+  }
+}
+
+ProviderContainer _createVersionContainer(
+  MemoryInstanceStore store,
+  InstanceVersionFetcher fetcher,
+) {
+  final container = ProviderContainer(
+    overrides: [
+      instanceStoreProvider.overrideWithValue(store),
+      instanceVersionFetcherProvider.overrideWithValue(fetcher),
+    ],
   );
   addTearDown(container.dispose);
   return container;
@@ -473,5 +503,170 @@ void main() {
       'one',
       'extra',
     ]);
+  });
+
+  test('远程实例创建后后台刷新版本且不阻塞创建', () async {
+    final store = MemoryInstanceStore();
+    final completer = Completer<OlivOSVersion?>();
+    final fetcher = _FakeVersionFetcher((profile) => completer.future);
+    final container = _createVersionContainer(store, fetcher);
+    await container.read(instancesProvider.future);
+
+    await container
+        .read(instancesProvider.notifier)
+        .addProfile(name: '远端', baseUrl: testBaseUrl, autoLogin: false);
+
+    expect(store.profiles.single.version, isNull);
+    expect(store.saveCount, 1);
+    await _waitFor(() => fetcher.requests.isNotEmpty);
+    completer.complete(
+      const OlivOSVersion(version: testWebUiVersion, slogan: testWebUiSlogan),
+    );
+    await _waitFor(() => store.profiles.single.version == testWebUiVersion);
+    final profile = container.read(instancesProvider).value!.single;
+    expect(profile.version, testWebUiVersion);
+    expect(profile.versionSlogan, testWebUiSlogan);
+  });
+
+  test('远程实例修改后刷新版本，地址变化先清空旧缓存', () async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'dev',
+          name: '旧名称',
+          baseUrl: testBaseUrl,
+          version: testWebUiVersion,
+          versionSlogan: testWebUiSlogan,
+        ),
+      ],
+    );
+    final fetcher = _FakeVersionFetcher((profile) async {
+      if (profile.baseUrl == testBaseUrl2) {
+        return const OlivOSVersion(version: '1.0.9(309)', slogan: '肃正协议');
+      }
+      return const OlivOSVersion(
+        version: testWebUiVersion,
+        slogan: testWebUiSlogan,
+      );
+    });
+    final container = _createVersionContainer(store, fetcher);
+    await container.read(instancesProvider.future);
+
+    await container
+        .read(instancesProvider.notifier)
+        .updateProfile(
+          id: 'dev',
+          name: '新名称',
+          baseUrl: testBaseUrl2,
+          autoLogin: false,
+        );
+    await _waitFor(() => store.profiles.single.version == '1.0.9(309)');
+    final profile = container.read(instancesProvider).value!.single;
+    expect(profile.name, '新名称');
+    expect(profile.version, '1.0.9(309)');
+    expect(profile.versionSlogan, '肃正协议');
+  });
+
+  test('离线远程实例刷新失败时保留缓存版本且不抛出错误', () async {
+    final store = MemoryInstanceStore(
+      initialProfiles: const [
+        InstanceProfile(
+          id: 'dev',
+          name: '旧名称',
+          baseUrl: testBaseUrl,
+          version: testWebUiVersion,
+          versionSlogan: testWebUiSlogan,
+        ),
+      ],
+    );
+    final fetcher = _FakeVersionFetcher((profile) async {
+      throw StateError('offline');
+    });
+    final container = _createVersionContainer(store, fetcher);
+    await container.read(instancesProvider.future);
+
+    await container
+        .read(instancesProvider.notifier)
+        .updateProfile(
+          id: 'dev',
+          name: '离线实例',
+          baseUrl: testBaseUrl,
+          autoLogin: false,
+        );
+    await _waitFor(() => fetcher.requests.isNotEmpty);
+    final profile = container.read(instancesProvider).value!.single;
+    expect(profile.name, '离线实例');
+    expect(profile.version, testWebUiVersion);
+    expect(profile.versionSlogan, testWebUiSlogan);
+  });
+
+  test('启动刷新全部实例并限制并发请求数', () async {
+    final profiles = <InstanceProfile>[
+      for (var i = 0; i < 10; i++)
+        InstanceProfile(
+          id: 'remote-$i',
+          name: '远端$i',
+          baseUrl: 'http://127.0.0.1:${21000 + i}',
+        ),
+    ];
+    final store = MemoryInstanceStore(initialProfiles: profiles);
+    var active = 0;
+    var maxActive = 0;
+    final fetcher = _FakeVersionFetcher((profile) async {
+      active++;
+      if (active > maxActive) maxActive = active;
+      try {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        return const OlivOSVersion(
+          version: testWebUiVersion,
+          slogan: testWebUiSlogan,
+        );
+      } finally {
+        active--;
+      }
+    });
+    final container = _createVersionContainer(store, fetcher);
+    await container.read(instancesProvider.future);
+
+    container.read(instancesProvider.notifier).scheduleAllVersionRefresh();
+    await _waitFor(
+      () => store.profiles.every(
+        (profile) => profile.version == testWebUiVersion,
+      ),
+    );
+    expect(fetcher.requests, hasLength(10));
+    expect(maxActive, lessThanOrEqualTo(4));
+    expect(maxActive, greaterThan(1));
+  });
+
+  test('本地实例通过本地方式刷新版本并保持现有显示格式', () async {
+    final local = InstanceProfile(
+      id: 'local-1',
+      name: '本地实例',
+      baseUrl: testBaseUrl,
+      kind: InstanceKind.local,
+      local: const LocalInstanceConfig(
+        tag: '1.0.9',
+        sourceDir: '/sources/1.0.9',
+        instanceDir: '/instances/local-1',
+        port: 20480,
+      ),
+    );
+    final store = MemoryInstanceStore();
+    final fetcher = _FakeVersionFetcher((profile) async {
+      expect(profile.isLocal, isTrue);
+      return const OlivOSVersion(version: '1.0.9(309)', slogan: '肃正协议');
+    });
+    final container = _createVersionContainer(store, fetcher);
+    await container.read(instancesProvider.future);
+
+    await container
+        .read(instancesProvider.notifier)
+        .addPreparedProfile(profile: local);
+    await _waitFor(() => store.profiles.single.version == '1.0.9(309)');
+    final saved = container.read(instancesProvider).value!.single;
+    expect(saved.version, '1.0.9(309)');
+    expect(saved.versionSlogan, '肃正协议');
+    expect(saved.displayName, '本地实例 · 1.0.9(309) - 肃正协议');
   });
 }
