@@ -36,3 +36,6 @@ assets/licenses/*.txt text eol=lf
 # Windows 批处理保持 CRLF
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# PyPy compat shim archive must keep exact bytes
+assets/pypy/compat.zip binary

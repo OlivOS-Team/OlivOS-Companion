@@ -57,18 +57,28 @@ def collect_compat_files() -> dict[str, Path]:
 
 
 def render_compat_zip(files: dict[str, Path]) -> bytes:
+    # Keep the bundled archive byte-for-byte identical across platforms:
+    # stored entries avoid zlib implementation differences, and fixed
+    # ZipInfo metadata avoids platform-specific create_system/version fields.
+    crlf = bytes((13, 10))
+    lf = bytes((10,))
     buffer = io.BytesIO()
     with zipfile.ZipFile(
         buffer,
         'w',
-        compression=zipfile.ZIP_DEFLATED,
-        compresslevel=9,
+        compression=zipfile.ZIP_STORED,
     ) as archive:
         for relative, path in files.items():
             info = zipfile.ZipInfo(relative, date_time=FIXED_ZIP_TIME)
-            info.compress_type = zipfile.ZIP_DEFLATED
+            info.compress_type = zipfile.ZIP_STORED
+            info.create_system = 3
+            info.create_version = 20
+            info.extract_version = 20
             info.external_attr = 0o644 << 16
-            archive.writestr(info, path.read_bytes())
+            archive.writestr(
+                info,
+                path.read_bytes().replace(crlf, lf),
+            )
     return buffer.getvalue()
 
 

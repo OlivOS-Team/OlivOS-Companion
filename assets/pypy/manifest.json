@@ -61,7 +61,7 @@
   ],
   "compat": {
     "asset": "assets/pypy/compat.zip",
-    "sha256": "5d26b17d1e32b61c8d2a1f5766e9a5a8bceadbf63fba51cb24deb93a5c259ef2"
+    "sha256": "99795c46b2082e5625453049104bb232c0b8ad2e3374acd0be7c4a07947e81a5"
   },
   "env": {
     "PYYAML_FORCE_LIBYAML": "0"
