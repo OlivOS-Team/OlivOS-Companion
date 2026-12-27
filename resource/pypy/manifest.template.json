@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "runtime": {
+    "family": "pypy",
+    "pypyVersion": "7.3.23",
+    "pythonVersion": "3.11.15",
+    "abi": "pp73",
+    "download": true,
+    "platforms": {
+      "windows-x64": {
+        "url": "https://downloads.python.org/pypy/pypy3.11-v7.3.23-win64.zip",
+        "sha256": "948b8ea58dea5b9917210fe4afd242c788fbfaba1c3f1a25e696a404f703389a",
+        "size": 33210641,
+        "archive": "zip",
+        "topDir": "pypy3.11-v7.3.23-win64",
+        "python": "python.exe"
+      },
+      "linux-x64": {
+        "url": "https://downloads.python.org/pypy/pypy3.11-v7.3.23-linux64.tar.gz",
+        "sha256": "2bcab031cef7a37fe1930b51f7091e78a191ae63f80eca00a265d3378c3a645b",
+        "size": 38322016,
+        "archive": "tar.gz",
+        "topDir": "pypy3.11-v7.3.23-linux64",
+        "python": "bin/python3"
+      }
+    }
+  },
+  "wheelhouse": {
+    "archive": "pypy-wheelhouse-{version}.zip",
+    "url": "https://github.com/OlivOS-Team/OlivOS-Companion/releases/download/v{version}/pypy-wheelhouse-{version}.zip",
+    "size": 0,
+    "sha256": "",
+    "platforms": {
+      "windows-x64": {
+        "dir": "windows-x64",
+        "files": []
+      },
+      "linux-x64": {
+        "dir": "linux-x64",
+        "files": []
+      }
+    }
+  },
+  "supplements": [
+    {"requirement": "pywebview==6.2.1", "noDeps": true},
+    {"requirement": "bottle==0.13.5"},
+    {"requirement": "proxy-tools==0.1.0"},
+    {"requirement": "typing-extensions==4.16.0"},
+    {"requirement": "json5==0.17.3"}
+  ],
+  "compat": {
+    "asset": "assets/pypy/compat.zip",
+    "sha256": ""
+  },
+  "env": {
+    "PYYAML_FORCE_LIBYAML": "0"
+  }
+}

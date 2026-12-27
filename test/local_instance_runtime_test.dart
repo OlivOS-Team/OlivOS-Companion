@@ -676,4 +676,72 @@ void main() {
     expect(runtime.stateOf('local-1').status, LocalInstanceStateStatus.waiting);
     expect(runtime.stateOf('local-1').isTransitioning, isTrue);
   });
+
+  test('PyPy 实例启动与准备配置时注入垫片环境覆盖', () async {
+    final process = _FakeProcess(4321);
+    final health = _FakeHealthChecker();
+    final profile = InstanceProfile(
+      id: 'local-1',
+      name: '本地实例',
+      baseUrl: 'http://127.0.0.1:20480',
+      kind: InstanceKind.local,
+      local: LocalInstanceConfig(
+        tag: '1.0.8',
+        sourceDir: p.join(temp.path, 'sources', '1.0.8'),
+        instanceDir: p.join(temp.path, 'instances', 'local-1'),
+        port: 20480,
+        python: 'pypy:7.3.23',
+      ),
+    );
+    final paths = LocalInstancePaths(profile.local!);
+    await Directory(paths.confDirectory).create(recursive: true);
+    await LocalWebUiAuth.ensureAuthFile(
+      path: paths.authPath,
+      password: 'password123',
+    );
+    Map<String, String>? startedEnvironment;
+    Map<String, String>? bootstrapEnvironment;
+    final runtime = LocalInstanceRuntime(
+      isWindows: false,
+      readyTimeout: const Duration(seconds: 1),
+      pollInterval: const Duration(milliseconds: 1),
+      processStarter:
+          (executable, arguments, {workingDirectory, environment}) async {
+            startedEnvironment = environment;
+            return process;
+          },
+      healthChecker: health,
+      processTreeStopper: (p, isWindows) async {
+        process.completeExit(-1);
+      },
+      bootstrap: LocalBootstrap(
+        executor: (command) async {
+          bootstrapEnvironment = command.environment;
+          return ProcessResult(1, 0, '${LocalBootstrap.successMarker}\n', '');
+        },
+      ),
+      pypyEnvironmentOverridesBuilder: (config, paths, directories) async {
+        expect(config.python, 'pypy:7.3.23');
+        return const <String, String>{
+          'PYTHONPATH': '/compat/pypy',
+          'PYYAML_FORCE_LIBYAML': '0',
+        };
+      },
+    );
+
+    await runtime.start(
+      profile: profile,
+      pythonExecutable: '/venv/bin/python',
+      directories: directories(),
+      network: const NetworkSettings(proxyMode: ProxyMode.direct),
+      password: 'password123',
+    );
+
+    expect(startedEnvironment?['PYTHONPATH'], '/compat/pypy');
+    expect(startedEnvironment?['PYYAML_FORCE_LIBYAML'], '0');
+    expect(bootstrapEnvironment?['PYTHONPATH'], '/compat/pypy');
+    expect(bootstrapEnvironment?['PYYAML_FORCE_LIBYAML'], '0');
+    await runtime.stop('local-1');
+    await runtime.dispose();
+  });
 }

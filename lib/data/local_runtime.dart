@@ -18,6 +18,7 @@ import 'managed_python.dart';
 import 'local_operation_cancellation.dart';
 import 'network_client.dart';
 import 'process_command.dart';
+import 'pypy_runtime.dart';
 
 class LocalRuntimeException implements Exception {
   const LocalRuntimeException(this.message);
@@ -49,6 +50,8 @@ class LocalRuntimeManager {
     bool? isMacOS,
     Abi? abi,
     this.uvExecutableOverride,
+    this.pypyManifestLoader,
+    this.pypyAssetLoader,
   }) : _executor = executor ?? runProcessCommand,
        _clientProvider = clientProvider ?? NetworkClientFactory.create,
        _isWindows = isWindows ?? Platform.isWindows,
@@ -74,6 +77,8 @@ class LocalRuntimeManager {
   final bool _isMacOS;
   final Abi _abi;
   final String? uvExecutableOverride;
+  final Future<PypyManifest> Function()? pypyManifestLoader;
+  final Future<List<int>> Function(String asset)? pypyAssetLoader;
   final Map<String, Future<String>> _uvEnsureOperations =
       <String, Future<String>>{};
 
@@ -104,14 +109,43 @@ class LocalRuntimeManager {
         ? managedPythonTag(defaultManagedPython)
         : config.python.trim();
     final managedVersion = managedPythonVersion(selection);
+    final requestedPypyVersion = managedPypyVersion(selection);
     final venvExists = await File(venvPython).exists();
     final sourceExtras = dependencyExtrasForSource(
       sourceDir: config.sourceDir,
       isWindows: _isWindows,
     );
+    PypyManifest? pypyManifest;
+    String? pypyPlatform;
+    var isPypy = false;
+    if (requestedPypyVersion != null) {
+      if (!managedPypyVersions.contains(requestedPypyVersion)) {
+        throw LocalRuntimeException(
+          'Unsupported managed PyPy version: $requestedPypyVersion',
+        );
+      }
+      pypyManifest = await _loadPypyManifest();
+      if (pypyManifest.pypyVersion != requestedPypyVersion) {
+        throw LocalRuntimeException(
+          'PyPy manifest version mismatch: $requestedPypyVersion',
+        );
+      }
+      pypyPlatform = _resolvePypyPlatformKey();
+      isPypy = true;
+    } else if (venvExists && await venvUsesPypy(paths)) {
+      pypyManifest = await _loadPypyManifest();
+      pypyPlatform = _resolvePypyPlatformKey();
+      isPypy = true;
+    }
     final depsReady =
         !forceDependencies &&
-        await _depsMarkerCurrent(paths, config, sourceExtras);
+        await _depsMarkerCurrent(
+          paths,
+          config,
+          sourceExtras,
+          pypyManifest: isPypy ? pypyManifest : null,
+          pythonSelection: selection,
+        );
 
     String? uv;
     if (!venvExists || !depsReady) {
@@ -138,7 +172,53 @@ class LocalRuntimeManager {
 
     String? managedPythonDetail;
     if (!venvExists) {
-      if (managedVersion != null) {
+      if (requestedPypyVersion != null) {
+        final manifest = pypyManifest!;
+        final platformKey = pypyPlatform!;
+        progress?.start(
+          LocalDeploymentStep.downloadPython,
+          progress: 0,
+          detail: 'PyPy ${manifest.pypyVersion}',
+        );
+        var concretePython = await _findInstalledManagedPypy(
+          directories,
+          manifest,
+          platformKey,
+        );
+        if (concretePython == null) {
+          concretePython = await _installManagedPypy(
+            directories: directories,
+            network: network,
+            manifest: manifest,
+            platformKey: platformKey,
+            progress: progress,
+            cancellation: cancellation,
+          );
+          cancellation?.throwIfCancelled();
+        } else {
+          progress?.update(
+            LocalDeploymentStep.downloadPython,
+            progress: 1,
+            detail: _pypyRuntimeDetail(manifest),
+          );
+        }
+        managedPythonDetail = _pypyRuntimeDetail(manifest);
+        progress?.complete(
+          LocalDeploymentStep.downloadPython,
+          detail: managedPythonDetail,
+        );
+        progress?.start(
+          LocalDeploymentStep.createVenv,
+          detail: managedPythonDetail,
+        );
+        await _runUv(
+          uv!,
+          ['venv', '--python', concretePython, paths.venvDirectory],
+          env: env,
+          cancellation: cancellation,
+        );
+        cancellation?.throwIfCancelled();
+      } else if (managedVersion != null) {
         progress?.start(
           LocalDeploymentStep.downloadPython,
           progress: 0,
@@ -198,29 +278,75 @@ class LocalRuntimeManager {
           'Python environment was not created: $venvPython',
         );
       }
+      if (requestedPypyVersion == null &&
+          managedVersion == null &&
+          await venvUsesPypy(paths)) {
+        pypyManifest = await _loadPypyManifest();
+        pypyPlatform = _resolvePypyPlatformKey();
+        isPypy = true;
+      }
       progress?.complete(
         LocalDeploymentStep.createVenv,
-        detail: managedPythonDetail ?? selection,
+        detail:
+            managedPythonDetail ??
+            (isPypy && pypyManifest != null
+                ? _pypyRuntimeDetail(pypyManifest)
+                : selection),
       );
     } else {
-      if (managedVersion != null) {
-        final concretePython = await _findInstalledManagedPython(
+      if (requestedPypyVersion != null) {
+        final manifest = pypyManifest!;
+        final platformKey = pypyPlatform!;
+        var concretePython = await _findInstalledManagedPypy(
           directories,
-          managedVersion,
+          manifest,
+          platformKey,
         );
-        managedPythonDetail = _managedPythonDetail(
-          concretePython,
-          managedVersion,
-        );
+        if (concretePython == null) {
+          progress?.start(
+            LocalDeploymentStep.downloadPython,
+            progress: 0,
+            detail: 'PyPy ${manifest.pypyVersion}',
+          );
+          concretePython = await _installManagedPypy(
+            directories: directories,
+            network: network,
+            manifest: manifest,
+            platformKey: platformKey,
+            progress: progress,
+            cancellation: cancellation,
+          );
+          cancellation?.throwIfCancelled();
+        }
+        managedPythonDetail = _pypyRuntimeDetail(manifest);
         progress?.complete(
           LocalDeploymentStep.downloadPython,
           detail: managedPythonDetail,
         );
+        progress?.complete(
+          LocalDeploymentStep.createVenv,
+          detail: managedPythonDetail,
+        );
+      } else {
+        if (managedVersion != null) {
+          final concretePython = await _findInstalledManagedPython(
+            directories,
+            managedVersion,
+          );
+          managedPythonDetail = _managedPythonDetail(
+            concretePython,
+            managedVersion,
+          );
+          progress?.complete(
+            LocalDeploymentStep.downloadPython,
+            detail: managedPythonDetail,
+          );
+        }
+        progress?.complete(
+          LocalDeploymentStep.createVenv,
+          detail: managedPythonDetail ?? selection,
+        );
       }
-      progress?.complete(
-        LocalDeploymentStep.createVenv,
-        detail: managedPythonDetail ?? selection,
-      );
     }
 
     if (managedVersion != null) {
@@ -236,16 +362,35 @@ class LocalRuntimeManager {
       }
     }
 
+    if (isPypy) {
+      final manifest = pypyManifest!;
+      try {
+        await ensurePypyCompatExtracted(
+          directories: directories,
+          manifest: manifest,
+          assetLoader: pypyAssetLoader,
+        );
+      } on PypyAssetException catch (error) {
+        throw LocalRuntimeException(error.message);
+      }
+      env['PYYAML_FORCE_LIBYAML'] = '0';
+    }
+
     if (!depsReady) {
       progress?.start(LocalDeploymentStep.installDependencies);
       await _ensureDependencies(
         paths: paths,
         config: config,
         directories: directories,
+        network: network,
         venvPython: venvPython,
         env: env,
         uv: uv!,
         sourceExtras: sourceExtras,
+        pypyManifest: isPypy ? pypyManifest : null,
+        pypyPlatform: isPypy ? pypyPlatform : null,
+        pythonSelection: selection,
+        progress: progress,
         cancellation: cancellation,
       );
       cancellation?.throwIfCancelled();
@@ -263,11 +408,329 @@ class LocalRuntimeManager {
     return match != null ? 'Python ${match.group(1)}' : 'Python $version';
   }
 
+  Future<PypyManifest> _loadPypyManifest() async {
+    try {
+      return await (pypyManifestLoader ?? loadBundledPypyManifest)();
+    } on PypyAssetException catch (error) {
+      throw LocalRuntimeException(error.message);
+    } catch (error) {
+      throw LocalRuntimeException('Failed to load PyPy manifest: $error');
+    }
+  }
+
+  String _resolvePypyPlatformKey() {
+    try {
+      return pypyPlatformKey(
+        isWindows: _isWindows,
+        isMacOS: _isMacOS,
+        abi: _abi,
+      );
+    } on PypyAssetException catch (error) {
+      throw LocalRuntimeException(error.message);
+    }
+  }
+
+  String _pypyRuntimeDetail(PypyManifest manifest) {
+    return 'PyPy ${manifest.pypyVersion}';
+  }
+
+  Future<String?> _findInstalledManagedPypy(
+    LocalDirectories directories,
+    PypyManifest manifest,
+    String platformKey,
+  ) async {
+    final root = Directory(pypyRuntimeRootPath(directories));
+    if (!await root.exists()) return null;
+    final directory = Directory(
+      p.join(root.path, manifest.runtimeDirectoryName(platformKey)),
+    );
+    if (!await directory.exists()) return null;
+    final executable = File(
+      pypyRuntimeExecutablePath(directories, manifest, platformKey),
+    );
+    return await executable.exists() ? executable.path : null;
+  }
+
+  Future<String> _installManagedPypy({
+    required LocalDirectories directories,
+    required NetworkSettings network,
+    required PypyManifest manifest,
+    required String platformKey,
+    LocalDeploymentProgressSink? progress,
+    LocalOperationCancellation? cancellation,
+  }) async {
+    cancellation?.throwIfCancelled();
+    final PypyRuntimePlatform platform;
+    try {
+      platform = manifest.runtimePlatformFor(platformKey);
+    } on PypyAssetException catch (error) {
+      throw LocalRuntimeException(error.message);
+    }
+    final detail = _pypyRuntimeDetail(manifest);
+    final client = await _clientProvider(network);
+    try {
+      progress?.update(
+        LocalDeploymentStep.downloadPython,
+        progress: 0.04,
+        detail: detail,
+      );
+      final bytes = await _downloadBytes(
+        client: client,
+        target: platform.url,
+        network: network,
+        headers: const <String, String>{'User-Agent': 'OlivOS-Companion'},
+        timeout: const Duration(minutes: 15),
+        failurePrefix: 'Failed to download $detail',
+        cancellation: cancellation,
+        onProgress: (fraction, received, total, bytesPerSecond) {
+          progress?.update(
+            LocalDeploymentStep.downloadPython,
+            progress: fraction == null
+                ? null
+                : 0.04 + 0.78 * fraction.clamp(0.0, 1.0),
+            detail:
+                '$detail · ${formatProgressTransfer(received, total, bytesPerSecond: bytesPerSecond)}',
+          );
+        },
+      );
+      cancellation?.throwIfCancelled();
+      if (platform.size > 0 && bytes.length != platform.size) {
+        throw LocalRuntimeException('$detail archive size mismatch');
+      }
+      final actualDigest = sha256.convert(bytes).toString().toLowerCase();
+      if (actualDigest != platform.sha256.toLowerCase()) {
+        throw LocalRuntimeException('$detail archive checksum mismatch');
+      }
+      progress?.update(
+        LocalDeploymentStep.downloadPython,
+        progress: 0.86,
+        detail: detail,
+      );
+      final pypyRoot = Directory(pypyRuntimeRootPath(directories));
+      await pypyRoot.create(recursive: true);
+      final finalDirectory = Directory(
+        p.join(pypyRoot.path, manifest.runtimeDirectoryName(platformKey)),
+      );
+      final finalExecutable = pypyRuntimeExecutablePath(
+        directories,
+        manifest,
+        platformKey,
+      );
+      if (await File(finalExecutable).exists()) return finalExecutable;
+      final tempDirectory = await Directory(
+        p.join(
+          pypyRoot.path,
+          '.tmp-pypy-${manifest.pypyVersion}-${DateTime.now().microsecondsSinceEpoch}',
+        ),
+      ).create(recursive: true);
+      try {
+        cancellation?.throwIfCancelled();
+        await extractPypyArchive(
+          archiveBytes: bytes,
+          archiveName: platform.archive,
+          topDir: platform.topDir,
+          targetDirectory: tempDirectory,
+          isWindows: _isWindows,
+        );
+        cancellation?.throwIfCancelled();
+        if (!_isWindows) {
+          await _chmodTree(tempDirectory.path, 'u+rwX,go+rX', cancellation);
+          final binDirectory = Directory(p.join(tempDirectory.path, 'bin'));
+          if (await binDirectory.exists()) {
+            await _chmodTree(binDirectory.path, 'u+rwx,go+rx', cancellation);
+          }
+        }
+        final tempExecutable = File(
+          p.join(tempDirectory.path, platform.python),
+        );
+        if (!await tempExecutable.exists()) {
+          throw LocalRuntimeException(
+            'PyPy archive did not contain ${platform.python}',
+          );
+        }
+        if (await finalDirectory.exists()) {
+          try {
+            await tempDirectory.delete(recursive: true);
+          } catch (_) {
+            // Best-effort cleanup; another process installed it first.
+          }
+        } else {
+          await tempDirectory.rename(finalDirectory.path);
+        }
+      } on PypyAssetException catch (error) {
+        throw LocalRuntimeException(error.message);
+      } finally {
+        if (await tempDirectory.exists()) {
+          try {
+            await tempDirectory.delete(recursive: true);
+          } catch (_) {
+            // Best-effort cleanup.
+          }
+        }
+      }
+      if (!await File(finalExecutable).exists()) {
+        throw LocalRuntimeException(
+          'PyPy installation is incomplete: $finalExecutable',
+        );
+      }
+      progress?.update(
+        LocalDeploymentStep.downloadPython,
+        progress: 0.99,
+        detail: detail,
+      );
+      return finalExecutable;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<void> _chmodTree(
+    String path,
+    String mode,
+    LocalOperationCancellation? cancellation,
+  ) async {
+    final result = await _executor(
+      ProcessCommand(
+        executable: 'chmod',
+        arguments: ['-R', mode, path],
+        cancellation: cancellation,
+      ),
+    );
+    cancellation?.throwIfCancelled();
+    if (result.exitCode != 0) {
+      throw LocalRuntimeException(
+        'Failed to mark PyPy executable: ${result.stderr}',
+      );
+    }
+  }
+
+  Future<String> _ensurePypyWheelhouse({
+    required LocalDirectories directories,
+    required NetworkSettings network,
+    required PypyManifest manifest,
+    required String platformKey,
+    LocalDeploymentProgressSink? progress,
+    LocalOperationCancellation? cancellation,
+  }) async {
+    cancellation?.throwIfCancelled();
+    final PypyWheelhousePlatform platform;
+    try {
+      platform = manifest.wheelhousePlatformFor(platformKey);
+    } on PypyAssetException catch (error) {
+      throw LocalRuntimeException(error.message);
+    }
+    final cacheRoot = Directory(
+      pypyWheelhouseCacheRootPath(directories, manifest),
+    );
+    final targetDirectory = Directory(
+      pypyWheelhouseDirectoryPath(directories, manifest, platformKey),
+    );
+    final marker = File(p.join(targetDirectory.path, '.complete'));
+    if (await marker.exists()) return targetDirectory.path;
+    await cacheRoot.create(recursive: true);
+    final archiveFile = File(pypyWheelhouseArchivePath(directories, manifest));
+    List<int>? bytes;
+    if (await archiveFile.exists()) {
+      try {
+        final cached = await archiveFile.readAsBytes();
+        final validSize =
+            manifest.wheelhouse.size <= 0 ||
+            cached.length == manifest.wheelhouse.size;
+        final validHash =
+            sha256.convert(cached).toString().toLowerCase() ==
+            manifest.wheelhouse.sha256;
+        if (validSize && validHash) {
+          bytes = cached;
+        } else {
+          await archiveFile.delete();
+        }
+      } catch (_) {
+        try {
+          await archiveFile.delete();
+        } catch (_) {
+          // Ignore cache cleanup errors.
+        }
+      }
+    }
+    if (bytes == null) {
+      final client = await _clientProvider(network);
+      try {
+        progress?.update(
+          LocalDeploymentStep.installDependencies,
+          detail: 'PyPy 依赖包',
+        );
+        bytes = await _downloadBytes(
+          client: client,
+          target: manifest.wheelhouse.url,
+          network: network,
+          headers: const <String, String>{'User-Agent': 'OlivOS-Companion'},
+          timeout: const Duration(minutes: 15),
+          failurePrefix: 'Failed to download PyPy wheelhouse',
+          cancellation: cancellation,
+          onProgress: (fraction, received, total, bytesPerSecond) {
+            progress?.update(
+              LocalDeploymentStep.installDependencies,
+              detail:
+                  'PyPy 依赖包 · ${formatProgressTransfer(received, total, bytesPerSecond: bytesPerSecond)}',
+            );
+          },
+        );
+      } finally {
+        client.close();
+      }
+      cancellation?.throwIfCancelled();
+      if (manifest.wheelhouse.size > 0 &&
+          bytes.length != manifest.wheelhouse.size) {
+        throw const LocalRuntimeException(
+          'PyPy wheelhouse archive size mismatch',
+        );
+      }
+      final digest = sha256.convert(bytes).toString().toLowerCase();
+      if (digest != manifest.wheelhouse.sha256) {
+        throw const LocalRuntimeException(
+          'PyPy wheelhouse archive checksum mismatch',
+        );
+      }
+      await archiveFile.writeAsBytes(bytes, flush: true);
+    }
+    final staging = Directory(
+      p.join(
+        cacheRoot.path,
+        '.tmp-wheelhouse-${DateTime.now().microsecondsSinceEpoch}',
+      ),
+    );
+    try {
+      await extractPypyWheelhouse(
+        archiveBytes: bytes,
+        platform: platform,
+        targetDirectory: staging,
+      );
+      if (await targetDirectory.exists()) {
+        await targetDirectory.delete(recursive: true);
+      }
+      await staging.rename(targetDirectory.path);
+      await marker.writeAsString(manifest.wheelhouse.sha256, flush: true);
+      return targetDirectory.path;
+    } on PypyAssetException catch (error) {
+      throw LocalRuntimeException(error.message);
+    } finally {
+      if (await staging.exists()) {
+        try {
+          await staging.delete(recursive: true);
+        } catch (_) {
+          // Best-effort cleanup.
+        }
+      }
+    }
+  }
+
   Future<bool> _depsMarkerCurrent(
     LocalInstancePaths paths,
     LocalInstanceConfig config,
-    List<String> sourceExtras,
-  ) async {
+    List<String> sourceExtras, {
+    PypyManifest? pypyManifest,
+    String? pythonSelection,
+  }) async {
     final markerFile = File(p.join(paths.venvDirectory, '.deps.json'));
     if (!await markerFile.exists()) return false;
     final requirement = buildSourceRequirement(
@@ -276,10 +739,21 @@ class LocalRuntimeManager {
     );
     try {
       final decoded = jsonDecode(await markerFile.readAsString());
-      return decoded is Map &&
-          decoded['tag'] == config.tag &&
-          decoded['sourceDir'] == config.sourceDir &&
-          decoded['requirement'] == requirement;
+      if (decoded is! Map) return false;
+      if (decoded['tag'] != config.tag ||
+          decoded['sourceDir'] != config.sourceDir ||
+          decoded['requirement'] != requirement) {
+        return false;
+      }
+      if (pypyManifest != null) {
+        return decoded['implementation'] == 'PyPy' &&
+            decoded['pythonVersion'] == pypyManifest.pythonVersion &&
+            decoded['pythonSelection'] == pythonSelection &&
+            decoded['manifestVersion'] == pypyManifest.versionLabel &&
+            decoded['compatHash'] == pypyManifest.compat.sha256 &&
+            decoded['wheelhouseArchiveHash'] == pypyManifest.wheelhouse.sha256;
+      }
+      return decoded['implementation'] != 'PyPy';
     } catch (_) {
       return false;
     }
@@ -845,10 +1319,15 @@ class LocalRuntimeManager {
     required LocalInstancePaths paths,
     required LocalInstanceConfig config,
     required LocalDirectories directories,
+    required NetworkSettings network,
     required String venvPython,
     required Map<String, String> env,
     required String uv,
     required List<String> sourceExtras,
+    PypyManifest? pypyManifest,
+    String? pypyPlatform,
+    String? pythonSelection,
+    LocalDeploymentProgressSink? progress,
     LocalOperationCancellation? cancellation,
   }) async {
     cancellation?.throwIfCancelled();
@@ -857,6 +1336,17 @@ class LocalRuntimeManager {
       config.sourceDir,
       extras: sourceExtras,
     );
+    String? pypyWheelhouseDir;
+    if (pypyManifest != null) {
+      pypyWheelhouseDir = await _ensurePypyWheelhouse(
+        directories: directories,
+        network: network,
+        manifest: pypyManifest,
+        platformKey: pypyPlatform ?? _resolvePypyPlatformKey(),
+        progress: progress,
+        cancellation: cancellation,
+      );
+    }
     // setuptools/uv builds the project in place (egg-info/build), so install
     // from a temporary copy to keep the shared source snapshot pristine.
     final buildCopy = await _copySourceForInstall(
@@ -874,12 +1364,35 @@ class LocalRuntimeManager {
           'install',
           '--python',
           venvPython,
+          if (pypyWheelhouseDir != null) ...<String>[
+            '--find-links',
+            pypyWheelhouseDir,
+          ],
           buildSourceRequirement(buildCopy.path, extras: sourceExtras),
         ],
         env: env,
         cancellation: cancellation,
       );
       cancellation?.throwIfCancelled();
+      if (pypyManifest != null) {
+        for (final supplement in pypyManifest.supplements) {
+          cancellation?.throwIfCancelled();
+          await _runUv(
+            uv,
+            [
+              'pip',
+              'install',
+              '--python',
+              venvPython,
+              if (supplement.noDeps) '--no-deps',
+              supplement.requirement,
+            ],
+            env: env,
+            cancellation: cancellation,
+          );
+        }
+        cancellation?.throwIfCancelled();
+      }
     } finally {
       try {
         await buildCopy.delete(recursive: true);
@@ -887,15 +1400,23 @@ class LocalRuntimeManager {
         // Best-effort cleanup of the temporary build copy.
       }
     }
-    await markerFile.writeAsString(
-      jsonEncode(<String, Object?>{
-        'tag': config.tag,
-        'sourceDir': config.sourceDir,
-        'requirement': requirement,
-        'installedAt': DateTime.now().toUtc().toIso8601String(),
-      }),
-      flush: true,
-    );
+    final marker = <String, Object?>{
+      'tag': config.tag,
+      'sourceDir': config.sourceDir,
+      'requirement': requirement,
+      'installedAt': DateTime.now().toUtc().toIso8601String(),
+    };
+    if (pypyManifest != null) {
+      marker.addAll(<String, Object?>{
+        'implementation': 'PyPy',
+        'pythonVersion': pypyManifest.pythonVersion,
+        'pythonSelection': pythonSelection ?? config.python,
+        'manifestVersion': pypyManifest.versionLabel,
+        'compatHash': pypyManifest.compat.sha256,
+        'wheelhouseArchiveHash': pypyManifest.wheelhouse.sha256,
+      });
+    }
+    await markerFile.writeAsString(jsonEncode(marker), flush: true);
   }
 
   Future<Directory> _copySourceForInstall({

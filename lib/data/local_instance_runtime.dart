@@ -15,6 +15,7 @@ import 'local_webui_auth.dart';
 import 'local_environment.dart';
 import 'local_release_bootstrap.dart';
 import 'network_client.dart';
+import 'pypy_runtime.dart';
 
 enum LocalInstanceStateStatus {
   stopped,
@@ -190,6 +191,12 @@ abstract class LocalInstanceRuntimeContract {
   Future<void> dispose();
 }
 
+typedef PypyEnvironmentOverridesBuilder = Future<Map<String, String>> Function(
+  LocalInstanceConfig config,
+  LocalInstancePaths paths,
+  LocalDirectories directories,
+);
+
 /// Starts, monitors and stops local OlivOS instances.
 class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
   LocalInstanceRuntime({
@@ -201,6 +208,7 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
     this.readyTimeout = const Duration(seconds: 120),
     this.pollInterval = const Duration(milliseconds: 500),
     bool? isWindows,
+    this.pypyEnvironmentOverridesBuilder,
   }) : _processStarter = processStarter ?? Process.start,
        _healthChecker = healthChecker ?? HttpInstanceHealthChecker(),
        _processTreeStopper = processTreeStopper ?? _defaultProcessTreeStopper,
@@ -216,6 +224,7 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
   final Duration readyTimeout;
   final Duration pollInterval;
   final bool _isWindows;
+  final PypyEnvironmentOverridesBuilder? pypyEnvironmentOverridesBuilder;
 
   final Map<String, LocalInstanceState> _states = {};
   final Map<String, Process> _processes = {};
@@ -381,10 +390,19 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
           cancellation: activeCancellation,
         );
       } else {
+        final pypyOverrides =
+            await (pypyEnvironmentOverridesBuilder ??
+                (config, paths, directories) =>
+                    pypyInstanceEnvironmentOverrides(
+                      config: config,
+                      paths: paths,
+                      directories: directories,
+                    ))(config, paths, directories);
         env = buildSourceInstanceEnvironment(
           directories: directories,
           network: network,
           proxyEndpoint: proxyEndpoint,
+          extra: pypyOverrides,
         );
         await LocalWebUiAuth.ensureAuthFile(
           path: paths.authPath,

@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:olivos_companion/core/local_instance_paths.dart';
 import 'package:olivos_companion/core/local_paths.dart';
 import 'package:olivos_companion/data/local_runtime.dart';
+import 'package:olivos_companion/data/pypy_runtime.dart';
 import 'package:olivos_companion/data/process_command.dart';
 import 'package:olivos_companion/models/instance_profile.dart';
 import 'package:olivos_companion/models/network_settings.dart';
@@ -1062,5 +1063,345 @@ extend = []
       ),
       isTrue,
     );
+  });
+  List<int> buildZip(Map<String, List<int>> files) {
+    final archive = Archive();
+    for (final entry in files.entries) {
+      archive.add(ArchiveFile.bytes(entry.key, entry.value));
+    }
+    return ZipEncoder().encodeBytes(archive);
+  }
+
+  Map<String, dynamic> buildPypyManifestJson({
+    required List<int> runtimeBytes,
+    required List<int> compatBytes,
+    required List<int> wheelhouseBytes,
+    required String platformKey,
+    required String topDir,
+    required String python,
+    required String wheelName,
+    required List<int> wheelBytes,
+  }) {
+    final otherPlatform = platformKey == 'windows-x64'
+        ? 'linux-x64'
+        : 'windows-x64';
+    return {
+      'schema': 1,
+      'runtime': {
+        'family': 'pypy',
+        'pypyVersion': '7.3.23',
+        'pythonVersion': '3.11.15',
+        'abi': 'pp73',
+        'download': true,
+        'platforms': {
+          platformKey: {
+            'url': platformKey == 'windows-x64'
+                ? 'https://downloads.python.org/pypy/pypy3.11-v7.3.23-win64.zip'
+                : 'https://downloads.python.org/pypy/pypy3.10-v7.3.23-linux64.tar.gz',
+            'sha256': sha256.convert(runtimeBytes).toString(),
+            'size': runtimeBytes.length,
+            'archive': platformKey == 'windows-x64' ? 'zip' : 'tar.gz',
+            'topDir': topDir,
+            'python': python,
+          },
+          otherPlatform: {
+            'url': 'https://example.invalid/$otherPlatform',
+            'sha256': 'b' * 64,
+            'size': 0,
+            'archive': 'zip',
+            'topDir': 'unused',
+            'python': 'python.exe',
+          },
+        },
+      },
+      'wheelhouse': {
+        'archive': 'pypy-wheelhouse-1.0.19.zip',
+        'url': 'https://github.com/OlivOS-Team/OlivOS-Companion/releases/download/v1.0.19/pypy-wheelhouse-1.0.19.zip',
+        'size': wheelhouseBytes.length,
+        'sha256': sha256.convert(wheelhouseBytes).toString(),
+        'platforms': {
+          platformKey: {
+            'dir': platformKey,
+            'files': [
+              {
+                'package': 'gevent',
+                'version': '26.9.0',
+                'file': wheelName,
+                'sha256': sha256.convert(wheelBytes).toString(),
+              },
+            ],
+          },
+          otherPlatform: {'dir': otherPlatform, 'files': const []},
+        },
+      },
+      'supplements': [
+        {'requirement': 'pywebview==6.2.1', 'noDeps': true},
+        {'requirement': 'bottle==0.13.5'},
+        {'requirement': 'json5==0.17.3'},
+      ],
+      'compat': {
+        'asset': 'assets/pypy/compat.zip',
+        'sha256': sha256.convert(compatBytes).toString(),
+      },
+      'env': {'PYYAML_FORCE_LIBYAML': '0'},
+    };
+  }
+
+  test('托管 PyPy 下载运行时与依赖包、创建 venv、安装垫片并记录标记', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-pypy-runtime-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final sourceDir = p.join(temp.path, 'sources', '1.0.8');
+    await Directory(sourceDir).create(recursive: true);
+    await File(p.join(sourceDir, 'pyproject.toml')).writeAsString('''
+[project]
+name = "olivos"
+dependencies = [
+    "Flask",
+    "pywin32; sys_platform == 'win32' and platform_python_implementation != 'PyPy'",
+    "pywin32-ctypes; sys_platform == 'win32' and platform_python_implementation == 'PyPy'",
+]
+
+[project.optional-dependencies]
+extend = ["lxml"]
+''');
+    final paths = LocalInstancePaths(
+      LocalInstanceConfig(
+        tag: '1.0.8',
+        sourceDir: sourceDir,
+        instanceDir: p.join(temp.path, 'instances', 'local-1'),
+        port: 20480,
+        python: 'pypy:7.3.23',
+      ),
+    );
+    final venvPython = paths.pythonExecutable(isWindows: true);
+    final runtimeBytes = buildZip({
+      'pypy3.11-v7.3.23-win64/python.exe': [1, 2, 3],
+    });
+    final compatBytes = buildZip({
+      'pyjson5.py': utf8.encode('shim'),
+      'win32com/client.py': utf8.encode('compat'),
+    });
+    const wheelName = 'gevent-26.9.0-pp311-pypy311_pp73-win_amd64.whl';
+    final wheelBytes = [4, 5, 6];
+    final wheelhouseBytes = buildZip({'windows-x64/$wheelName': wheelBytes});
+    final manifest = PypyManifest.fromJson(
+      buildPypyManifestJson(
+        runtimeBytes: runtimeBytes,
+        compatBytes: compatBytes,
+        wheelhouseBytes: wheelhouseBytes,
+        platformKey: 'windows-x64',
+        topDir: 'pypy3.11-v7.3.23-win64',
+        python: 'python.exe',
+        wheelName: wheelName,
+        wheelBytes: wheelBytes,
+      ),
+    );
+    final requests = <Uri>[];
+    final client = MockClient((request) async {
+      requests.add(request.url);
+      if (request.url.host == 'downloads.python.org') {
+        return http.Response.bytes(runtimeBytes, 200);
+      }
+      if (request.url.host == 'github.com') {
+        return http.Response.bytes(wheelhouseBytes, 200);
+      }
+      return http.Response('not found', 404);
+    });
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: true,
+      isMacOS: false,
+      abi: Abi.windowsX64,
+      uvExecutableOverride: '/fake/uv',
+      clientProvider: (_) async => client,
+      pypyManifestLoader: () async => manifest,
+      pypyAssetLoader: (_) async => compatBytes,
+      executor: (command) async {
+        commands.add(command);
+        if (command.arguments.first == 'venv') {
+          await File(venvPython).parent.create(recursive: true);
+          await File(venvPython).create(recursive: true);
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    final runtimeExe = p.join(
+      directories.runtimes.path,
+      'pypy',
+      'pypy-7.3.23-windows-x64',
+      'python.exe',
+    );
+    expect(File(runtimeExe).existsSync(), isTrue);
+    final compatDir = p.join(
+      directories.runtimes.path,
+      'pypy-compat',
+      sha256.convert(compatBytes).toString(),
+    );
+    expect(File(p.join(compatDir, 'pyjson5.py')).existsSync(), isTrue);
+    expect(
+      File(p.join(compatDir, 'win32com', 'client.py')).existsSync(),
+      isTrue,
+    );
+    expect(requests.map((uri) => uri.host).toList(), [
+      'downloads.python.org',
+      'github.com',
+    ]);
+    final uvCommands = commands
+        .where((command) => command.executable == '/fake/uv')
+        .toList();
+    expect(uvCommands, hasLength(5));
+    expect(uvCommands[0].arguments, [
+      'venv',
+      '--python',
+      runtimeExe,
+      paths.venvDirectory,
+    ]);
+    final installArgs = uvCommands[1].arguments;
+    expect(installArgs.take(5), [
+      'pip',
+      'install',
+      '--python',
+      venvPython,
+      '--find-links',
+    ]);
+    final wheelhouseDir = installArgs[5];
+    expect(File(p.join(wheelhouseDir, wheelName)).existsSync(), isTrue);
+    expect(installArgs.last, endsWith('[extend]'));
+    expect(uvCommands[1].environment?['PYYAML_FORCE_LIBYAML'], '0');
+    expect(
+      uvCommands[2].arguments,
+      containsAllInOrder(['--no-deps', 'pywebview==6.2.1']),
+    );
+    expect(
+      uvCommands.any((command) => command.arguments.contains('bottle==0.13.5')),
+      isTrue,
+    );
+    expect(
+      uvCommands.any((command) => command.arguments.contains('json5==0.17.3')),
+      isTrue,
+    );
+    final marker = jsonDecode(
+      await File(p.join(paths.venvDirectory, '.deps.json')).readAsString(),
+    ) as Map;
+    expect(marker['implementation'], 'PyPy');
+    expect(marker['pythonVersion'], '3.11.15');
+    expect(marker['pythonSelection'], 'pypy:7.3.23');
+    expect(marker['manifestVersion'], '7.3.23-3.11.15-pp73');
+    expect(marker['compatHash'], sha256.convert(compatBytes).toString());
+    expect(
+      marker['wheelhouseArchiveHash'],
+      sha256.convert(wheelhouseBytes).toString(),
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+    expect(requests, hasLength(2));
+    expect(
+      commands.where((command) => command.executable == '/fake/uv'),
+      hasLength(5),
+    );
+  });
+
+  test('系统 PyPy 通过已有 venv 的 pyvenv.cfg 识别并按 PyPy 流程安装依赖', () async {
+    final temp = await Directory.systemTemp.createTemp('olivos-sys-pypy-');
+    addTearDown(() => temp.delete(recursive: true));
+    final directories = directoriesAt(temp);
+    final sourceDir = p.join(temp.path, 'sources', '1.0.8');
+    await Directory(sourceDir).create(recursive: true);
+    await File(p.join(sourceDir, 'pyproject.toml')).writeAsString('test');
+    final paths = LocalInstancePaths(
+      LocalInstanceConfig(
+        tag: '1.0.8',
+        sourceDir: sourceDir,
+        instanceDir: p.join(temp.path, 'instances', 'local-1'),
+        port: 20480,
+        python: '/opt/pypy3/bin/python3',
+      ),
+    );
+    final venvPython = paths.pythonExecutable(isWindows: false);
+    await File(venvPython).parent.create(recursive: true);
+    await File(venvPython).create(recursive: true);
+    await File(p.join(paths.venvDirectory, 'pyvenv.cfg'))
+        .writeAsString('home = /opt/pypy3\nimplementation = PyPy\n');
+    final compatBytes = buildZip({'pyjson5.py': utf8.encode('shim')});
+    const wheelName =
+        'gevent-26.9.0-pp311-pypy311_pp73-manylinux_2_28_x86_64.whl';
+    final wheelBytes = [7, 8, 9];
+    final wheelhouseBytes = buildZip({'linux-x64/$wheelName': wheelBytes});
+    final manifest = PypyManifest.fromJson(
+      buildPypyManifestJson(
+        runtimeBytes: [1],
+        compatBytes: compatBytes,
+        wheelhouseBytes: wheelhouseBytes,
+        platformKey: 'linux-x64',
+        topDir: 'pypy3.11-v7.3.23-linux64',
+        python: 'bin/python3',
+        wheelName: wheelName,
+        wheelBytes: wheelBytes,
+      ),
+    );
+    final requests = <Uri>[];
+    final commands = <ProcessCommand>[];
+    final runtime = LocalRuntimeManager(
+      isWindows: false,
+      isMacOS: false,
+      abi: Abi.linuxX64,
+      uvExecutableOverride: '/fake/uv',
+      clientProvider: (_) async => MockClient((request) async {
+        requests.add(request.url);
+        if (request.url.host == 'github.com') {
+          return http.Response.bytes(wheelhouseBytes, 200);
+        }
+        return http.Response('not found', 404);
+      }),
+      pypyManifestLoader: () async => manifest,
+      pypyAssetLoader: (_) async => compatBytes,
+      executor: (command) async {
+        commands.add(command);
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    await runtime.prepareEnvironment(
+      paths: paths,
+      config: paths.config,
+      directories: directories,
+    );
+
+    expect(requests.map((uri) => uri.host).toList(), ['github.com']);
+    final uvCommands = commands
+        .where((command) => command.executable == '/fake/uv')
+        .toList();
+    expect(uvCommands, hasLength(4));
+    expect(uvCommands.first.arguments.take(5), [
+      'pip',
+      'install',
+      '--python',
+      venvPython,
+      '--find-links',
+    ]);
+    expect(uvCommands.first.environment?['PYYAML_FORCE_LIBYAML'], '0');
+    final marker = jsonDecode(
+      await File(p.join(paths.venvDirectory, '.deps.json')).readAsString(),
+    ) as Map;
+    expect(marker['implementation'], 'PyPy');
+    expect(marker['pythonSelection'], '/opt/pypy3/bin/python3');
+    final compatDir = p.join(
+      directories.runtimes.path,
+      'pypy-compat',
+      sha256.convert(compatBytes).toString(),
+    );
+    expect(File(p.join(compatDir, 'pyjson5.py')).existsSync(), isTrue);
   });
 }

@@ -218,6 +218,15 @@ const managedPythonVersions = <String>[
   '3.15',
 ];
 
+/// Managed PyPy runtime versions currently offered to local instances.
+///
+/// PyPy support is experimental and pinned to a single `pp73` ABI build for
+/// now; see the PyPy plan under `.zcode/plans/`.
+const defaultManagedPypyVersion = '7.3.23';
+const managedPypyVersions = <String>['7.3.23'];
+
+enum PythonRuntimeKind { cpython, pypy }
+
 /// Placeholder used by UI code to split a python selection string.
 String managedPythonTag(String version) => 'managed:$version';
 
@@ -228,8 +237,22 @@ String? managedPythonVersion(String selection) {
   return version.isEmpty ? null : version;
 }
 
+String managedPypyTag(String version) => 'pypy:$version';
+
+String? managedPypyVersion(String selection) {
+  final trimmed = selection.trim();
+  if (!trimmed.startsWith('pypy:')) return null;
+  final version = trimmed.substring('pypy:'.length).trim();
+  return version.isEmpty ? null : version;
+}
+
+bool isPyPyPythonSelection(String selection) =>
+    managedPypyVersion(selection) != null;
+
 bool isSystemPythonSelection(String selection) =>
-    managedPythonVersion(selection) == null && selection.trim().isNotEmpty;
+    managedPythonVersion(selection) == null &&
+    managedPypyVersion(selection) == null &&
+    selection.trim().isNotEmpty;
 
 /// Removes orphaned PyInstaller `_MEI*` extraction directories.
 Future<void> cleanupMeiTempDirectories(String dataDirectoryPath) async {

@@ -293,10 +293,12 @@ class LocalInstanceService {
         ? managedPythonTag(LocalRuntimeManager.defaultManagedPython)
         : config.python.trim();
     final managedVersion = managedPythonVersion(selection);
+    final managedPypy = managedPypyVersion(selection);
     return <LocalDeploymentStep>[
       LocalDeploymentStep.downloadSource,
       LocalDeploymentStep.prepareUv,
-      if (managedVersion != null) LocalDeploymentStep.downloadPython,
+      if (managedVersion != null || managedPypy != null)
+        LocalDeploymentStep.downloadPython,
       LocalDeploymentStep.createVenv,
       LocalDeploymentStep.installDependencies,
       LocalDeploymentStep.startInstance,

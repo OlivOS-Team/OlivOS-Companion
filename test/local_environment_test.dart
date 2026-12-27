@@ -255,5 +255,15 @@ extend = [
     expect(managedPythonVersion('/usr/bin/python3'), isNull);
     expect(isSystemPythonSelection('/usr/bin/python3'), isTrue);
     expect(isSystemPythonSelection('managed:3.11'), isFalse);
+    expect(managedPypyTag('7.3.23'), 'pypy:7.3.23');
+    expect(managedPypyVersion('pypy:7.3.23'), '7.3.23');
+    expect(managedPypyVersion('pypy:'), isNull);
+    expect(managedPypyVersion('/usr/bin/pypy3'), isNull);
+    expect(managedPythonVersion('pypy:7.3.23'), isNull);
+    expect(isPyPyPythonSelection('pypy:7.3.23'), isTrue);
+    expect(isPyPyPythonSelection('managed:3.11'), isFalse);
+    expect(isSystemPythonSelection('pypy:7.3.23'), isFalse);
+    expect(managedPypyVersions, ['7.3.23']);
+    expect(defaultManagedPypyVersion, '7.3.23');
   });
 }
