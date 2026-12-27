@@ -9,12 +9,14 @@
 | Job ID | 显示名称 | Runner | 内容 |
 | --- | --- | --- | --- |
 | `validate` | Validate, test and coverage | ubuntu-latest | `flutter pub get`、格式检查、`flutter analyze`、`flutter test --coverage`、覆盖率报告 |
+| `build-pypy-wheelhouse` | Build PyPy wheelhouse (`windows-x64` / `linux-x64`) | windows-latest / ubuntu-latest | 下载并校验 PyPy 7.3.23，用固定 `pp73` 运行时为 `gevent==26.9.0`、`psutil==7.2.2`、`brotli==1.2.1`、`regex==2026.12.28` 构建 PyPy 轮子并上传 artifact |
+| `pypy-wheelhouse` | Package PyPy wheelhouse | ubuntu-latest | 汇总两个平台的轮子，打成单个 `pypy-wheelhouse-<version>.zip`（含 `windows-x64/`、`linux-x64/`）artifact |
 | `build-android` | Build Android | ubuntu-latest | 已配置签名时分别构建完整版与远程版（Remote）的 release APK；未配置签名的非 tag 构建为 debug APK。完整版通过 Chaquopy 打包 Python 3.10 及本地实例运行环境 |
 | `build-windows` | Build Windows | windows-latest | Windows Release 便携目录 + Inno Setup 安装包，分两个 artifact 上传 |
 | `build-apple` | Build macOS and iOS | macos-latest | 顺序执行 macOS Release `.app` 打包（CocoaPods）与 `flutter build ios --no-codesign` 未签名包，分两个 artifact 上传 |
 | `release-draft` | Release draft | ubuntu-latest | tag 触发，仅汇总发布文件并创建 GitHub Release 草稿 |
 
-各平台构建（`build-android`、`build-windows`、`build-apple`、`build-linux`）都依赖 `validate` 通过，彼此独立并行执行；`build-apple` 内部的 macOS 与 iOS 顺序执行；`release-draft` 依赖 `validate` 和全部平台构建成功。
+各平台构建（`build-android`、`build-windows`、`build-apple`、`build-linux`）都依赖 `validate` 通过，彼此独立并行执行；`build-apple` 内部的 macOS 与 iOS 顺序执行；`build-windows`、`build-linux` 还依赖 `pypy-wheelhouse`，在打包前用 wheelhouse 压缩包重新生成内置的 `assets/pypy/manifest.json` 与 `assets/pypy/compat.zip`；`release-draft` 依赖 `validate`、`pypy-wheelhouse` 和全部平台构建成功。
 
 Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。artifact 名称独立于 Job ID，例如 `build-android` 上传的 artifact 仍叫 `android`。
 
@@ -46,6 +48,8 @@ Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。arti
 - `android-arm64-v8a` / `android-armeabi-v7a` / `android-x86_64`：按 ABI 拆分的 release APK；未配置签名的非 tag 构建不生成
 - `android-remote-universal`：`olivos-companion-remote-android-universal.apk` 或 `olivos-companion-remote-android-universal-debug.apk`（远程版，不包含 Chaquopy/OlivOS 本体，应用名 OlivOS Companion Remote / OlivOS 远程托盘，应用 ID `com.olivosteam.olivos_companion.remote`）
 - `android-remote-arm64-v8a` / `android-remote-armeabi-v7a` / `android-remote-x86_64`：远程版按 ABI 拆分的 release APK
+- `pypy-wheels-windows-x64` / `pypy-wheels-linux-x64`：PyPy 运行时依赖轮子（`gevent`、`psutil`、`brotli`、`regex`）；
+- `pypy-wheelhouse-zip`：单个 `pypy-wheelhouse-<version>.zip`，Release 阶段直接作为 Release asset 上传
 - `windows-portable`：未压缩的便携目录，包含 `portable.flag`；Release 阶段才压缩成 zip
 - `windows-installer`：`olivos-companion-windows-setup-x64.exe`
 - `macos`：`olivos-companion-macos.zip`
@@ -58,6 +62,8 @@ Job ID 用于 `needs` 和 Actions API；显示名称用于 Actions 页面。arti
 ## Release assets
 
 tag 触发时，`release-draft` 只暂存以下发布文件，覆盖率报告不会作为 Release asset 上传。
+
+其中包含 `pypy-wheelhouse-<version>.zip`（桌面源码模式 PyPy 实验性运行时的依赖包，下载 URL 与 SHA-256 记录在应用内置的 `assets/pypy/manifest.json` 中）。
 Release asset 文件名包含版本号（tag 去掉 `v` 前缀），Actions artifact 仍保持固定文件名：
 
 - `olivos-companion-<version>-android-universal.apk`
