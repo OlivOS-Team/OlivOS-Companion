@@ -257,7 +257,7 @@ jobs:
           if [[ "${{ matrix.platform }}" == "windows-x64" ]]; then
             curl -L --fail --retry 5 --retry-delay 2 -o pypy-runtime.zip https://downloads.python.org/pypy/pypy3.11-v7.3.23-win64.zip
             echo "948b8ea58dea5b9917210fe4afd242c788fbfaba1c3f1a25e696a404f703389a  pypy-runtime.zip" | sha256sum -c -
-            unzip -q pypy-runtime.zip
+            powershell -NoProfile -Command "Expand-Archive -Path 'pypy-runtime.zip' -DestinationPath '.' -Force"
             echo "PYPY_PYTHON=$PWD/pypy3.11-v7.3.23-win64/python.exe" >> "$GITHUB_ENV"
           else
             curl -L --fail --retry 5 --retry-delay 2 -o pypy-runtime.tar.gz https://downloads.python.org/pypy/pypy3.11-v7.3.23-linux64.tar.gz
