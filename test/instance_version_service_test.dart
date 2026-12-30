@@ -198,4 +198,12 @@ void main() {
     expect(await fetcher.fetch(profile), isNull);
     expect(invoked, isFalse);
   });
+
+  test('发布成品版本命令默认超时足以覆盖 PyInstaller 启动解压', () {
+    final fetcher = InstanceVersionFetcher();
+    expect(
+      fetcher.localCommandTimeout,
+      greaterThanOrEqualTo(const Duration(seconds: 30)),
+    );
+  });
 }

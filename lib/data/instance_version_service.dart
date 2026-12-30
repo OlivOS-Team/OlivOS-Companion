@@ -17,7 +17,10 @@ class InstanceVersionFetcher {
   InstanceVersionFetcher({
     AuthService? authService,
     this.remoteTimeout = const Duration(seconds: 3),
-    this.localCommandTimeout = const Duration(seconds: 5),
+    // Frozen PyInstaller CLI builds extract their runtime before answering
+    // `--version`, which already takes several seconds on Windows; a 5 second
+    // limit made background refreshes time out and keep stale version data.
+    this.localCommandTimeout = const Duration(seconds: 30),
     bool? isWindows,
     this.localCommandRunner,
   }) : _authService = authService ?? AuthService(),
