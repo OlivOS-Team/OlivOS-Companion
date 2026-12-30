@@ -26,8 +26,8 @@
     }
   },
   "wheelhouse": {
-    "archive": "pypy-wheelhouse-1.1.1.zip",
-    "url": "https://github.com/OlivOS-Team/OlivOS-Companion/releases/download/v1.1.1/pypy-wheelhouse-1.1.1.zip",
+    "archive": "pypy-wheelhouse-1.1.2.zip",
+    "url": "https://github.com/OlivOS-Team/OlivOS-Companion/releases/download/v1.1.2/pypy-wheelhouse-1.1.2.zip",
     "size": 0,
     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
     "platforms": {
