@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -7,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../core/local_instance_paths.dart';
 import '../core/local_paths.dart';
 import '../core/platform_capabilities.dart';
+import '../core/process_output_decoder.dart';
 import '../models/instance_profile.dart';
 import '../models/network_settings.dart';
 import 'local_bootstrap.dart';
@@ -472,13 +472,9 @@ class LocalInstanceRuntime implements LocalInstanceRuntimeContract {
         logFile: File(paths.logFilePath),
       );
       _logCaptures[profile.id] = capture;
-      stdoutSub = process.stdout
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .transform(const LineSplitter())
+      stdoutSub = decodeProcessOutputLines(process.stdout)
           .listen(capture.addStdout);
-      stderrSub = process.stderr
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .transform(const LineSplitter())
+      stderrSub = decodeProcessOutputLines(process.stderr)
           .listen(capture.addStderr);
 
       final exitFuture = process.exitCode;

@@ -1,6 +1,6 @@
-import 'dart:convert';
 import 'dart:io';
 
+import '../core/process_output_decoder.dart';
 import 'local_operation_cancellation.dart';
 
 /// Runs a child process with captured UTF-8 output and optional stdin.
@@ -50,8 +50,14 @@ Future<ProcessResult> runProcessCommand(ProcessCommand command) async {
 
   cancellation?.addListener(killProcess);
   try {
-    final stdoutFuture = process.stdout.transform(utf8.decoder).join();
-    final stderrFuture = process.stderr.transform(utf8.decoder).join();
+    final stdoutFuture = process.stdout.fold<List<int>>(
+      <int>[],
+      (buffer, chunk) => buffer..addAll(chunk),
+    );
+    final stderrFuture = process.stderr.fold<List<int>>(
+      <int>[],
+      (buffer, chunk) => buffer..addAll(chunk),
+    );
     if (command.stdinText != null) {
       process.stdin.write(command.stdinText);
     }
@@ -70,8 +76,8 @@ Future<ProcessResult> runProcessCommand(ProcessCommand command) async {
       exitCode = await exitFuture;
     }
     cancellation?.throwIfCancelled();
-    final stdoutText = await stdoutFuture;
-    final stderrText = await stderrFuture;
+    final stdoutText = decodeProcessOutputBytes(await stdoutFuture);
+    final stderrText = decodeProcessOutputBytes(await stderrFuture);
     cancellation?.throwIfCancelled();
     return ProcessResult(process.pid, exitCode, stdoutText, stderrText);
   } on LocalInstanceCancelledException {

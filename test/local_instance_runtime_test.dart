@@ -43,8 +43,8 @@ class _FakeProcess implements Process {
     return true;
   }
 
-  void emitStdout(String text) => _stdout.add(text.codeUnits);
-  void emitStderr(String text) => _stderr.add(text.codeUnits);
+  void emitStdout(String text) => _stdout.add(utf8.encode(text));
+  void emitStderr(String text) => _stderr.add(utf8.encode(text));
 
   void completeExit(int code) {
     if (!_exit.isCompleted) _exit.complete(code);
@@ -221,12 +221,14 @@ void main() {
     expect(runtime.stateOf('local-1').pid, 1234);
 
     process.emitStdout('hello from olivos\n');
+    process.emitStdout('事件处理出错 中文日志\n');
     await Future<void>.delayed(const Duration(milliseconds: 20));
     final logFile = File(
       p.join(temp.path, 'instances', 'local-1', 'logs', 'instance.log'),
     );
     expect(logFile.existsSync(), isTrue);
     expect(logFile.readAsStringSync(), contains('hello from olivos'));
+    expect(logFile.readAsStringSync(), contains('事件处理出错 中文日志'));
 
     await runtime.stop('local-1');
     expect(stopped, 1);

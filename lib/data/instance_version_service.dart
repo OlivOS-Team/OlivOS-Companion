@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
 import '../core/local_instance_paths.dart';
+import '../core/process_output_decoder.dart';
 import '../models/instance_profile.dart';
 import 'auth_service.dart';
 
@@ -130,7 +130,7 @@ class InstanceVersionFetcher {
 
 String _decodeProcessOutput(Object? output) {
   if (output is String) return output;
-  if (output is List<int>) return utf8.decode(output, allowMalformed: true);
+  if (output is List<int>) return decodeProcessOutputBytes(output);
   return '';
 }
 
